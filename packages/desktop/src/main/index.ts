@@ -152,13 +152,12 @@ import {
 } from "./folder/file-ops.ts";
 import { isInTrash, trashTelling } from "./folder/system-trash.ts";
 import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipboard.ts";
-import { FolderWatch } from "./folder/folder-watch.ts";
 import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { planLinkUpdates } from "./folder/link-updates.ts";
 import { openDoc } from "./folder/open-doc.ts";
 import { movedScope, type Move } from "./folder/outside-moves.ts";
-import { DocWatcher } from "./folder/doc-watcher.ts";
+import { SpaceRequests } from "./folder/space-requests.ts";
 import { Journal } from "./folder/journal.ts";
 import { lastSavedIn } from "./folder/versions.ts";
 import { HomeVersions } from "./folder/home-versions.ts";
@@ -193,8 +192,7 @@ import {
 import { SnapshotStore } from "../vault/snapshot-store.ts";
 import { loadDeviceId } from "../device/device-id.ts";
 import { RecoveryStore } from "./folder/recovery.ts";
-import { saveDoc } from "./folder/save-doc.ts";
-import { forgetFolder, readRecent } from "./folder/recent.ts";
+import { readRecent } from "./folder/recent.ts";
 import {
   fitted,
   readOpenWindows,
@@ -209,7 +207,7 @@ import { LAUNCH_MS, slowCall, startupMark } from "./startup-marks.ts";
 import { SessionWatch, heartbeat, poolProbe, watchDns } from "./session-watch.ts";
 import { memoryLogger, swapNow, totalGb } from "./memory-now.ts";
 import { profileStartup } from "./startup-profile.ts";
-import { onGitHub, spaceAbove, spacesIn } from "./folder/spaces.ts";
+import { spaceAbove, spacesIn } from "./folder/spaces.ts";
 import { makeStartFolder } from "./folder/new-folder.ts";
 import { guarded, trustedSenders, type Handler } from "./ipc.ts";
 import { buildMenu } from "./menu.ts";
@@ -340,6 +338,8 @@ if (theme === "light" || theme === "dark") nativeTheme.themeSource = theme;
 
 const windows = new Map<number, BrowserWindow>();
 let folders: FolderService;
+/** The space's folder and doc requests, shared with Anur Connect (space-requests.ts). */
+let spaceRequests: SpaceRequests;
 let journal: Journal;
 let appSettings: AppSettingsStore;
 let webTabs: WebTabs;
@@ -458,8 +458,6 @@ const LIVE_BACKSTOP_MS = 30 * 60_000;
 /** Each folder's plugins' last status, for a window that asks after they reported. */
 const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
-/** The doc each window shows, so leaving it ends its typing session. */
-const shownDoc = new Map<number, string>();
 /** Section IDs and versions (2.21), one writer per open folder; none for a read-only folder. */
 const versions = new Map<string, HomeVersions>();
 /** The folder a doc's map layout and ink live in: its home's, once located (18.15.4). */
@@ -874,7 +872,7 @@ async function startClaudeSkill(): Promise<void> {
         const win = [...windows.values()].find((w) => w.webContents.id === webContentsId);
         if (!win) return { ok: false, says: "The app has no window open on this folder." };
         const noBox = (says: string) => /^No one box|needs a box/.test(says);
-        if (shownDoc.get(webContentsId) === rel) {
+        if (spaceRequests.shown.get(webContentsId) === rel) {
           const done = await askAction(win, call);
           if (done.ok || !noBox(done.says)) return done;
         }
@@ -883,7 +881,7 @@ async function startClaudeSkill(): Promise<void> {
         const until = Date.now() + 5000;
         for (;;) {
           await new Promise((r) => setTimeout(r, 150));
-          if (shownDoc.get(webContentsId) !== rel && Date.now() < until) continue;
+          if (spaceRequests.shown.get(webContentsId) !== rel && Date.now() < until) continue;
           const done = await askAction(win, call);
           if (done.ok || !noBox(done.says) || Date.now() >= until) return done;
         }
@@ -899,7 +897,7 @@ async function startClaudeSkill(): Promise<void> {
       shown: () => {
         const at = front();
         return at
-          ? { folder: at.folder.path, doc: shownDoc.get(at.win.webContents.id) ?? null }
+          ? { folder: at.folder.path, doc: spaceRequests.shown.get(at.win.webContents.id) ?? null }
           : null;
       },
       committed: (base) => storeFor(base, device ?? "terminal"),
@@ -1390,7 +1388,7 @@ function threadsFor(folder: FolderState): Threads | null {
         }
       },
       isOpen: (rel) =>
-        [...shownDoc.entries()].some(
+        [...spaceRequests.shown.entries()].some(
           ([win, doc]) => doc === rel && folders.current(win)?.path === folder.path,
         ),
       applied: async (rel, text, section, applied, thread) => {
@@ -1434,7 +1432,8 @@ function threadsFor(folder: FolderState): Threads | null {
       statusToPage: (rel, section, status) => {
         let shown = false;
         for (const [id, win] of windows) {
-          if (folders.current(id)?.path !== folder.path || shownDoc.get(id) !== rel) continue;
+          if (folders.current(id)?.path !== folder.path || spaceRequests.shown.get(id) !== rel)
+            continue;
           send(win, "map:set-status", { path: rel, section, status });
           shown = true;
         }
@@ -1454,19 +1453,6 @@ function threadsFor(folder: FolderState): Threads | null {
   return t;
 }
 let recovery: RecoveryStore;
-/** Each window's open doc and the docs kept behind its other tabs, watched for changes made outside Anur (2.17). */
-const docWatcher = new DocWatcher((windowId, change) => {
-  const folder = folders.current(windowId);
-  if (folder && change.kind === "changed")
-    void versionsFor(folder)
-      ?.outside(change.path, change.text)
-      .then(() => tidyOrphans(folder, change.path, change.text))
-      .catch((e: unknown) => {
-        logLine("warn", "orphans", `not tidied in ${change.path}: ${String(e)}`);
-      });
-  const win = windows.get(windowId);
-  if (win) send(win, "doc:changed", change);
-});
 
 /** The notes of a downloaded update, kept for What's new after the restart into it. */
 const whatsNewFile = () => path.join(app.getPath("userData"), "whats-new.json");
@@ -1508,51 +1494,45 @@ async function settleCopies(windowId: number): Promise<void> {
   }
 }
 
-/** Files added, moved or removed outside Anur, as in Finder: the files panel catches up. */
-const folderWatch = new FolderWatch((windowId) => {
-  void (async () => {
-    const before = folders.current(windowId);
-    const now = await folders.refresh(windowId);
-    const win = windows.get(windowId);
-    if (!before || !now || !win) return;
-    const lists = (f: FolderState) => JSON.stringify([f.docs, f.folders, f.files, f.offloaded]);
-    // New or gone folders may be repos cloned or removed: find the homes again (18.15.2).
-    if (JSON.stringify(before.folders) !== JSON.stringify(now.folders))
-      void versions.get(now.path)?.refresh();
-    // A doc moved or renamed outside Anur, as by an agent's mv: it keeps its ID, chats and
-    // history, as after a drag, and its tabs follow it (outside-moves.ts).
-    const gone = before.docs.filter((d) => !now.docs.includes(d));
-    const added = now.docs.filter((d) => !before.docs.includes(d) && !now.offloaded.includes(d));
-    if (gone.length > 0 && added.length > 0) {
-      const docs =
-        (await versionsFor(now)
-          ?.movedOutside(gone, added, (rel) =>
-            readFile(path.join(now.path, rel), "utf8").catch(() => null),
-          )
-          .catch((e: unknown) => {
-            logLine("warn", "moves", `not followed: ${String(e)}`);
-            return [];
-          })) ?? [];
-      if (docs.length > 0) {
-        letGoOf(
-          windowId,
-          docs.map((d) => d.from),
-        );
-        await followMoves(now, docs);
-        for (const [id, w] of windows)
-          if (folders.current(id)?.path === now.path) send(w, "docs:moved", { docs, folder: now });
-      }
+/**
+ * The folder's lists were read again after a change on disk: repos found again,
+ * docs moved outside Anur followed, and sync conflict copies settled.
+ */
+async function folderListed(windowId: number, before: FolderState, now: FolderState) {
+  if (!windows.has(windowId)) return;
+  // New or gone folders may be repos cloned or removed: find the homes again (18.15.2).
+  if (JSON.stringify(before.folders) !== JSON.stringify(now.folders))
+    void versions.get(now.path)?.refresh();
+  // A doc moved or renamed outside Anur, as by an agent's mv: it keeps its ID, chats and
+  // history, as after a drag, and its tabs follow it (outside-moves.ts).
+  const gone = before.docs.filter((d) => !now.docs.includes(d));
+  const added = now.docs.filter((d) => !before.docs.includes(d) && !now.offloaded.includes(d));
+  if (gone.length > 0 && added.length > 0) {
+    const docs =
+      (await versionsFor(now)
+        ?.movedOutside(gone, added, (rel) =>
+          readFile(path.join(now.path, rel), "utf8").catch(() => null),
+        )
+        .catch((e: unknown) => {
+          logLine("warn", "moves", `not followed: ${String(e)}`);
+          return [];
+        })) ?? [];
+    if (docs.length > 0) {
+      letGoOf(
+        windowId,
+        docs.map((d) => d.from),
+      );
+      await followMoves(now, docs);
+      for (const [id, w] of windows)
+        if (folders.current(id)?.path === now.path) send(w, "docs:moved", { docs, folder: now });
     }
-    if (lists(before) !== lists(now)) send(win, "folder:changed", now);
-    void settleCopies(windowId);
-  })();
-});
+  }
+  void settleCopies(windowId);
+}
 
 /** The window's open or kept docs are moving or going: stop watching them, so they aren't reported gone. */
 function letGoOf(windowId: number, docs: readonly string[]) {
-  const shown = shownDoc.get(windowId);
-  if (shown && docs.includes(shown)) shownDoc.delete(windowId);
-  for (const rel of docs) docWatcher.stopDoc(windowId, rel);
+  spaceRequests.letGoOf(windowId, docs);
 }
 
 /** Opens Report a Bug in a window: its screenshot is the window as it was, before the dialog draws over it. */
@@ -1653,7 +1633,7 @@ async function openFolderIn(
         })
         .catch(() => undefined);
     }
-    folderWatch.start(target.webContents.id, outcome.folder.path);
+    spaceRequests.watchFolder(target.webContents.id, outcome.folder);
     void settleCopies(target.webContents.id);
     if (outcome.folder.mode === "writable") void plugins.startFolder(outcome.folder.path);
     // Asked for a folder inside a space: the space opened; say so once, once the page listens.
@@ -1752,7 +1732,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     platform: process.platform as "darwin" | "win32" | "linux",
   }),
   "folder:opening": (_req, { webContentsId }) => ({ name: openingIn.get(webContentsId) ?? null }),
-  "folder:current": (_req, { webContentsId }) => folders.current(webContentsId),
+  "folder:current": (req, { webContentsId }) =>
+    spaceRequests.handlers["folder:current"](req, webContentsId),
   "folder:choose": async (_req, { webContentsId }) => {
     const win = windows.get(webContentsId);
     if (!win) return { kind: "cancelled" };
@@ -1763,63 +1744,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (!win) return { kind: "cancelled" };
     return forAsker(await newFolder(win), webContentsId);
   },
-  "doc:open": async ({ path: requested }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const opened = await openDoc(folder, requested);
-    if (opened.kind === "doc") {
-      // Moving to another doc ends the typing session on the one before (2.24).
-      const before = shownDoc.get(webContentsId);
-      if (before && before !== opened.path) void versionsFor(folder)?.endSession(before);
-      shownDoc.set(webContentsId, opened.path);
-      // Beside the docs kept behind other tabs, which go on being watched (doc:kept).
-      docWatcher.watch(webContentsId, folder.path, opened.path, opened.hash);
-      if (opened.mode === "editable")
-        void versionsFor(folder)
-          ?.opened(opened.path, opened.text)
-          .then(() => tidyOrphans(folder, opened.path, opened.text))
-          .catch((e: unknown) => {
-            logLine("warn", "orphans", `not tidied in ${opened.path}: ${String(e)}`);
-          });
-    }
-    return opened;
-  },
-  "doc:shown": ({ path: rel }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    // No doc in front: none is open, so an agent's edit in Auto lands in its file, here,
-    // rather than waiting on a page that stands down behind another tab.
-    if (rel === null) {
-      const before = shownDoc.get(webContentsId);
-      if (folder && before) void versionsFor(folder)?.endSession(before);
-      shownDoc.delete(webContentsId);
-      return { kept: false };
-    }
-    // Its page followed every change while behind, so there's nothing to read.
-    if (!folder || !docWatcher.has(webContentsId, rel)) return { kept: false };
-    const before = shownDoc.get(webContentsId);
-    if (before && before !== rel) void versionsFor(folder)?.endSession(before);
-    shownDoc.set(webContentsId, rel);
-    return { kept: true };
-  },
-  "doc:kept": ({ paths }, { webContentsId }) => {
-    const shown = shownDoc.get(webContentsId);
-    docWatcher.keepOnly(webContentsId, shown ? [...paths, shown] : paths);
-    return { ok: true };
-  },
-  "doc:save": async (request, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { kind: "failed", reason: "No folder is open." };
-    const saved = await saveDoc(folder, request);
-    if (saved.kind === "saved") {
-      docWatcher.setHash(webContentsId, request.path, saved.hash);
-      void versionsFor(folder)?.saved(request.path, request.text);
-      // Anur's own save: never flagged as a change made during a thread's turn.
-      threadsFor(folder)?.ownWrite(request.path, request.text);
-      // A linked heading's marks or name may have changed: its issue hears in seconds.
-      if (request.text.includes("](https://")) trackers.soon(folder.path);
-    }
-    return saved;
-  },
+  "doc:open": (req, { webContentsId }) => spaceRequests.handlers["doc:open"](req, webContentsId),
+  "doc:shown": (req, { webContentsId }) => spaceRequests.handlers["doc:shown"](req, webContentsId),
+  "doc:kept": (req, { webContentsId }) => spaceRequests.handlers["doc:kept"](req, webContentsId),
+  "doc:save": (req, { webContentsId }) => spaceRequests.handlers["doc:save"](req, webContentsId),
   "recovery:write": async ({ path: doc, text, saved }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder?.docs.includes(doc)) return { ok: false };
@@ -2573,26 +2501,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (opened) await plugins.setOn(opened, plugin, true).catch(() => undefined);
     return { error: outcome.kind === "opened" ? null : "Anur couldn't open the cloned folder." };
   },
-  "spaces:list": async () => {
-    const roots = await spacesIn(await readRecent(app.getPath("userData")).catch(() => []));
-    return {
-      spaces: await Promise.all(
-        roots.map(async (p) => ({
-          path: p,
-          name: path.basename(p),
-          github: await onGitHub(p),
-          open: await openInWindow(p),
-        })),
-      ),
-    };
-  },
+  "spaces:list": () => spaceRequests.list(app.getPath("userData")),
   "spaces:forget": async ({ path: at }) => {
-    // The space you're in can't go from under its window: close the window first.
-    if (await openInWindow(at)) return { error: "It's open in a window. Close it first." };
-    await forgetFolder(app.getPath("userData"), at);
-    await refreshAppMenu();
-    await refreshDockMenu();
-    return { error: null };
+    const r = await spaceRequests.forget(app.getPath("userData"), at);
+    if (r.error === null) {
+      await refreshAppMenu();
+      await refreshDockMenu();
+    }
+    return r;
   },
   "spaces:open": async ({ path: at }, { webContentsId }) => {
     const win = windows.get(webContentsId);
@@ -2778,7 +2694,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const before = docsBefore(all, moves);
     for (const c of changes) {
       // An open doc is written by its page, so typing not yet saved stays and ⌘Z undoes it.
-      const pages = [...shownDoc].filter(
+      const pages = [...spaceRequests.shown].filter(
         ([win, rel]) => rel === c.rel && folders.current(win)?.path === folder.path,
       );
       if (pages.length > 0) {
@@ -4106,12 +4022,8 @@ function createWindow(): BrowserWindow {
   });
   win.on("closed", () => {
     const folder = folders.current(id);
-    const shown = shownDoc.get(id);
-    if (folder && shown) void versionsFor(folder)?.endSession(shown);
-    shownDoc.delete(id);
+    spaceRequests.close(id);
     windows.delete(id);
-    docWatcher.stop(id);
-    folderWatch.stop(id);
     senders.remove(id);
     if (folder && device && folder.mode === "writable")
       quitNotes.add(noteQuit(folder.path, device).catch(() => undefined));
@@ -4353,12 +4265,6 @@ async function openDocIn(
     ...(view ? { view } : {}),
     ...(outside ? { outside } : {}),
   });
-}
-
-/** Whether a window has this space open: a folder is known to windows by its real path. */
-async function openInWindow(folder: string): Promise<boolean> {
-  const real = await realpath(folder).catch(() => folder);
-  return folders.windowFor(real) !== null;
 }
 
 /** A saved window spot still on a screen: one left on an unplugged display opens where new ones do. */
@@ -4696,6 +4602,39 @@ void app.whenReady().then(async () => {
     // Anur and Anur Dev share locks, so they never both write one folder.
     isCheck ? app.getPath("userData") : sharedProfile,
   );
+  spaceRequests = new SpaceRequests(folders, {
+    send: (windowId, event, payload) => {
+      const win = windows.get(windowId);
+      if (win) send(win, event, payload);
+    },
+    opened: (folder, doc) => {
+      if (doc.mode === "editable")
+        void versionsFor(folder)
+          ?.opened(doc.path, doc.text)
+          .then(() => tidyOrphans(folder, doc.path, doc.text))
+          .catch((e: unknown) => {
+            logLine("warn", "orphans", `not tidied in ${doc.path}: ${String(e)}`);
+          });
+    },
+    left: (folder, rel) => void versionsFor(folder)?.endSession(rel),
+    saved: (folder, request) => {
+      void versionsFor(folder)?.saved(request.path, request.text);
+      // Anur's own save: never flagged as a change made during a thread's turn.
+      threadsFor(folder)?.ownWrite(request.path, request.text);
+      // A linked heading's marks or name may have changed: its issue hears in seconds.
+      if (request.text.includes("](https://")) trackers.soon(folder.path);
+    },
+    outside: (folder, change) => {
+      if (change.kind !== "changed") return;
+      void versionsFor(folder)
+        ?.outside(change.path, change.text)
+        .then(() => tidyOrphans(folder, change.path, change.text))
+        .catch((e: unknown) => {
+          logLine("warn", "orphans", `not tidied in ${change.path}: ${String(e)}`);
+        });
+    },
+    listed: folderListed,
+  });
   // Anur's own windows may hear the microphone, for voice mode; nothing else is granted.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const own = [...windows.values()].some((w) => w.webContents === wc);
@@ -4983,7 +4922,7 @@ app.on("will-quit", (event) => {
   cleanedUp = true;
   const cleanup = async () => {
     await Promise.all([...versions.values()].map((v) => v.endAll()));
-    docWatcher.stopAll();
+    spaceRequests.stopAll();
     hub.stop();
     indexProcess.stop();
     meaning.stop();
