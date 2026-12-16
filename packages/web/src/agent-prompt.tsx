@@ -111,7 +111,8 @@ export function webConnect(session: Session): WebConnect {
       <>
         <div className="page-empty-buttons web-start">
           <button
-            className="primary-button"
+            // Connect's step is the dark one when there is one: the agent is what Anur is for (Harshit, 2026-12-16).
+            className={act ? "secondary-button" : "primary-button"}
             type="button"
             onClick={() => {
               void window.anur.call("spaces:open", { path: BROWSER_SPACE });
@@ -123,11 +124,11 @@ export function webConnect(session: Session): WebConnect {
             </span>
           </button>
           {act?.href ? (
-            <a className="secondary-button" href={act.href} onClick={act.run}>
+            <a className="primary-button" href={act.href} onClick={act.run}>
               {lines(act.label)}
             </a>
           ) : act ? (
-            <button className="secondary-button" type="button" onClick={act.run}>
+            <button className="primary-button" type="button" onClick={act.run}>
               {lines(act.label)}
             </button>
           ) : null}
