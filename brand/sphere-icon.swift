@@ -2,20 +2,19 @@
 // Lifted from the old app's scripts/icon.swift (HeyAnurAI/AnurOld), recoloured
 // from purple to the icon's paper white (#F8F6F1).
 //
-//   swift brand/sphere-icon.swift out.png [size] [tile|square|light|dark|macos]
+//   swift brand/sphere-icon.swift out.png [size] [tile|square|disc|macos]
 //   tile: black rounded square, brand/app-icon-1024.png. square: black to the
-//   edges, for avatars a site rounds itself, brand/avatar-1024.png. light:
-//   paper-white sphere alone, brand/mark-light-1024.png. dark: the sphere in ink,
-//   brand/mark-1024.png. macos: the tile at 824 on a clear 1024, on macOS's icon
-//   grid, packages/desktop/build/icon.png.
+//   edges, for avatars a site rounds itself, brand/avatar-1024.png. disc: the logo,
+//   a black disc on transparent, the same on light and dark, brand/logo-1024.png.
+//   macos: the tile at 824 on a clear 1024, on macOS's icon grid,
+//   packages/desktop/build/icon.png.
 import AppKit
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "app-icon-1024.png"
 let requested = CommandLine.arguments.count > 2 ? Double(CommandLine.arguments[2])! : 1024.0
 let mode = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "tile"
-let transparent = mode == "light" || mode == "dark"
-// The dark mark is ink (#1F1B14, the old icon's dark) for light backgrounds; the rest are paper white.
-let ink: (Double, Double, Double) = mode == "dark" ? (0.122, 0.106, 0.078) : (0.973, 0.965, 0.945)
+// Paper white (#F8F6F1) on black, in every mode.
+let ink: (Double, Double, Double) = (0.973, 0.965, 0.945)
 
 // macOS draws the tile at 824 of 1024 so it sits level with other apps in the Dock.
 let canvas = requested
@@ -23,7 +22,10 @@ let size = mode == "macos" ? canvas * 824 / 1024 : canvas
 let inset = (canvas - size) / 2
 
 let rotationY = 0.62, rotationX = 0.45
-let radius = size / 2.7          // sphere spans ~74% of the canvas: big enough to own the tile, enough margin to breathe
+// The disc fills the canvas but a hair, as mark-small.svg's (30 of 32), and the sphere
+// sits in it as there (6.6 of 7.5); on the tile the sphere spans ~74%, enough margin to breathe.
+let discRadius = canvas / 2 * 30 / 32
+let radius = mode == "disc" ? discRadius * 6.6 / 7.5 : size / 2.7
 let center = CGPoint(x: canvas / 2, y: canvas / 2)
 
 // 200, not the old app's 520: bold enough to read in the Dock, still a sphere of points up close.
@@ -41,8 +43,13 @@ let ctx = CGContext(data: nil, width: Int(canvas), height: Int(canvas), bitsPerC
                     bytesPerRow: 0, space: cs,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 
-// The tile: a black rounded square, with corners a quarter of its side.
-if !transparent {
+// The disc: black, round, transparent around it.
+if mode == "disc" {
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    ctx.fillEllipse(in: CGRect(x: center.x - discRadius, y: center.y - discRadius,
+                               width: discRadius * 2, height: discRadius * 2))
+} else {
+    // The tile: a black rounded square, with corners a quarter of its side.
     let corner = mode == "square" ? 0 : size / 4
     let tile = CGPath(roundedRect: CGRect(x: inset, y: inset, width: size, height: size),
                       cornerWidth: corner, cornerHeight: corner, transform: nil)
@@ -64,8 +71,8 @@ ctx.drawRadialGradient(core, startCenter: center, startRadius: 0,
 
 let sinY = sin(rotationY), cosY = cos(rotationY)
 let sinX = sin(rotationX), cosX = cos(rotationX)
-// Light dots add up where they overlap; ink ones simply cover.
-if mode != "dark" { ctx.setBlendMode(.plusLighter) }
+// Light dots add up where they overlap.
+ctx.setBlendMode(.plusLighter)
 for p in points {
     let x1 = p.x * cosY - p.z * sinY
     let z1 = p.x * sinY + p.z * cosY
@@ -75,7 +82,8 @@ for p in points {
     // Scaled off the 198pt view the app draws at, so the dots keep the same
     // proportion to the sphere at any icon size.
     // Fewer dots than the old 520, each a little bigger, so the sphere keeps its weight.
-    let k = size / 198.0 * (520.0 / Double(DOTS)).squareRoot() * 1.3
+    // On the disc, the same dots to the sphere as on the tile.
+    let k = radius * 2.7 / 198.0 * (520.0 / Double(DOTS)).squareRoot() * 1.3
     let dot = (0.9 + depth * 2.1) * k
     let px = center.x + x1 * radius, py = center.y + y2 * radius
     // Depth carries opacity: far dots fade, near dots are full paper white.

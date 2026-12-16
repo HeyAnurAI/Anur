@@ -1,18 +1,17 @@
 // Renders the sphere as a small SVG mark, for 16–24px: the icon's 200 dots, drawn
 // bigger so they stay crisp. Same sphere and turn as sphere-icon.swift.
-// mark: no tile, ink on light and paper white in dark mode.
 // tile: paper white on the app icon's black rounded square.
 // disc: the small logo, 80 paper-white dots on a black disc, the same in both themes
 //   (brand/mark-small.svg and the browser tab's brand/favicon.svg), as the app's Ask
 //   button and Anur Connect's menu bar draw it.
 //
-//   node brand/sphere-mark.mjs out.svg [dots=200] [dot scale=2] [mark|tile]
+//   node brand/sphere-mark.mjs out.svg [dots=200] [dot scale=2]
 //   node brand/sphere-mark.mjs out.svg disc
 import { writeFileSync } from "node:fs";
 
-export function sphereMark(n = 200, boost = 2, tile = false) {
-  // A mark fills the square; on the tile the sphere is the app icon's size.
-  const [size, c, r] = [64, 32, tile ? 64 / 2.7 : 64 * 0.46];
+export function sphereMark(n = 200, boost = 2) {
+  // The sphere at the app icon's size on its tile.
+  const [size, c, r] = [64, 32, 64 / 2.7];
   const [ry, rx] = [0.62, 0.45];
   const golden = Math.PI * (3 - Math.sqrt(5));
   const unit = (Math.sqrt(520 / n) * boost * (size / 198) * (r / (64 * 0.46))) / 2;
@@ -34,9 +33,7 @@ export function sphereMark(n = 200, boost = 2, tile = false) {
     };
   }).sort((a, b) => a.d - b.d);
   const body = dots.map((p) => p.s).join("");
-  if (tile)
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g"><stop offset="0" stop-color="#f8f6f1" stop-opacity=".3"/><stop offset=".55" stop-color="#f8f6f1" stop-opacity=".12"/><stop offset="1" stop-color="#f8f6f1" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="16"/><circle cx="32" cy="32" r="${f(r)}" fill="url(#g)"/><g fill="#f8f6f1">${body}</g></svg>\n`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>circle{fill:#1f1b14}@media (prefers-color-scheme:dark){circle{fill:#f8f6f1}}</style>${body}</svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><radialGradient id="g"><stop offset="0" stop-color="#f8f6f1" stop-opacity=".3"/><stop offset=".55" stop-color="#f8f6f1" stop-opacity=".12"/><stop offset="1" stop-color="#f8f6f1" stop-opacity="0"/></radialGradient></defs><rect width="64" height="64" rx="16"/><circle cx="32" cy="32" r="${f(r)}" fill="url(#g)"/><g fill="#f8f6f1">${body}</g></svg>\n`;
 }
 
 const onDisc = (o) =>
@@ -76,11 +73,11 @@ export function sphereDisc(n = 80) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30"/>${dots.map((p) => p.s).join("")}</svg>\n`;
 }
 
-const [out, n, boost, kind] = process.argv.slice(2);
+const [out, n, boost] = process.argv.slice(2);
 if (out)
   writeFileSync(
     out,
     n === "disc"
       ? sphereDisc()
-      : sphereMark(n ? Number(n) : undefined, boost ? Number(boost) : undefined, kind === "tile"),
+      : sphereMark(n ? Number(n) : undefined, boost ? Number(boost) : undefined),
   );
