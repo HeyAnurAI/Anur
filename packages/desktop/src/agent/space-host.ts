@@ -54,6 +54,7 @@ import { baseTables } from "../main/folder/bases.ts";
 import { AgentChoices, replacesKnown } from "../main/threads/agent-choices.ts";
 import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
+import { actionAsker } from "../main/threads/ask-action.ts";
 import { FOLDER_DOC, withVirtualDocs } from "../main/threads/system-doc.ts";
 
 /** What a folder's chats run with in Connect: its agent host, in this process, and Anur's tools. */
@@ -176,6 +177,8 @@ export function spaceHost(options: {
     const client = pageOf(folder);
     if (client !== null) out({ type: "space-event", client, event, payload });
   };
+  /** The agent's actions (`anur_run_action`), run on the page with the folder open, as the Mac's window runs them. */
+  const actions = actionAsker();
   /** Each agent's mode, model and effort as its last session left them: a new chat starts on them, as on the Mac. */
   const choices = new AgentChoices(dataDir);
   void choices.load();
@@ -203,6 +206,13 @@ export function spaceHost(options: {
       anurDirs: () => ids.anurDirs(),
       // Claude Code: the agent the web offers (Design - Web Spaces).
       defaultAgent: () => "claude-code",
+      runAction: (call) =>
+        actions.ask((ask) => {
+          const client = pageOf(at);
+          if (client === null) return false;
+          out({ type: "space-event", client, event: "actions:run", payload: ask });
+          return true;
+        }, call),
       rememberOptions: (agent, options) => {
         if (!replacesKnown(choices.get(agent), options)) return;
         void choices.set(agent, options);
@@ -536,6 +546,10 @@ export function spaceHost(options: {
     "table:widths": (req, { webContentsId }) => space.handlers["table:widths"](req, webContentsId),
     "table:set-widths": (req, { webContentsId }) =>
       space.handlers["table:set-widths"](req, webContentsId),
+    "actions:done": ({ id, ok, says }) => {
+      actions.done(id, { ok, says });
+      return {};
+    },
     // A new chat's choices, as the Mac app answers them: those its agent's last session left.
     "agent:options": ({ agent }) => ({ options: choices.get(agent) }),
     "spaces:list": () => space.list(dataDir),

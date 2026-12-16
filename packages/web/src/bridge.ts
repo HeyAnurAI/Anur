@@ -117,6 +117,8 @@ export function installBridge(
     // The web map's links open in the browser it's in: Anur's own tabs are the Mac app's.
     openLinksIn: "browser" as const,
   });
+  /** Actions Connect handed the page for a folder's chat, waiting on the page's answer. */
+  const fromConnect = new Set<string>();
   /** Each agent's choices as its last chat left them, from Connect: what a new chat starts on. */
   const remembered = new Map<string, SessionOption[]>();
   const calls: Record<string, Call> = {
@@ -249,8 +251,10 @@ export function installBridge(
       return { wav: typeof got?.wav === "string" ? got.wav : null };
     },
     // An agent's action ran on the page (`actions:run`): its agent hears how it went.
-    "actions:done": ({ id, ok, says }: { id: string; ok: boolean; says: string }) => {
-      session.actionDone(id, ok, says);
+    "actions:done": async ({ id, ok, says }: { id: string; ok: boolean; says: string }) => {
+      // A folder's chat runs in Connect, which asked: it hears the answer, as main does on the Mac.
+      if (fromConnect.delete(id)) await session.call("actions:done", { id, ok, says });
+      else session.actionDone(id, ok, says);
       return {};
     },
     // No agent kept open for a quick question here: a line it can't read is a chat.
@@ -415,7 +419,9 @@ export function installBridge(
     // Spaces); without a Connect that answers them, no folder is open and none are listed.
     ...Object.fromEntries(
       // Not over what the web map answers itself, for its own map: the Mac interface sends those.
-      SPACE_CALLS.filter((c) => !WEB_OWN.has(c) && c !== "agent:options").map((channel) => [
+      SPACE_CALLS.filter(
+        (c) => !WEB_OWN.has(c) && c !== "agent:options" && c !== "actions:done",
+      ).map((channel) => [
         channel,
         (request: Record<string, unknown>) =>
           session.call(channel, request).catch((e: unknown) => {
@@ -465,6 +471,7 @@ export function installBridge(
   });
   // A folder's events, as main tells the Mac's window: its files, and its doc changed outside.
   session.onSpaceEvent((channel, payload) => {
+    if (channel === "actions:run") fromConnect.add((payload as { id: string }).id);
     if (channel === "agent:options") {
       const { agent, options } = payload as { agent: string; options: SessionOption[] };
       remembered.set(agent, options);

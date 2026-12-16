@@ -125,6 +125,8 @@ export const HOST_SPACE_CALLS = [
   "table:widths",
   "table:set-widths",
   "links:update",
+  // The page's answer to an agent's action Connect handed it (`actions:run`).
+  "actions:done",
   // A new chat's mode, model and effort, as its agent's last session left them.
   "agent:options",
   ...THREAD_CALLS,
