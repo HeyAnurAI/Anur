@@ -24,8 +24,7 @@ export function runWhere(id: string | null, path: string, root: string | null): 
   else if (id === "copy-path") void anur.call("clipboard:write", { text: path });
   else if (id === "copy-full-path" && root)
     void anur.call("clipboard:write", { text: `${root}/${path}` });
-  else if (id === "copy-anur-link")
-    void anur.call("link:copy", { path, heading: null, form: "app" });
+  else if (id === "copy-anur-link") void anur.call("link:copy", { path, heading: null });
   else return false;
   return true;
 }
