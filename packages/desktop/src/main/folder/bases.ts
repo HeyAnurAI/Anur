@@ -1,6 +1,12 @@
 import { open, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { type BaseResult, type NoteFacts, propertiesOf, readBase } from "@anur/core";
+import {
+  baseAsMarkdown,
+  type BaseResult,
+  type NoteFacts,
+  propertiesOf,
+  readBase,
+} from "@anur/core";
 import type { FolderState } from "../../shared/ipc-contract.ts";
 import { listDocs } from "./list-docs.ts";
 
@@ -101,4 +107,24 @@ export async function readEmbeddedBase(
     skipped: folder.docs.length - wanted.length,
     ...readBase(source, notes),
   };
+}
+
+/**
+ * An embedded base's tables as Markdown, for what a chat's agent is told (4.11): the view
+ * the embed names, else every view under its name; null when it can't be read.
+ */
+export async function baseTables(
+  folder: FolderState,
+  rel: string,
+  target: string,
+): Promise<string | null> {
+  const r = await readEmbeddedBase(folder, target, rel);
+  if (r.kind !== "base") return null;
+  const views = r.view ? r.views.filter((v) => v.name === r.view) : r.views;
+  const tables = (views.length > 0 ? views : r.views).map((v) =>
+    r.views.length > 1 && !r.view ? `**${v.name}**\n\n${baseAsMarkdown(v)}` : baseAsMarkdown(v),
+  );
+  return [`The base ${r.path}, as a table:`, "", ...tables.flatMap((t) => [t, ""])]
+    .join("\n")
+    .trimEnd();
 }

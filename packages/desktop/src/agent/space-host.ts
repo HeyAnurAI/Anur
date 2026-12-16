@@ -49,6 +49,9 @@ import { taskRequests } from "../main/threads/task-requests.ts";
 import { CommittedDecisions, personIn } from "../main/committed-decisions.ts";
 import { wireEverywhereInto } from "../main/agents/decisions.ts";
 import { personName } from "../main/folder/people.ts";
+import { createdBy } from "../main/folder/created-by.ts";
+import { baseTables } from "../main/folder/bases.ts";
+import { AgentChoices, replacesKnown } from "../main/threads/agent-choices.ts";
 import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
 import { FOLDER_DOC, withVirtualDocs } from "../main/threads/system-doc.ts";
@@ -173,6 +176,9 @@ export function spaceHost(options: {
     const client = pageOf(folder);
     if (client !== null) out({ type: "space-event", client, event, payload });
   };
+  /** Each agent's mode, model and effort as its last session left them: a new chat starts on them, as on the Mac. */
+  const choices = new AgentChoices(dataDir);
+  void choices.load();
   function threadsFor(folder: FolderState): Threads | null {
     const chats = options.chats;
     const ids = versionsFor(folder);
@@ -197,6 +203,17 @@ export function spaceHost(options: {
       anurDirs: () => ids.anurDirs(),
       // Claude Code: the agent the web offers (Design - Web Spaces).
       defaultAgent: () => "claude-code",
+      rememberOptions: (agent, options) => {
+        if (!replacesKnown(choices.get(agent), options)) return;
+        void choices.set(agent, options);
+        toPage(at, "agent:options", { agent, options });
+      },
+      knownOptions: (agent) => choices.get(agent),
+      // The page's voice mode is switched in Connect's app, out of this host's sight: Anur's
+      // actions come up front in every chat, so a chat said aloud never waits to look them up.
+      voiceOn: () => true,
+      createdBy: () => createdBy(at, null),
+      baseTables: (rel, target) => baseTables(folder, rel, target),
       emit: (event) => {
         toPage(at, "thread:event", event);
       },
@@ -519,6 +536,8 @@ export function spaceHost(options: {
     "table:widths": (req, { webContentsId }) => space.handlers["table:widths"](req, webContentsId),
     "table:set-widths": (req, { webContentsId }) =>
       space.handlers["table:set-widths"](req, webContentsId),
+    // A new chat's choices, as the Mac app answers them: those its agent's last session left.
+    "agent:options": ({ agent }) => ({ options: choices.get(agent) }),
     "spaces:list": () => space.list(dataDir),
     "spaces:peek": ({ path: at }) => space.peek(dataDir, at),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),

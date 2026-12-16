@@ -125,6 +125,8 @@ export const HOST_SPACE_CALLS = [
   "table:widths",
   "table:set-widths",
   "links:update",
+  // A new chat's mode, model and effort, as its agent's last session left them.
+  "agent:options",
   ...THREAD_CALLS,
   ...KEPT_CALLS,
   ...PLUGIN_CALLS,

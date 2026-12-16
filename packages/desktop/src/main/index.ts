@@ -79,7 +79,8 @@ import { fetchOffloaded } from "./folder/offloaded.ts";
 import { keepAnurCopiesIn } from "../vault/anur-copy.ts";
 import { settleConflicts } from "./folder/conflicts.ts";
 import { FolderService, type OpenOutcome } from "./folder/folder-service.ts";
-import { readEmbeddedBase } from "./folder/bases.ts";
+import { baseTables } from "./folder/bases.ts";
+import { createdBy } from "./folder/created-by.ts";
 import { emptyDrawing, findDrawing, sceneOf, withScene } from "./drawings/drawing-file.ts";
 import { textMenuItems } from "./text-menu.ts";
 import {
@@ -108,7 +109,7 @@ import {
 } from "../agent/find-claude.ts";
 import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
-import { baseAsMarkdown, opensOutside, today, type CreatedProperties } from "@anur/core";
+import { opensOutside } from "@anur/core";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
 import { copyInto } from "./folder/file-ops.ts";
@@ -760,7 +761,7 @@ async function startClaudeSkill(): Promise<void> {
           return at && threads ? { folder: at.folder, threads } : null;
         },
         {
-          createdBy,
+          createdBy: createdByHere,
           // The map shows them at once, all together; an owner new to the folder was added by name.
           marked: (rel, owners) => {
             const at = front();
@@ -935,13 +936,9 @@ function storeFor(base: string, dev: string): CommittedDecisions {
   );
 }
 
-/** A new doc's owner and day (people): the person's handle, else their name. */
-async function createdBy(folderPath: string): Promise<CreatedProperties> {
-  const handle = await personIn(folderPath).catch(() => null);
-  return {
-    owner: handle ?? (await personName(folderPath, appSettings.get().name)),
-    created: today(),
-  };
+/** A new doc's owner and day (people), with the name set in Settings. */
+function createdByHere(folderPath: string) {
+  return createdBy(folderPath, appSettings.get().name);
 }
 
 /**
@@ -1217,7 +1214,7 @@ function threadsFor(folder: FolderState): Threads | null {
         me: await personName(folder.path, appSettings.get().name),
         byDevice: await namesOf(folder.path),
       }),
-      createdBy: () => createdBy(folder.path),
+      createdBy: () => createdByHere(folder.path),
       folderState: () =>
         [...windows.keys()].map((id) => folders.current(id)).find((f) => f?.path === folder.path) ??
         null,
@@ -1248,19 +1245,7 @@ function threadsFor(folder: FolderState): Threads | null {
           thread,
         );
       },
-      baseTables: async (rel, target) => {
-        const r = await readEmbeddedBase(folder, target, rel);
-        if (r.kind !== "base") return null;
-        const views = r.view ? r.views.filter((v) => v.name === r.view) : r.views;
-        const tables = (views.length > 0 ? views : r.views).map((v) =>
-          r.views.length > 1 && !r.view
-            ? `**${v.name}**\n\n${baseAsMarkdown(v)}`
-            : baseAsMarkdown(v),
-        );
-        return [`The base ${r.path}, as a table:`, "", ...tables.flatMap((t) => [t, ""])]
-          .join("\n")
-          .trimEnd();
-      },
+      baseTables: (rel, target) => baseTables(folder, rel, target),
       previewsChanged: (rel) => {
         for (const [id, win] of windows) {
           if (folders.current(id)?.path === folder.path)
@@ -3694,7 +3679,7 @@ void app.whenReady().then(async () => {
       });
     },
     listed: folderListed,
-    createdBy: (folder) => createdBy(folder.path),
+    createdBy: (folder) => createdByHere(folder.path),
     wrote: (folder, rel, text) => {
       threadsFor(folder)?.ownWrite(rel, text);
     },
