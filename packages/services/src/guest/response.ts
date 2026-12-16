@@ -1,4 +1,4 @@
-/** What POST /events came back with; the guest service never throws. */
+/** What sending a batch came back with; a sender never throws. */
 export type SendEventsResponse =
   | { kind: "accepted"; count: number }
   /** The server refused this batch as it is: sending it again won't help. */

@@ -6,7 +6,7 @@ export type Platform = "web" | "desktop";
 /** A prop is a short label, a count or a yes/no: never text a person wrote, a name or a path. */
 export type PropValue = string | number | boolean;
 
-/** One thing a person did, as the guest API stores it. */
+/** One thing a person did. */
 export type UsageEvent = {
   /** Lowercase, dotted: `map.edited`. */
   name: string;

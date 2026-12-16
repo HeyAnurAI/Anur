@@ -66,7 +66,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
   - `src/main/meaning`: the meaning process, a `utilityProcess` that embeds the docs and answers searches by meaning; the model never runs in main. What's cut, ranked and kept is in core's `meaning/`.
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
-- `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, the guest API and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
+- `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, bug reports and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
 - A new package is split out only when something else consumes it.
 
 ## Rules the design fixes

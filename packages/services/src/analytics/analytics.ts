@@ -31,7 +31,7 @@ export type AnalyticsOptions = {
   log?: (message: string) => void;
 };
 
-// Queues events and sends them in batches through the guest API.
+// Queues events and sends them in batches to PostHog.
 export function createAnalytics(o: AnalyticsOptions): Analytics {
   const now = o.now ?? Date.now;
   const enabled = o.enabled ?? (() => true);
