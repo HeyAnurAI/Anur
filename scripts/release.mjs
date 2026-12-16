@@ -14,7 +14,7 @@
  *
  * The Mac app is packages/desktop/scripts/release.mjs, which stops unless HEAD
  * is origin/main. Right after it, packages/desktop/scripts/release-brew.mjs points
- * the Homebrew cask (HiAnur/homebrew-tap) at it; like Windows, a failure there
+ * the Homebrew cask (HeyAnurAI/homebrew-tap) at it; like Windows, a failure there
  * leaves the rest going and names the line to run again. The Windows app is packages/desktop/scripts/release-win.mjs,
  * built here on the Mac from the same commit and given the Mac's version; if it
  * fails, the Mac release stands, the web map still goes out, and this exits 1. The web map is deployed by moving `web-live` to origin/main

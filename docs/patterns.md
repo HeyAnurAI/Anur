@@ -175,7 +175,7 @@ How the Mac app and the web map count what people do. Events go straight to Post
 
 - `packages/web/src/sign-in.ts` runs first in `main.tsx`: back from Google with `?code=` it checks the state, trades the code (PKCE) at the pool's `/oauth2/token`, keeps the tokens in localStorage (`anur.sign-in`) and clears the address; signed in already, it renews the tokens a minute before they expire; otherwise `SignIn.tsx` shows one button. The pool's sign-in host is in the page's CSP `connect-src`.
 - Signed in, the map's bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each report; a token Cognito refuses falls back to guest credentials.
-- The pool and its `web` client are in HiAnur/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
+- The pool and its `web` client are in HeyAnurAI/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
 
 ## The map's waitlist
 

@@ -1,4 +1,4 @@
-/** Where Anur's backend lives (HiAnur/AnurService): the aws-anur account, us-east-1. */
+/** Where Anur's backend lives (HeyAnurAI/AnurService): the aws-anur account, us-east-1. */
 export type AwsConfig = {
   readonly region: string;
   /** The Cognito identity pool that hands out guest credentials. */

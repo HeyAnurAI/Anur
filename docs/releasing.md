@@ -50,7 +50,7 @@ CI runs on Linux, never on Windows. Before a release that changes what's switche
 
 ## Homebrew
 
-`brew install hianur/tap/anur` installs Anur from the cask `Casks/anur.rb` in the public repo `HiAnur/homebrew-tap`. `pnpm release` and `pnpm release:mac` rewrite it after the Mac app is out: `packages/desktop/scripts/release-brew.mjs` hashes that version's DMG and writes the cask through `gh api`. Never edit the cask by hand; the text is `packages/desktop/src/shared/brew-cask.ts`.
+`brew install heyanurai/tap/anur` installs Anur from the cask `Casks/anur.rb` in the public repo `HeyAnurAI/homebrew-tap`. `pnpm release` and `pnpm release:mac` rewrite it after the Mac app is out: `packages/desktop/scripts/release-brew.mjs` hashes that version's DMG and writes the cask through `gh api`. Never edit the cask by hand; the text is `packages/desktop/src/shared/brew-cask.ts`.
 
 If that step fails, the rest of the release goes on and the command ends naming the line to run again:
 
@@ -58,7 +58,7 @@ If that step fails, the rest of the release goes on and the command ends naming 
 pnpm release:brew 0.1.0
 ```
 
-It takes a version the Mac app already has, hashes the DMG in `dist/` or downloads it, and does nothing if the cask already says that version. To check the cask as Homebrew will: `brew tap hianur/tap`, `brew trust hianur/tap`, then `brew audit --cask --strict --online hianur/tap/anur`.
+It takes a version the Mac app already has, hashes the DMG in `dist/` or downloads it, and does nothing if the cask already says that version. To check the cask as Homebrew will: `brew tap heyanurai/tap`, `brew trust heyanurai/tap`, then `brew audit --cask --strict --online heyanurai/tap/anur`.
 
 ## Plugins
 

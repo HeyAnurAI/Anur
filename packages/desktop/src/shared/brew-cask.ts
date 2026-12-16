@@ -1,9 +1,9 @@
 /**
- * Anur's Homebrew cask, `Casks/anur.rb` in the public tap HiAnur/homebrew-tap:
- * `brew install hianur/tap/anur`. The release writes the whole file each time
+ * Anur's Homebrew cask, `Casks/anur.rb` in the public tap HeyAnurAI/homebrew-tap:
+ * `brew install heyanurai/tap/anur`. The release writes the whole file each time
  * (scripts/release-brew.mjs), so this is the only copy of what it says.
  */
-export const TAP = "HiAnur/homebrew-tap";
+export const TAP = "HeyAnurAI/homebrew-tap";
 export const CASK_PATH = "Casks/anur.rb";
 
 const VERSION = /^\d+\.\d+\.\d+$/;
