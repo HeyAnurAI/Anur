@@ -31,23 +31,6 @@ describe("createAnalytics", () => {
     sessionId: "s1",
   } as const;
 
-  it("sends the person's name with each batch, trimmed and cut to 100, and none when there isn't one", async () => {
-    const g = guest();
-    let name: string | null = `  ${"A".repeat(120)} `;
-    const a = createAnalytics({
-      ...base,
-      guest: g.service,
-      personName: () => Promise.resolve(name),
-    });
-    a.track("app.opened", { first: true });
-    await a.flush();
-    expect(g.sent[0]?.personName).toBe("A".repeat(100));
-    name = " ";
-    a.track("app.opened", { first: false });
-    await a.flush();
-    expect(g.sent[1]).not.toHaveProperty("personName");
-  });
-
   it("batches events and sends them after a pause, with the channel and app", async () => {
     const g = guest();
     const a = createAnalytics({ ...base, guest: g.service });
@@ -113,20 +96,18 @@ describe("createAnalytics", () => {
     expect(g.sent).toHaveLength(0);
   });
 
-  it("sends perf events while sharing is off, without the person's name", async () => {
+  it("sends perf events while sharing is off", async () => {
     const g = guest();
     const a = createAnalytics({
       ...base,
       guest: g.service,
       enabled: () => false,
-      personName: () => "Ada",
     });
     a.track("app.opened", { first: true });
     a.track("perf.search", { by: "words", why: "late", ms: 1000 });
     await a.flush();
     expect(g.sent).toHaveLength(1);
     expect(g.sent[0]?.events.map((e) => e.name)).toEqual(["perf.search"]);
-    expect(g.sent[0]).not.toHaveProperty("personName");
   });
 });
 

@@ -89,12 +89,6 @@ export function claimOf(idToken: string, claim: "sub" | "name"): string | null {
   }
 }
 
-/** The signed-in person's name, for usage events as the Mac app sends it. */
-async function personName(): Promise<string | null> {
-  const login = await signedInLogin().catch(() => null);
-  return login ? claimOf(login.idToken, "name") : null;
-}
-
 // Usage events from the web map: localhost sends them as `dev`, the hosted map as `release`.
 export function startWebUsage(): Analytics & { first: boolean; reports: Reports } {
   const first = read(ID_KEY) === null && read(USAGE_KEY) === null;
@@ -116,7 +110,6 @@ export function startWebUsage(): Analytics & { first: boolean; reports: Reports 
     platform: "web",
     appVersion,
     enabled: shareUsage,
-    personName,
     log: (message) => {
       console.warn(message);
     },

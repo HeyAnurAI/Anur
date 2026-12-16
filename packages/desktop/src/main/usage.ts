@@ -44,8 +44,6 @@ export function startUsage(o: {
   release: boolean;
   /** Settings → General → Share usage data; bug reports go regardless, as the person sends them. */
   enabled: () => boolean;
-  /** The name the person goes by in Anur, sent with each batch. */
-  personName: () => Promise<string>;
   log: (message: string) => void;
 }): Usage {
   const file = path.join(o.appSupport, "usage.json");
@@ -82,7 +80,6 @@ export function startUsage(o: {
     platform: "desktop",
     appVersion: o.version,
     enabled: o.enabled,
-    personName: o.personName,
     log: o.log,
   });
   const fromEvents = eventUsage();
