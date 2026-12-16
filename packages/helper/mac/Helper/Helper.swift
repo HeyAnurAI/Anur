@@ -575,6 +575,9 @@ final class Helper {
         }
         if let update = self.update { update(tell) } else { tell(.unsupported, nil) }
       case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
+      case .call(let id, let channel, _) where channel == "folder:new":
+        // A new space: named and placed in the Mac's own New folder panel, made by the host.
+        newFolder { picked in self.host.spaceChosen(client, picked?.path, make: true) { reply(id, $0) } }
       case .call(let id, let channel, _) where channel == "folder:choose":
         // Only Connect's own picker adds a folder the page may open: the page never names one.
         chooseFolder { picked in self.host.spaceChosen(client, picked?.path) { reply(id, $0) } }

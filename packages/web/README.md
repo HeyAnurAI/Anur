@@ -1,21 +1,17 @@
-# The map on the web (demo)
+# Anur on the web
 
-One map in the browser, and the person's own Claude Code on their Mac. No account, and no server of ours holds the map; the hosted page lets in only people a founder approved.
+One address: the Mac app's own interface (`packages/desktop/src/renderer/src/App.tsx`), unchanged, on folders on the person's Mac, through Anur Connect (Design - Web Spaces). No account, and no server of ours holds a doc: files are read and written on the Mac.
 
 ```
-page (static) ── WebSocket on 127.0.0.1 ── helper ── claude -p ── Anthropic
+page (static) ── WebSocket on 127.0.0.1 ── Anur Connect ── agent host ── the person's agent
    │                                          │
-   map, threads, their sessions               the map's tools, carried out by the page
-   in IndexedDB
+   the Mac app's interface                    the Mac app's own folder, doc and map code
 ```
 
-## Folders on the Mac
-
-With an Anur Connect that answers them, **Folders** in the bar opens `space.html`: the Mac app's own interface (`packages/desktop/src/renderer/src/App.tsx`), unchanged, for folders on the person's Mac (Design - Web Spaces). It has the Mac app's start page and spaces, left panel, tabs, Map · Page and right panel.
-
-- `src/space-main.tsx` starts it as the Mac app's window starts, with the web map's bridge (`bridge.ts`) as its `window.anur`: the Mac app's folder and file requests go to Connect by their own names, and the web answers the rest it can.
-- `app:info` says `platform: "web"`: where the interface must differ on the web, it switches on that.
-- Requests that belong to one doc on the Mac (map layout and marks, people, previews, chats) answer as the Mac app does for a folder with no section IDs until Connect serves them per doc; chats say they come in the next step.
+- `src/main.tsx` starts it as the Mac app's window starts, with the web's bridge (`bridge.ts`) as its `window.anur`: the Mac app's requests go to Connect by their own names, and the web answers the rest it can.
+- Until Connect answers, the page shows the Connect screen (`Connect.tsx`): Download for Mac, Open Anur Connect. The web maps only through Connect.
+- `app:info` says `platform: "web"`, and `renderer/src/web-host.ts` is where the interface differs on the web: its Settings, private chats, no Finder.
+- Requests that belong to one doc on the Mac and aren't served through Connect yet (people, previews, chats) answer as the Mac app does with nothing kept; chats say they come in a later step.
 - `window.anurUnserved()` in the console lists what the interface asked that the web doesn't answer yet.
 
 ## Run it
@@ -31,7 +27,7 @@ Threads work as on the desktop: one direction on one box, each with its own sess
 
 ## Who gets in
 
-The map opens without signing in (Harshit, 2026-12-15): with Anur Connect it opens the Mac app's own interface (`space.html`) on the person's folders; `?map` keeps the map kept in this browser.
+The page opens without signing in (Harshit, 2026-12-15).
 
 The waitlist is off for now: the hosted page opens for anyone. Built with `VITE_WAITLIST=on`, it opens only with a link made for one person, and anyone else sees one screen: leave an email to join the waitlist.
 
