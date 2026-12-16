@@ -63,7 +63,6 @@ import {
   type EventName,
   type EventPayload,
   type FolderState,
-  type PluginStatusView,
   type MenuEntry,
 } from "../shared/ipc-contract.ts";
 import { VisitStore } from "./web/sites.ts";
@@ -119,7 +118,6 @@ import {
   ownerWritable,
   today,
   type CreatedProperties,
-  type FeedPlugin,
   type TrackerNew,
 } from "@anur/core";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
@@ -136,6 +134,7 @@ import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { planLinkUpdates } from "./folder/link-updates.ts";
 import { threadRequests as threadRequestsFor } from "./threads/thread-requests.ts";
+import { FolderPlugins, pluginRequests as pluginRequestsFor } from "./plugins/folder-plugins.ts";
 import {
   committedIn,
   decisionRequests as decisionRequestsFor,
@@ -153,14 +152,13 @@ import { Plugins } from "./plugins/plugins.ts";
 import { PluginSecrets } from "./plugins/secrets.ts";
 import { statusAt, Trackers } from "./trackers/trackers.ts";
 import { readLinked } from "./trackers/read-linked.ts";
-import { inICloud, onSyncedHome } from "./folder/icloud.ts";
+import { onSyncedHome } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
 import { publicRepoFor } from "./public-repo.ts";
 import { writeShim } from "./pre-commit-shim.ts";
 import { recentRows } from "./folder/recent-menu.ts";
-import { PluginHost, PluginRefused, type CommittedEntry } from "@anur/core";
-import { FIRST_PARTY, pluginById } from "../plugins/index.ts";
+import { type CommittedEntry } from "@anur/core";
 import {
   devicesStillOpen,
   namesOf,
@@ -438,8 +436,6 @@ const trackerAgreedFile = (folder: string) =>
 const TRACKER_EVERY_MS = 5 * 60_000;
 /** With live notices coming, how long a folder's issues may go unread. */
 const LIVE_BACKSTOP_MS = 30 * 60_000;
-/** Each folder's plugins' last status, for a window that asks after they reported. */
-const pluginStatuses = new Map<string, Map<string, PluginStatusView>>();
 let device: string | null = null;
 /** Section IDs and versions (2.21), one writer per open folder; none for a read-only folder. */
 const versions = new Map<string, HomeVersions>();
@@ -973,44 +969,11 @@ const probeFolder = () => {
 };
 /** Each folder's threads, so a reply reaches the windows showing that folder. */
 const threads = new Map<string, Threads>();
-/** Whether each folder holds code repos, read once per opening. */
-const holdsCode = new Map<string, boolean>();
+/** Each folder's core plugins, their host and every plugin's last status (folder-plugins.ts). */
+const folderPlugins = new FolderPlugins(() => plugins);
 /** The plugins on for a folder: Engineering whenever it holds code repos, with no switch. */
-function pluginsOn(folderPath: string): string[] {
-  let code = holdsCode.get(folderPath);
-  if (code === undefined) {
-    code = codeRepos(folderPath) > 0;
-    holdsCode.set(folderPath, code);
-  }
-  return FIRST_PARTY.map((p) => p.manifest.id).filter((id) => id === "engineering" && code);
-}
-
-/** Main's plugin host for each folder: it keeps main's points (context providers, surfaces). */
-const pluginHosts = new Map<string, PluginHost>();
-
-async function syncPlugins(folderPath: string): Promise<PluginHost> {
-  let host = pluginHosts.get(folderPath);
-  if (!host) {
-    host = new PluginHost("main");
-    pluginHosts.set(folderPath, host);
-  }
-  const want = new Set(pluginsOn(folderPath));
-  for (const p of host.plugins()) if (!want.has(p.manifest.id)) await host.unload(p.manifest.id);
-  const have = new Set(host.plugins().map((p) => p.manifest.id));
-  for (const id of want) {
-    const p = pluginById(id);
-    if (p && !have.has(id))
-      await host.load(p).catch((e: unknown) => {
-        if (e instanceof PluginRefused) console.error(`Anur couldn't load ${id}:`, e.message);
-        else throw e;
-      });
-  }
-  return host;
-}
-
-async function pluginHostFor(folderPath: string): Promise<PluginHost> {
-  return pluginHosts.get(folderPath) ?? syncPlugins(folderPath);
-}
+const pluginsOn = (folderPath: string) => folderPlugins.on(folderPath);
+const pluginHostFor = (folderPath: string) => folderPlugins.hostFor(folderPath);
 
 /**
  * Decisions committed with the folder (18.9), written where a doc lives and
@@ -1312,29 +1275,7 @@ function threadsFor(folder: FolderState): Threads | null {
             : { ok: false, says: "The app has no window open on this folder." },
       mcp: { socket: anurSocket, script: path.join(here, "mcp-server.js") },
       features: () => appSettings.get().features,
-      plugins: {
-        ids: () => pluginsOn(folder.path),
-        context: async (rel, section) => {
-          const host = await pluginHostFor(folder.path);
-          return Promise.all(
-            host.contextProviders().map(async (c) => ({
-              label: c.label,
-              lines: await c.provide({ folder: folder.path, doc: rel, section }).catch(() => []),
-            })),
-          );
-        },
-        standard: async () => {
-          const installed = await plugins.installed();
-          const on = await plugins.onIn(folder.path);
-          return on.flatMap((id) => {
-            const p = installed[id];
-            if (!p || !plugins.isRunning(folder.path, id)) return [];
-            const status = pluginStatuses.get(folder.path)?.get(id)?.text ?? null;
-            return [{ id, name: p.name, what: p.what, status, actions: p.actions }];
-          });
-        },
-        act: (id, action) => plugins.action(folder.path, id, action),
-      },
+      plugins: folderPlugins.forThreads(folder.path),
       people: async () => ({
         me: await personName(folder.path, appSettings.get().name),
         byDevice: await namesOf(folder.path),
@@ -1580,7 +1521,7 @@ async function openFolderIn(
   if (folders.current(win.webContents.id)) target = createWindow();
   const id = target.webContents.id;
   openingIn.set(id, path.basename(folder));
-  holdsCode.clear();
+  folderPlugins.forgetCode();
   send(target, "folder:opening", { name: path.basename(folder) });
   const outcome = await folders.open(id, folder).finally(() => {
     openingIn.delete(id);
@@ -1722,6 +1663,13 @@ const taskRequests = taskRequestsFor({
   threadsFor,
   versionsFor,
   device: () => device,
+});
+
+/** Plugins' requests, served the same way in Anur Connect (folder-plugins.ts). */
+const pluginRequests = pluginRequestsFor({
+  folderOf: (win) => folders.current(win),
+  folderPlugins,
+  plugins: () => plugins,
 });
 
 /** A doc map's saves and reads, in the order asked. */
@@ -2128,19 +2076,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await shell.trashItem(path.join(folder.path, rel));
     return { ok: true };
   },
-  "plugins:list": (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const on = folder ? pluginsOn(folder.path) : [];
-    return {
-      folder: folder?.path ?? null,
-      plugins: FIRST_PARTY.map((p) => ({
-        id: p.manifest.id,
-        name: p.manifest.name,
-        what: p.manifest.what,
-        on: on.includes(p.manifest.id),
-      })),
-    };
-  },
+  "plugins:list": (req, { webContentsId }) => pluginRequests["plugins:list"](req, webContentsId),
   "system:sections": async (_, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const on = folder ? pluginsOn(folder.path) : [];
@@ -2315,100 +2251,21 @@ const handlers: { [C in Channel]: Handler<C> } = {
     threadRequests["thread:auto-taken-back"](req, webContentsId),
   "thread:auto-used": (req, { webContentsId }) =>
     threadRequests["thread:auto-used"](req, webContentsId),
-  "market:list": async ({ fresh }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const shown = (p: FeedPlugin) => ({
-      id: p.id,
-      name: p.name,
-      what: p.what,
-      version: p.version,
-      settings: p.settings.map((x) => ({
-        type: x.type,
-        key: x.key,
-        label: x.label,
-        ...(x.detail ? { detail: x.detail } : {}),
-        ...(x.type === "choice" ? { choices: x.choices } : {}),
-      })),
-      actions: p.actions,
-      openFrom: p.openFrom,
-      tracker: p.tracker ? { name: p.tracker.name, place: p.tracker.place } : null,
-    });
-    const installed = Object.values(await plugins.installed()).map(shown);
-    let feed: ReturnType<typeof shown>[] = [];
-    let error: string | null = null;
-    try {
-      feed = (await plugins.feed(fresh === true)).map(shown);
-    } catch (e) {
-      error = e instanceof Error ? e.message : "Anur couldn't reach its plugin feed.";
-    }
-    return {
-      feed,
-      installed,
-      on: folder ? await plugins.onIn(folder.path) : [],
-      error,
-      inICloud: folder ? await inICloud(folder.path) : false,
-    };
-  },
-  "market:install": async ({ id }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    try {
-      await plugins.install(id, folder?.mode === "writable" ? folder.path : null);
-      return { error: null };
-    } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "market:uninstall": async ({ id }) => {
-    try {
-      await plugins.uninstall(id);
-      return { error: null };
-    } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "market:set": async ({ id, on }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (id && on !== undefined) {
-      if (!folder) return { error: "Open a folder first: plugins are switched on per folder." };
-      try {
-        await plugins.setOn(folder.path, id, on);
-      } catch (e) {
-        return { error: e instanceof Error ? e.message : String(e) };
-      }
-    }
-    return { error: null };
-  },
-  "plugin:settings": async ({ id }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const p = (await plugins.installed())[id];
-    if (!folder || !p) return { values: {}, onMac: false };
-    return {
-      values: Object.fromEntries(
-        p.settings.map((x) => [x.key, plugins.value(folder.path, p, x.key)]),
-      ),
-      onMac: await plugins.keptOnMac(folder.path, id),
-    };
-  },
-  "plugin:keep-on-mac": async ({ id, onMac }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder?.mode === "writable") await plugins.setKeptOnMac(folder.path, id, onMac);
-    return {};
-  },
-  "plugin:set-setting": async ({ id, key, value }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) await plugins.setValue(folder.path, id, key, value);
-    return {};
-  },
-  "plugin:action": async ({ id, action }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { message: "Open a folder first." };
-    return { message: await plugins.action(folder.path, id, action) };
-  },
-  "plugin:statuses": (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const now = folder ? pluginStatuses.get(folder.path) : undefined;
-    return { items: [...(now?.entries() ?? [])].map(([plugin, status]) => ({ plugin, status })) };
-  },
+  "market:list": (req, { webContentsId }) => pluginRequests["market:list"](req, webContentsId),
+  "market:install": (req, { webContentsId }) =>
+    pluginRequests["market:install"](req, webContentsId),
+  "market:uninstall": (req, { webContentsId }) =>
+    pluginRequests["market:uninstall"](req, webContentsId),
+  "market:set": (req, { webContentsId }) => pluginRequests["market:set"](req, webContentsId),
+  "plugin:settings": (req, { webContentsId }) =>
+    pluginRequests["plugin:settings"](req, webContentsId),
+  "plugin:keep-on-mac": (req, { webContentsId }) =>
+    pluginRequests["plugin:keep-on-mac"](req, webContentsId),
+  "plugin:set-setting": (req, { webContentsId }) =>
+    pluginRequests["plugin:set-setting"](req, webContentsId),
+  "plugin:action": (req, { webContentsId }) => pluginRequests["plugin:action"](req, webContentsId),
+  "plugin:statuses": (req, { webContentsId }) =>
+    pluginRequests["plugin:statuses"](req, webContentsId),
   "open-from:list": async () => {
     try {
       return { sources: await plugins.openFromList(), error: null };
@@ -4296,10 +4153,7 @@ void app.whenReady().then(async () => {
     }),
     path: loginPath,
     status: (f, plugin, status) => {
-      const now = pluginStatuses.get(f) ?? new Map<string, PluginStatusView>();
-      if (status) now.set(plugin, status);
-      else now.delete(plugin);
-      pluginStatuses.set(f, now);
+      folderPlugins.setStatus(f, plugin, status);
       for (const [id, win] of windows)
         if (folders.current(id)?.path === f) send(win, "plugin:status", { plugin, status });
     },

@@ -46,6 +46,21 @@ export const KEPT_CALLS = [
 ] as const satisfies readonly Channel[];
 export type KeptCall = (typeof KEPT_CALLS)[number];
 
+/** Plugins: the core ones on for a folder, and those from Anur's feed (folder-plugins.ts). */
+export const PLUGIN_CALLS = [
+  "plugins:list",
+  "plugin:statuses",
+  "plugin:action",
+  "plugin:settings",
+  "plugin:set-setting",
+  "plugin:keep-on-mac",
+  "market:list",
+  "market:install",
+  "market:uninstall",
+  "market:set",
+] as const satisfies readonly Channel[];
+export type PluginCall = (typeof PLUGIN_CALLS)[number];
+
 /**
  * The Mac app's requests Anur Connect answers for the web map (Design - Web
  * Spaces), by their own names: its agent host answers these, and its own
@@ -72,6 +87,7 @@ export const HOST_SPACE_CALLS = [
   "map:save",
   ...THREAD_CALLS,
   ...KEPT_CALLS,
+  ...PLUGIN_CALLS,
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */
