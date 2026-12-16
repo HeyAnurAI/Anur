@@ -122,6 +122,7 @@ import {
 } from "./layout/downloaded.ts";
 import { loadOpen, loadWidths, saveOpen, saveWidths, type Side } from "./layout/panel-widths.ts";
 import { anur } from "./bridge.ts";
+import { camera, cameraPlace } from "./layout/map-camera.ts";
 import { track } from "./usage.ts";
 import { CommandPalette } from "./regions/CommandPalette.tsx";
 import { Think } from "./regions/Think.tsx";
@@ -1441,6 +1442,25 @@ export function App() {
       v.focus();
     },
     [sections],
+  );
+  /**
+   * "Show … on the map" (or page) from a chat: the page's cursor goes to the section, as before,
+   * and on the map the camera goes to its box and marks it.
+   */
+  const showSection = useCallback(
+    (index: number) => {
+      jumpTo(index);
+      const path = doc?.path;
+      if (!path || cameraPlace() !== "map") return;
+      void anur
+        .call("map:read", { path, text: docText() })
+        .then(({ ids }) => {
+          const id = ids[index];
+          if (id) camera().focus([id], true);
+        })
+        .catch(() => undefined);
+    },
+    [doc, docText, jumpTo],
   );
   /**
    * A box picked on the map: Think shows its section, and the page's cursor
@@ -3021,7 +3041,7 @@ export function App() {
                 }
                 writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
                 request={threadRequest}
-                onJump={jumpTo}
+                onJump={wholeFolder ? jumpTo : showSection}
                 page={wholeFolder ? () => null : pageView}
                 noun={wholeFolder ? "space" : scope === "doc" ? "doc" : "section"}
                 view={centerView}
