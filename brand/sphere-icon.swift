@@ -1,0 +1,72 @@
+// Renders the sphere logo: 520 paper-white dots on a sphere, held still.
+// Lifted from the old app's scripts/icon.swift (HeyAnurAI/AnurOld), recoloured
+// from purple to the icon's paper white (#F8F6F1).
+//
+//   swift brand/sphere-icon.swift out.png [size] [tile|transparent]
+//   tile: black rounded square, the app icon. transparent: the sphere alone.
+import AppKit
+
+let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "sphere-app-icon-1024.png"
+let size = CommandLine.arguments.count > 2 ? Double(CommandLine.arguments[2])! : 1024.0
+let transparent = CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "transparent"
+
+let rotationY = 0.62, rotationX = 0.45
+let radius = size / 2.7          // sphere spans ~74% of the canvas: big enough to own the tile, enough margin to breathe
+let center = CGPoint(x: size / 2, y: size / 2)
+
+struct P { let x, y, z: Double }
+let goldenAngle = Double.pi * (3 - 5.0.squareRoot())
+let points: [P] = (0..<520).map { i in
+    let t = Double(i) / 520.0
+    let inc = acos(1 - 2 * t), azi = goldenAngle * Double(i)
+    return P(x: sin(inc) * cos(azi), y: sin(inc) * sin(azi), z: cos(inc))
+}
+
+let cs = CGColorSpaceCreateDeviceRGB()
+let ctx = CGContext(data: nil, width: Int(size), height: Int(size), bitsPerComponent: 8,
+                    bytesPerRow: 0, space: cs,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+
+// The tile: a black rounded square, the same shape as app-icon-1024.png.
+if !transparent {
+    let tile = CGPath(roundedRect: CGRect(x: 0, y: 0, width: size, height: size),
+                      cornerWidth: size / 4, cornerHeight: size / 4, transform: nil)
+    ctx.addPath(tile)
+    ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    ctx.fillPath()
+}
+
+// The core light, contained INSIDE the sphere: paper white falling to nothing
+// exactly at the dot shell, so the sphere glows from within but throws no
+// halo past its own edge — the halo is what made the old icon murky.
+let core = CGGradient(colorsSpace: cs, colors: [
+    CGColor(red: 0.973, green: 0.965, blue: 0.945, alpha: 0.30),
+    CGColor(red: 0.973, green: 0.965, blue: 0.945, alpha: 0.12),
+    CGColor(red: 0.973, green: 0.965, blue: 0.945, alpha: 0.00),
+] as CFArray, locations: [0, 0.55, 1])!
+ctx.drawRadialGradient(core, startCenter: center, startRadius: 0,
+                       endCenter: center, endRadius: radius, options: [])
+
+let sinY = sin(rotationY), cosY = cos(rotationY)
+let sinX = sin(rotationX), cosX = cos(rotationX)
+ctx.setBlendMode(.plusLighter)
+for p in points {
+    let x1 = p.x * cosY - p.z * sinY
+    let z1 = p.x * sinY + p.z * cosY
+    let y2 = p.y * cosX - z1 * sinX
+    let z2 = p.y * sinX + z1 * cosX
+    let depth = (z2 + 1) / 2
+    // Scaled off the 198pt view the app draws at, so the dots keep the same
+    // proportion to the sphere at any icon size.
+    let k = size / 198.0
+    let dot = (0.9 + depth * 2.1) * k
+    let px = center.x + x1 * radius, py = center.y + y2 * radius
+    // Depth carries opacity: far dots fade, near dots are full paper white.
+    let r = 0.973, g = 0.965, b = 0.945
+    ctx.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 0.25 + depth * 0.75))
+    ctx.fillEllipse(in: CGRect(x: px - dot / 2, y: py - dot / 2, width: dot, height: dot))
+}
+
+let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
+print("\(out)  \(Int(size))x\(Int(size))")
