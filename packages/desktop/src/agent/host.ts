@@ -482,6 +482,7 @@ export class AgentHost {
     const meta = adapter.sessionMeta(spec.guard, spec.tools ?? null, {
       system: spec.system ?? null,
       allow: spec.allow ?? null,
+      bare: spec.bare === true,
     });
     const { conn } = c;
     if (spec.mcp && "url" in spec.mcp && !c.httpMcp)

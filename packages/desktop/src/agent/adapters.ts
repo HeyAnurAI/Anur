@@ -74,7 +74,7 @@ export interface AgentAdapter {
     guard: Guard,
     tools?: readonly string[] | null,
     /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
-    more?: { system?: string | null; allow?: readonly string[] | null },
+    more?: { system?: string | null; allow?: readonly string[] | null; bare?: boolean },
   ): Record<string, unknown>;
   /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), or Grok's (its tool names). */
   hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode";
@@ -357,6 +357,10 @@ export function opencodeToolTitle(title: string, input: unknown): string {
   return title;
 }
 
+/** A bare session's whole system prompt, when it brings none of its own. */
+export const BARE_SYSTEM =
+  "Answer the message from what it says alone, as briefly as it asks. You have no tools.";
+
 /** Claude Code, through its ACP adapter, run as the person's own install. */
 export function claudeCode(opts: {
   node: string;
@@ -410,11 +414,18 @@ export function claudeCode(opts: {
       // A command hook is the only kind that crosses ACP (spike, 2026-11-17).
       const hook = { type: "command", ...guard.hook, timeout: 10 };
       return {
-        // Appended to Claude Code's own system prompt, not in place of it.
-        ...(more?.system ? { systemPrompt: { append: more.system } } : {}),
+        // Bare: a string replaces Claude Code's own system prompt. Else appended to it.
+        ...(more?.bare
+          ? { systemPrompt: more.system || BARE_SYSTEM }
+          : more?.system
+            ? { systemPrompt: { append: more.system } }
+            : {}),
         claudeCode: {
           options: {
             ...(tools ? { tools: [...tools] } : {}),
+            // Bare: none of the person's settings files, CLAUDE.md, plugins or MCP servers,
+            // which a one-word answer paid for in full: about 12,000 tokens with none of them.
+            ...(more?.bare ? { settingSources: [], strictMcpConfig: true } : {}),
             settings: {
               hooks: {
                 SessionStart: [{ hooks: [hook] }],
