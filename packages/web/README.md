@@ -16,6 +16,7 @@ page (static) ── WebSocket on 127.0.0.1 ── Anur Connect ── agent hos
 - A chat about the whole space and a chat's Undo run in Connect too; the system map's chats don't, as the system map isn't on the web.
 - A folder's other requests (search, ink, table widths, links after a move, journal, recovery, bases, drawings, templates, storage) are served the same way (`folder-requests.ts`, `space-requests.ts`).
 - What the web answers itself (`bridge.ts`): the tour, remembered in this browser; Print, by the browser's own; and, as the Mac app does with none, what only the Mac has (What's new, the Markdown opener, Finder's clipboard, Anur's browser, past Claude Code chats, the system map). People and task trackers aren't on the web.
+- Plugins run in Connect as in the Mac app (`plugins/folder-plugins.ts`, `plugins/plugins.ts`): installed in Connect's data folder, started for each folder a page opens, their sign-ins locked with the Mac's Keychain (`agent/keychain-lock.ts`). Settings shows Core plugins, Plugins and Storage on the web.
 - `window.anurUnserved()` in the console lists what the interface asked that the web doesn't answer yet.
 
 ## Run it

@@ -9,10 +9,12 @@ import { lastSavedIn } from "../main/folder/versions.ts";
 import {
   FOLDER_CALLS,
   HOST_SPACE_CALLS,
+  PLUGIN_CALLS,
   KEPT_CALLS,
   THREAD_CALLS,
   type FolderCall,
   type KeptCall,
+  type PluginCall,
   type ThreadCall,
 } from "../shared/space-calls.ts";
 import { guarded, IpcRefused, type Handler } from "../main/ipc.ts";
@@ -31,6 +33,10 @@ import { threadRequests } from "../main/threads/thread-requests.ts";
 import { folderRequests } from "../main/folder/folder-requests.ts";
 import { Journal } from "../main/folder/journal.ts";
 import { RecoveryStore } from "../main/folder/recovery.ts";
+import { FolderPlugins, pluginRequests } from "../main/plugins/folder-plugins.ts";
+import { Plugins } from "../main/plugins/plugins.ts";
+import { PluginSecrets, type Lock } from "../main/plugins/secrets.ts";
+import { loginPath } from "./find-claude.ts";
 import {
   committedIn,
   decisionRequests,
@@ -104,6 +110,8 @@ export function spaceHost(options: {
   out: (m: FromSpaceHost) => void;
   /** Chats in the page's folder, as the Mac app's; without, a page's chat requests are refused. */
   chats?: SpaceChats;
+  /** Where plugins' secrets are locked: the Keychain in Connect. Without, plugins keep none. */
+  plugins?: { lock: Lock };
   /** Opens a link on this Mac, as the Claude app for Open in Claude; macOS's `open` unless given. */
   openExternal?: (url: string) => Promise<void>;
 }) {
@@ -230,6 +238,7 @@ export function spaceHost(options: {
         return client === null ? null : folders.current(client);
       },
       committed: committedOf(at),
+      plugins: folderPlugins.forThreads(at),
       people: async () => ({ me: await personName(at, null), byDevice: await namesOf(at) }),
     });
     threads.set(at, t);
@@ -254,7 +263,14 @@ export function spaceHost(options: {
         wireEverywhereInto(entries, ["claude-code"]);
       },
     );
-    c = committedIn(store, () => Promise.resolve([]));
+    // Its own decisions, and every home a core plugin names, such as each repo of a system.
+    c = committedIn(store, async () => {
+      const host = await folderPlugins.hostFor(folder);
+      const homes = await Promise.all(
+        host.decisionHomes().map((h) => h.homes(folder).catch(() => [] as string[])),
+      );
+      return homes.flat();
+    });
     stores.set(folder, c);
     return c;
   }
@@ -268,6 +284,68 @@ export function spaceHost(options: {
     journal: () => journal,
     recovery: () => recovery,
   });
+  /**
+   * Plugins, as the Mac app runs them (plugins.ts): those from Anur's feed, installed in
+   * Connect's data folder and started for each folder a page opens, and the core ones.
+   */
+  const openPaths = new Map<number, string>();
+  const secrets = options.plugins
+    ? new PluginSecrets(path.join(dataDir, "plugin-secrets"), options.plugins.lock)
+    : null;
+  const plugins = new Plugins({
+    dir: path.join(dataDir, "plugins"),
+    openFolders: () => [...new Set(openPaths.values())],
+    person: async (f) => ({
+      name: await personName(f, null),
+      handle: await personIn(f).catch(() => null),
+    }),
+    path: loginPath,
+    status: (f, plugin, status) => {
+      folderPlugins.setStatus(f, plugin, status);
+      toPage(f, "plugin:status", { plugin, status });
+    },
+    notify: (f, text, tone) => {
+      toPage(f, "plugin:notify", { plugin: "", text, tone });
+    },
+    filesChanged: (f) => {
+      // A pull may bring a teammate's plugin settings too.
+      void plugins.reloadFolder(f);
+      const client = pageOf(f);
+      if (client === null) return;
+      void folders.refresh(client).then((now) => {
+        if (now) out({ type: "space-event", client, event: "folder:changed", payload: now });
+      });
+    },
+    secret: (plugin) => (secrets ?? noSecrets).of(plugin),
+    // A sign-in page on the web, never anything on this Mac.
+    openExternal: async (url) => {
+      if (/^https:\/\//.test(url)) await (options.openExternal ?? openOnMac)(url);
+    },
+  });
+  const folderPlugins = new FolderPlugins(() => plugins);
+  const pluginCalls = pluginRequests({
+    folderOf: (client) => folders.current(client),
+    folderPlugins,
+    plugins: () => plugins,
+  });
+  /** A page's folder opened or left: its plugins start, or stop once no page has it. */
+  function pageFolder(client: number, now: FolderState | null): void {
+    const was = openPaths.get(client);
+    if (now) openPaths.set(client, now.path);
+    else openPaths.delete(client);
+    if (was && was !== now?.path && ![...openPaths.values()].includes(was))
+      void plugins.closeFolder(was).catch(() => undefined);
+    if (now && now.path !== was && now.mode === "writable" && options.plugins)
+      void plugins.startFolder(now.path).catch(() => undefined);
+  }
+  // Plugins update themselves, a little after Connect starts and every six hours.
+  if (options.plugins) {
+    const update = () => {
+      void plugins.update().catch(() => undefined);
+    };
+    setTimeout(update, 30_000).unref();
+    setInterval(update, 6 * 60 * 60 * 1000).unref();
+  }
   const keptRequests = {
     ...decisionRequests({
       folderOf: (client) => folders.current(client),
@@ -327,6 +405,7 @@ export function spaceHost(options: {
     const r = await folders.open(client, real);
     if (r.kind === "opened") {
       space.watchFolder(client, r.folder);
+      pageFolder(client, r.folder);
       // The person is noted in the folder as the Mac app notes them, so My tasks knows "me".
       if (device && r.folder.mode === "writable") {
         const at = r.folder.path;
@@ -344,7 +423,7 @@ export function spaceHost(options: {
   }
 
   const handlers: {
-    [C in Exclude<HostChannel, ThreadCall | KeptCall | FolderCall>]: Handler<C>;
+    [C in Exclude<HostChannel, ThreadCall | KeptCall | FolderCall | PluginCall>]: Handler<C>;
   } = {
     "folder:current": (req, { webContentsId }) =>
       space.handlers["folder:current"](req, webContentsId),
@@ -401,6 +480,13 @@ export function spaceHost(options: {
       ]),
     ),
     ...Object.fromEntries(
+      PLUGIN_CALLS.map((c) => [
+        c,
+        (req: never, { webContentsId }: { webContentsId: number }) =>
+          (pluginCalls[c] as (r: never, client: number) => unknown)(req, webContentsId),
+      ]),
+    ),
+    ...Object.fromEntries(
       KEPT_CALLS.map((c) => [
         c,
         (req: never, { webContentsId }: { webContentsId: number }) =>
@@ -428,6 +514,7 @@ export function spaceHost(options: {
     if (m.type === "space-close") {
       space.close(m.client);
       await folders.close(m.client);
+      pageFolder(m.client, null);
       return;
     }
     if (m.type === "space-turn") {
@@ -494,6 +581,8 @@ export function spaceHost(options: {
     /** Connect is going: every page's folder lock is let go. */
     async stopAll(): Promise<void> {
       space.stopAll();
+      // Plugins finish what they're doing, as when the Mac app quits.
+      await plugins.quitAll(3000).catch(() => undefined);
       // Each doc's typing session ends, so its history keeps it as one version.
       await Promise.all([...versions.values()].map((v) => v.endAll())).catch(() => undefined);
       await folders.closeAll();
@@ -512,3 +601,12 @@ function openOnMac(url: string): Promise<void> {
     });
   });
 }
+
+/** Where Connect keeps no plugin secrets: a plugin asking finds none, and can't keep one. */
+const noSecrets = {
+  of: () => ({
+    get: () => Promise.resolve(null),
+    set: () => Promise.reject(new Error("Plugins' secrets aren't kept here.")),
+    clear: () => Promise.resolve(),
+  }),
+};

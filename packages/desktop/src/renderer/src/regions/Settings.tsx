@@ -36,11 +36,11 @@ const SECTIONS: Section[] = [
   { id: "general", label: "General", web: true },
   { id: "appearance", label: "Appearance", web: true },
   { id: "voice", label: "Voice", beta: true, web: true },
-  { id: "storage", label: "Storage" },
+  { id: "storage", label: "Storage", web: true },
   // Anur's own tabs and their sign-ins: the Mac app's, never the web map's.
   { id: "browser", label: "Browser", beta: true },
   { id: "agent", label: "Agents", group: "Plugins", web: true },
-  { id: "core", label: "Core plugins" },
+  { id: "core", label: "Core plugins", web: true },
   { id: "community", label: "Plugins", web: true },
 ];
 
@@ -1573,17 +1573,7 @@ export function Settings({
           </>
         );
       case "community":
-        if (web)
-          return (
-            <>
-              <h2>Plugins</h2>
-              <Row
-                title="Linear"
-                detail="File tasks as Linear issues. Status, owner, priority and due date stay in step both ways."
-              />
-              <TrackerRows plugin="linear" name="Linear" place="team" />
-            </>
-          );
+        // The Mac app's own on the web too: plugins run in Anur Connect there.
         return (
           <>
             <h2>Plugins</h2>
