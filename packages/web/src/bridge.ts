@@ -173,7 +173,6 @@ export function installBridge(
       return { ok: true };
     },
     // The desktop's side chat, served here (32.3): the same requests, the same views.
-    "thread:open-in-claude": () => ({ ok: false }),
     // What the Mac keeps on disk, which the web map has none of: answered as nothing, and hidden.
     "inputs:list": () => ({ inputs: [] }),
     "inputs:remove": () => ({ ok: false }),

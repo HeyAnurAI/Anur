@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -98,6 +99,8 @@ export function spaceHost(options: {
   out: (m: FromSpaceHost) => void;
   /** Chats in the page's folder, as the Mac app's; without, a page's chat requests are refused. */
   chats?: SpaceChats;
+  /** Opens a link on this Mac, as the Claude app for Open in Claude; macOS's `open` unless given. */
+  openExternal?: (url: string) => Promise<void>;
 }) {
   const { dataDir, out } = options;
   const folders = new FolderService(dataDir, options.home ?? homedir(), options.lockDir);
@@ -270,6 +273,8 @@ export function spaceHost(options: {
       options.chats?.hub.send({ type: "permission", request, option });
     },
     told: voiceTold(),
+    // Connect runs on the Mac, so the Claude app opens here, as from the Mac app.
+    openExternal: (url) => (options.openExternal ?? openOnMac)(url),
     folderChanged: async (client) => {
       const now = await folders.refresh(client);
       if (now) out({ type: "space-event", client, event: "folder:changed", payload: now });
@@ -462,3 +467,13 @@ export function spaceHost(options: {
 }
 
 export type SpaceHost = ReturnType<typeof spaceHost>;
+
+/** A link opened by macOS, in the app that handles it. */
+function openOnMac(url: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile("/usr/bin/open", [url], (e) => {
+      if (e) reject(new Error(`macOS couldn't open the link: ${e.message}`));
+      else resolve();
+    });
+  });
+}
