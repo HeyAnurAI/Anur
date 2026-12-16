@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -877,6 +878,58 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     const code = await new Promise<number | null>((resolve) => child.on("exit", resolve));
     expect(code).toBe(1);
     expect(said).toContain('"in-use"');
+  });
+
+  it("opens a folder its own picker chose and serves it by the Mac app's requests (37.3)", async () => {
+    const picked = mkdtempSync(path.join(os.tmpdir(), "anur-connect-space-"));
+    undo.push(() => {
+      rmSync(picked, { recursive: true, force: true });
+    });
+    writeFileSync(path.join(picked, "Plan.md"), "# Plan\n");
+    const other = mkdtempSync(path.join(os.tmpdir(), "anur-connect-other-"));
+    undo.push(() => {
+      rmSync(other, { recursive: true, force: true });
+    });
+    const { paired } = await setup("done", { ANUR_PICK_FOLDER: picked });
+    const page = await paired();
+    const ready = page.got[0];
+    expect(ready?.type === "ready" && ready.calls).toContain("doc:save");
+    let n = 0;
+    const call = async (channel: string, request: Record<string, unknown> = {}) => {
+      const id = `c${String(++n)}`;
+      page.socket.send(JSON.stringify({ type: "call", id, channel, request }));
+      await vi.waitFor(() => {
+        expect(page.got.find((m) => m.type === "reply" && m.id === id)).toBeTruthy();
+      }, 10_000);
+      return page.got.find((m) => m.type === "reply" && m.id === id) as {
+        response?: Record<string, unknown>;
+        error?: string;
+      };
+    };
+    const real = realpathSync(picked);
+    expect((await call("folder:choose")).response).toMatchObject({
+      kind: "opened",
+      folder: { path: real, docs: ["Plan.md"] },
+    });
+    expect(page.got.some((m) => m.type === "event" && m.channel === "folder:changed")).toBe(true);
+    expect((await call("spaces:open", { path: other })).response).toEqual({
+      error: "Choose this folder in Anur Connect first.",
+    });
+    const opened = (await call("doc:open", { path: "Plan.md" })).response;
+    expect(opened).toMatchObject({ kind: "doc", text: "# Plan\n" });
+    expect(
+      (await call("doc:save", { path: "Plan.md", text: "# Plan\n\nLisbon.\n", base: opened?.hash }))
+        .response,
+    ).toMatchObject({ kind: "saved" });
+    expect(readFileSync(path.join(picked, "Plan.md"), "utf8")).toBe("# Plan\n\nLisbon.\n");
+    writeFileSync(path.join(picked, "Plan.md"), "# Plan\n\nFrom another editor.\n");
+    await vi.waitFor(() => {
+      expect(page.got.find((m) => m.type === "event" && m.channel === "doc:changed")).toMatchObject(
+        {
+          payload: { kind: "changed", path: "Plan.md" },
+        },
+      );
+    }, 10_000);
   });
 
   it("closes on a message it can't read", async () => {

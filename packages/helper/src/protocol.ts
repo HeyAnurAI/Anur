@@ -7,6 +7,7 @@ import {
   RUN_ACTION_DESCRIPTION,
   RunActionInput,
 } from "../../desktop/src/shared/run-action-tool.ts";
+import { SPACE_CALLS } from "../../desktop/src/shared/space-calls.ts";
 import { z } from "zod";
 import {
   OfferedOptions,
@@ -249,6 +250,17 @@ export const ToHelper = z.discriminatedUnion("type", [
     text: z.string().max(MAP_MAX + 2_000),
   }),
   /**
+   * One of the Mac app's own requests, by its name in `ipc-contract.ts`, for a space
+   * on this Mac (Design - Web Spaces): sent only to a Connect whose `ready` lists it
+   * in `calls`. Connect answers with `reply`, the same `id`.
+   */
+  z.object({
+    type: z.literal("call"),
+    id: z.string().min(1).max(64),
+    channel: z.enum(SPACE_CALLS),
+    request: z.record(z.string(), z.unknown()),
+  }),
+  /**
    * One of voice mode's calls, as the Mac app's `voice:*` (status, set, warm, hear,
    * listen, speak) with the same arguments; Connect answers with `voice`, the same `id`.
    */
@@ -320,7 +332,18 @@ export const ToPage = z.discriminatedUnion("type", [
     files: z.boolean().optional(),
     /** It hears and speaks for voice mode, with the Mac app's models; an older Connect can't. */
     voice: z.boolean().optional(),
+    /** The Mac app's requests it answers for a space (`call`); none from an older Connect. */
+    calls: z.array(z.string().max(60)).max(200).optional(),
   }),
+  /** A `call`'s answer: the Mac app's response for that request, or why there is none. */
+  z.object({
+    type: z.literal("reply"),
+    id: z.string(),
+    response: z.unknown().optional(),
+    error: z.string().optional(),
+  }),
+  /** One of the Mac app's events for this page's space, by its name in `ipc-contract.ts`. */
+  z.object({ type: z.literal("event"), channel: z.string().max(60), payload: z.unknown() }),
   /** A chat's session, its own choices as they stand, as the Mac app shows a thread's (34.5). */
   z.object({
     type: z.literal("session-options"),

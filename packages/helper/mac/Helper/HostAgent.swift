@@ -34,6 +34,10 @@ final class HostAgent {
   /// Agents connected, and the callers waiting to hear.
   private var connected: [String: Bool] = [:]
   private var waiting: [String: [(Bool, String?) -> Void]] = [:]
+  /// A page's space requests waiting on their answer, by request (Design - Web Spaces).
+  private var spaceReplies: [String: ([String: Any]) -> Void] = [:]
+  /// Where each page's space events go, by its number.
+  private var spaceEvents: [Int: (String, Any) -> Void] = [:]
 
   init(dir: URL, shared: Shared) {
     self.dir = dir
@@ -78,6 +82,8 @@ final class HostAgent {
         self.connected = [:]
         for (_, on) in self.threads { on(["type": "error", "message": "Anur's agent host stopped."]) }
         self.threads = [:]
+        for (_, done) in self.spaceReplies { done(["error": "Anur's agent host stopped."]) }
+        self.spaceReplies = [:]
       }
     }
     do { try p.run() } catch { return false }
@@ -102,7 +108,41 @@ final class HostAgent {
       probes.removeValue(forKey: request)?(m["options"] as? [[String: Any]] ?? [])
       return
     }
+    if m["type"] as? String == "space-reply", let id = m["id"] as? String {
+      spaceReplies.removeValue(forKey: id)?(m)
+      return
+    }
+    if m["type"] as? String == "space-event", let client = m["client"] as? Int, let event = m["event"] as? String {
+      spaceEvents[client]?(event, m["payload"] ?? NSNull())
+      return
+    }
     if let thread = m["thread"] as? String { threads[thread]?(m) }
+  }
+
+  /// One of the Mac app's requests for page `client`'s space, answered by the host with
+  /// the Mac app's own code: `done` gets `response`, or `error`, on the main queue.
+  func spaceCall(_ client: Int, channel: String, request: [String: Any], _ done: @escaping ([String: Any]) -> Void) {
+    guard started() else { done(["error": "Anur's agent host couldn't start."]); return }
+    let id = UUID().uuidString.lowercased()
+    spaceReplies[id] = done
+    send(["type": "space-call", "client": client, "id": id, "channel": channel, "request": request])
+  }
+
+  /// The folder Connect's picker chose for page `client`, opened as `folder:choose` answers; nil when cancelled.
+  func spaceChosen(_ client: Int, _ path: String?, _ done: @escaping ([String: Any]) -> Void) {
+    guard started() else { done(["error": "Anur's agent host couldn't start."]); return }
+    let id = UUID().uuidString.lowercased()
+    spaceReplies[id] = done
+    send(["type": "space-chosen", "client": client, "id": id, "path": path ?? NSNull()])
+  }
+
+  /// Where page `client`'s space events go: `folder:changed`, `doc:changed`.
+  func onSpaceEvent(_ client: Int, _ on: @escaping (String, Any) -> Void) { spaceEvents[client] = on }
+
+  /// Page `client` went: its folder's lock is let go, and its events stop.
+  func spaceClose(_ client: Int) {
+    spaceEvents[client] = nil
+    if let process, process.isRunning { send(["type": "space-close", "client": client]) }
   }
 
   /// An agent's own choices for a new session, its mode, model and effort among them, with

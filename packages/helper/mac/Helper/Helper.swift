@@ -75,9 +75,11 @@ enum ToHelper {
   case toolResult(call: String, ok: Bool, text: String)
   /// One of voice mode's calls, answered as `voice` with the same `id`.
   case voice(id: String, call: String, args: [String: Any])
+  /// One of the Mac app's requests for a space, answered as `reply` with the same `id`.
+  case call(id: String, channel: String, request: [String: Any])
 
   /// The page's message, checked as the TypeScript protocol says; nil if it's not one.
-  static func read(_ raw: String) -> ToHelper? {
+  static func read(_ raw: String, calls: [String] = []) -> ToHelper? {
     guard let j = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { return nil }
     switch j["type"] as? String {
     case "ask":
@@ -147,6 +149,11 @@ enum ToHelper {
         let args = j["args"] as? [String: Any]
       else { return nil }
       return .voice(id: id, call: call, args: args)
+    case "call":
+      guard let id = text(j["id"], min: 1, max: 64), let channel = j["channel"] as? String, calls.contains(channel),
+        let request = j["request"] as? [String: Any]
+      else { return nil }
+      return .call(id: id, channel: channel, request: request)
     default:
       return nil
     }
@@ -224,6 +231,8 @@ final class Helper {
   private let tools: ToolServer
   private(set) var port = 0
   private var pages: [ObjectIdentifier: Page] = [:]
+  /// Each page's number, as the agent host knows it for its space.
+  private var nextClient = 1
   private var lastAgent: String?
   /// Turns running, each by the token its agent holds.
   private var running: [String: (session: String?, run: (String, [String: Any], @escaping (Bool, String) -> Void) -> Void, stop: () -> Void)] = [:]
@@ -374,6 +383,17 @@ final class Helper {
     var waiting: [String: (Bool, String) -> Void] = [:]
     var mine: [String: () -> Void] = [:]
     let send = { [weak page] (m: [String: Any]) in page?.send(m) }
+    /// This page, to the host answering its space's requests (Design - Web Spaces).
+    let client = nextClient
+    nextClient += 1
+    host.onSpaceEvent(client) { event, payload in send(["type": "event", "channel": event, "payload": payload]) }
+    /// A `call`'s answer, as the page reads it.
+    let reply = { (id: String, answer: [String: Any]) in
+      var m: [String: Any] = ["type": "reply", "id": id]
+      if let response = answer["response"] { m["response"] = response }
+      if let error = answer["error"] { m["error"] = error }
+      send(m)
+    }
     /// A session opened ahead for this page's next new chat (as the Mac app's spare), and its map token.
     var spare: (thread: String, token: String, agent: String)?
     func warmSpare() {
@@ -511,7 +531,7 @@ final class Helper {
 
     page.onText = { [weak self, weak page] raw in
       guard let self else { return }
-      guard let message = ToHelper.read(raw) else { page?.refuse(); return }
+      guard let message = ToHelper.read(raw, calls: self.shared.spaceCalls) else { page?.refuse(); return }
       switch message {
       case .ask(let a): ask(a)
       case .stop(let turn): mine[turn]?()
@@ -543,6 +563,11 @@ final class Helper {
         }
         if let update = self.update { update(tell) } else { tell(.unsupported, nil) }
       case .toolResult(let call, let ok, let text): waiting[call]?(ok, text)
+      case .call(let id, let channel, _) where channel == "folder:choose":
+        // Only Connect's own picker adds a folder the page may open: the page never names one.
+        chooseFolder { picked in self.host.spaceChosen(client, picked?.path) { reply(id, $0) } }
+      case .call(let id, let channel, let request):
+        self.host.spaceCall(client, channel: channel, request: request) { reply(id, $0) }
       case .voice(let id, let call, let args):
         self.voice.call(call, args) { result, error in
           var m: [String: Any] = ["type": "voice", "id": id]
@@ -559,6 +584,8 @@ final class Helper {
     }
     page.onGone = { [weak self] wasOpen in
       for stop in Array(mine.values) { stop() }
+      // Its folder's lock is let go, so the Mac app or another page can open it.
+      self?.host.spaceClose(client)
       dropSpare()
       self?.pages[key] = nil
       if wasOpen { self?.status() }
@@ -579,6 +606,8 @@ final class Helper {
         ready["files"] = true
         // It hears and speaks, as the Mac app's voice mode does.
         ready["voice"] = self.hasVoice
+        // The Mac app's requests it answers for a space on this Mac (Design - Web Spaces).
+        ready["calls"] = self.shared.spaceCalls
         if let newer = self.newer() { ready["newer"] = newer }
         page.send(ready)
         warmSpare()

@@ -17,6 +17,8 @@ struct Shared {
   let thinkingTools: [String]
   /// Loaded with the prompt while voice mode is on (VoiceHost.swift); empty in an older shared.json.
   let voiceUpFront: [String]
+  /// The Mac app's requests a page may send as `call`, for a space (Design - Web Spaces); empty in an older shared.json.
+  let spaceCalls: [String]
 
   /// The tools a turn lists, with voice's loaded up front while voice mode is on.
   func toolsFor(voiceOn: Bool) -> [[String: Any]] {
@@ -50,7 +52,8 @@ struct Shared {
       subprotocol: subprotocol, defaultPort: defaultPort, protocolVersion: protocolVersion,
       codeMs: codeMs, system: system, agent: agent, agents: agents, server: server, tools: tools,
       thinkingTools: j["thinkingTools"] as? [String] ?? [],
-      voiceUpFront: j["voiceUpFront"] as? [String] ?? [])
+      voiceUpFront: j["voiceUpFront"] as? [String] ?? [],
+      spaceCalls: j["spaceCalls"] as? [String] ?? [])
   }
 }
 
