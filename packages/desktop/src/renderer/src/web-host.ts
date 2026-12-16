@@ -13,6 +13,8 @@ export type WebConnect = {
   Panel: ComponentType;
   /** In the status bar, in place of the agent's state. */
   Status: ComponentType;
+  /** On Open a space, in place of its buttons: map in the browser, or get Connect. */
+  Start: ComponentType;
 };
 
 /**

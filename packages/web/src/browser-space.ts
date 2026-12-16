@@ -7,6 +7,7 @@
  */
 import { buildSectionTree, normalizeDocPath } from "@anur/core";
 import type { FolderState } from "../../desktop/src/shared/ipc-contract.ts";
+import { PEEK_DOCS, peekDoc } from "../../desktop/src/main/folder/peek-doc.ts";
 import { nextBoxes, type Kept } from "./box-ids.ts";
 
 /** The space's path: no folder on the Mac has it. */
@@ -234,6 +235,12 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
   return {
     state,
     handlers,
+    /** Its newest docs, as Open a space draws a space it rests on (space-peek.ts). */
+    peek: () =>
+      [...docs]
+        .sort(([, a], [, b]) => b.changed - a.changed)
+        .slice(0, PEEK_DOCS)
+        .map(([rel, d]) => peekDoc(d.text, rel)),
     /** The old web map, with its boxes and places, brought in once as Map.md (PR 950 retired it). */
     seed(old: { text: string; boxes: Kept[]; positions: DocMap["positions"] } | null) {
       // Nothing to bring in, or a space already: a person starts from the first screen.

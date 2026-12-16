@@ -664,3 +664,44 @@ a.settings-button {
 .web-open .web-under a {
   color: var(--ink);
 }
+
+/* Open a space's choice on the web (Mock - Web Without Connect First Screen, A): each way in says what it gives. */
+.spaces-start-side .web-start .primary-button,
+.spaces-start-side .web-start .secondary-button {
+  justify-content: flex-start;
+  padding: 10px 16px;
+  text-decoration: none;
+}
+
+.web-start-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.web-start-lines small {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.web-start-step {
+  margin-top: 18px;
+  color: var(--ink2);
+  font: 13px/1.5 var(--font-ui);
+}
+
+.web-start-step .web-steps {
+  margin: 12px 0;
+}
+
+.web-start-step .think-button {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.spaces-start-side .web-start-have {
+  margin: 14px 0 0;
+  color: var(--slate);
+  font: 13px var(--font-ui);
+}

@@ -7,6 +7,7 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import type { WebConnect } from "../../desktop/src/renderer/src/web-host.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
+import { BROWSER_SPACE } from "./browser-space.ts";
 import { DOWNLOAD_URL, OPEN_URL, stepFor } from "./Connect.tsx";
 import type { Link } from "./connection.ts";
 import type { Session } from "./session.ts";
@@ -88,7 +89,56 @@ export function webConnect(session: Session): WebConnect {
     return <>{statusLine(session.get().link, downloaded, acts)}</>;
   }
 
-  return { subscribe, needed: () => step() !== null, Panel, Status };
+  /**
+   * Open a space's choice on the web (Mock - Web Without Connect First Screen, A): map here,
+   * kept in this browser, or download Connect for the agent; past Download, its next step.
+   */
+  function Start() {
+    const s = useStep();
+    const link = session.get().link;
+    const fresh = link.kind === "none" && !downloaded;
+    return (
+      <>
+        <div className="page-empty-buttons web-start">
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              void window.anur.call("spaces:open", { path: BROWSER_SPACE });
+            }}
+          >
+            <span className="web-start-lines">
+              Map it here
+              <small>Kept in this browser. No install.</small>
+            </span>
+          </button>
+          {fresh ? (
+            <a className="secondary-button" href={DOWNLOAD_URL} onClick={acts.download}>
+              <span className="web-start-lines">
+                Download Anur Connect
+                <small>Your agent plans with you, in folders on your Mac.</small>
+              </span>
+            </a>
+          ) : null}
+        </div>
+        {!fresh && s ? (
+          <div className="web-start-step">
+            <Panel />
+          </div>
+        ) : null}
+        {link.kind === "none" ? (
+          <p className="web-start-have">
+            Already have it?{" "}
+            <a className="web-quiet-link" href={OPEN_URL}>
+              Open Anur Connect
+            </a>
+          </p>
+        ) : null}
+      </>
+    );
+  }
+
+  return { subscribe, needed: () => step() !== null, Panel, Status, Start };
 }
 
 /** The status bar's one line for each state, its way forward as a link or a button. */

@@ -4,11 +4,13 @@ import { keyLabel } from "../keys.ts";
 import { OpenFromButtons } from "./PluginUI.tsx";
 import { SpaceStartMap, type SpacePeek } from "./SpaceStartMap.tsx";
 import { SpaceList } from "./Spaces.tsx";
+import { useWebConnect } from "../web-host.ts";
 
 /**
  * Open a space, in two panels (mock: `Mock - Open a Space First Screen.html`, B): the map
  * on the left plays what Anur does, or draws the space the pointer rests on; the choice
- * is on the right.
+ * is on the right. On the web with no agent through Anur Connect, the choice is the web's:
+ * map in this browser, or get Connect (mock: `Mock - Web Without Connect First Screen.html`, A).
  */
 export function SpacesStart({
   onNewFolder,
@@ -18,21 +20,26 @@ export function SpacesStart({
   onOpenFolder: () => void;
 }) {
   const peek = useHoverPeek();
+  const webConnect = useWebConnect();
   return (
     <div className="page-empty spaces-start">
       <SpaceStartMap peek={peek.shown} />
       <div className="spaces-start-side">
-        <h1>Open a space</h1>
+        <h1>{webConnect ? "Start a map" : "Open a space"}</h1>
         <p>Plan on a map, and let your own agent get it done.</p>
-        <div className="page-empty-buttons">
-          <button className="primary-button" type="button" onClick={onNewFolder}>
-            New space
-          </button>
-          <button className="secondary-button" type="button" onClick={onOpenFolder}>
-            Open folder as space <span className="kbd">{keyLabel("⌘O")}</span>
-          </button>
-          <OpenFromButtons />
-        </div>
+        {webConnect ? (
+          <webConnect.Start />
+        ) : (
+          <div className="page-empty-buttons">
+            <button className="primary-button" type="button" onClick={onNewFolder}>
+              New space
+            </button>
+            <button className="secondary-button" type="button" onClick={onOpenFolder}>
+              Open folder as space <span className="kbd">{keyLabel("⌘O")}</span>
+            </button>
+            <OpenFromButtons />
+          </div>
+        )}
         <SpaceList onHover={peek.hover} />
       </div>
     </div>

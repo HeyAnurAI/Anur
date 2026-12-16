@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { anur } from "../bridge.ts";
 import { shortSpacePath } from "../layout/space-path.ts";
 import { OpenFromButtons } from "./PluginUI.tsx";
+import type { Response } from "../../../shared/ipc-contract.ts";
 
 /**
  * Spaces (Spaces mock; docs/anur-folder.md): the start page's list of them,
  * and the switcher at the foot of the files panel, as in Obsidian.
  */
 
-type Space = { path: string; name: string; github: boolean; open: boolean };
+type Space = Response<"spaces:list">["spaces"][number];
 
 /** The spaces, and a way to take one off Anur's lists (its folder and .anur stay). */
 function useSpaces(open: boolean): [Space[], (path: string) => void] {
@@ -27,9 +28,9 @@ function useSpaces(open: boolean): [Space[], (path: string) => void] {
   return [spaces, forget];
 }
 
-/** The × that takes a space off the list, shown on hover; none for a space open in a window. */
+/** The × that takes a space off the list, shown on hover; none for a space open in a window, or one that stays. */
 function ForgetButton({ space, onForget }: { space: Space; onForget: (path: string) => void }) {
-  if (space.open) return null;
+  if (space.open || space.stays) return null;
   return (
     <button
       type="button"

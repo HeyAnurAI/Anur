@@ -626,7 +626,14 @@ export const ipcContract = {
     request: z.object({}).strict(),
     response: z.object({
       spaces: z.array(
-        z.object({ path: z.string(), name: z.string(), github: z.boolean(), open: z.boolean() }),
+        z.object({
+          path: z.string(),
+          name: z.string(),
+          github: z.boolean(),
+          open: z.boolean(),
+          /** Never off the list: the web's space kept in its browser has no folder to go back to. */
+          stays: z.boolean().optional(),
+        }),
       ),
     }),
   },

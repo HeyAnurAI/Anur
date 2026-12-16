@@ -1,8 +1,8 @@
 /**
  * The Mac app's own interface (Design - Web Spaces), started as the Mac app's window starts
  * (renderer main.tsx), with the web's bridge in place of Electron's preload. Folders on this
- * Mac open through Anur Connect; without it, a space kept in this browser opens, so the map
- * works before any agent does (Harshit, 2026-12-16).
+ * Mac open through Anur Connect; without it, the first screen offers a space kept in this
+ * browser, so the map works before any agent does (Harshit, 2026-12-16).
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -89,8 +89,11 @@ const settled = () =>
     });
     setTimeout(resolve, 10_000);
   });
-/** Whether the space in front is the browser's: until a folder on the Mac opens through Connect. */
-let inBrowser: boolean | null = null;
+/**
+ * The space in front: the browser's, a folder on the Mac through Connect, or none yet,
+ * when the first screen offers both (Mock - Web Without Connect First Screen, A).
+ */
+let front: "browser" | "mac" | "none" | null = null;
 const NEEDS_CONNECT = "Download Anur Connect to open folders on your Mac.";
 const CHATS_NEED_CONNECT = "Your agent runs on your Mac, through Anur Connect.";
 /**
@@ -135,13 +138,14 @@ const browserEntry = () => ({
   path: BROWSER_SPACE,
   name: BROWSER_SPACE_NAME,
   github: false,
-  open: inBrowser === true,
+  open: front === "browser",
+  stays: true,
 });
 /** A request, by the space in front: the browser's, or the folder's through Connect. */
 async function bySpace(channel: string, request: never, ask: () => Promise<unknown>) {
-  if (inBrowser === null) {
+  if (front === null) {
     await settled();
-    inBrowser = !connected();
+    front ??= connected() ? "mac" : "none";
   }
   if (channel === "spaces:list") {
     const mac = connected()
@@ -149,8 +153,14 @@ async function bySpace(channel: string, request: never, ask: () => Promise<unkno
       : [];
     return { spaces: [...mac, browserEntry()] };
   }
+  if (channel === "spaces:peek")
+    return (request as { path: string }).path === BROWSER_SPACE
+      ? { docs: space.peek() }
+      : connected()
+        ? ask()
+        : { docs: null };
   if (channel === "spaces:open" && (request as { path: string }).path === BROWSER_SPACE) {
-    inBrowser = true;
+    front = "browser";
     emit("folder:changed", space.state());
     return { error: null };
   }
@@ -160,10 +170,11 @@ async function bySpace(channel: string, request: never, ask: () => Promise<unkno
         ? { error: NEEDS_CONNECT }
         : { kind: "refused", reason: NEEDS_CONNECT };
     const r = (await ask()) as { error?: string | null; kind?: string };
-    if (r.error === null || r.kind === "opened") inBrowser = false;
+    if (r.error === null || r.kind === "opened") front = "mac";
     return r;
   }
-  if (!inBrowser) return ask();
+  if (front === "mac") return ask();
+  if (channel === "folder:current" && front === "none") return null;
   const own = space.handlers[channel];
   if (own) return own(request);
   const none = BROWSER_NONE[channel];
