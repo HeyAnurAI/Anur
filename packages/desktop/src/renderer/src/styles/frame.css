@@ -38,7 +38,6 @@
 
 .tab-bar-mark {
   flex: none;
-  border-radius: 5px;
 }
 
 /* No space open: the strip keeps its room so the right-hand buttons stay put. */

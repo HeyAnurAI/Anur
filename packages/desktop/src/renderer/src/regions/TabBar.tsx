@@ -48,7 +48,7 @@ import { NewTabButton } from "./NewTabButton.tsx";
 import { isWebLink } from "../layout/web-link.ts";
 import { SYSTEM_TAB } from "../layout/system-levels.ts";
 import { onMac } from "../web-host.ts";
-import appIcon from "../../../../../../brand/app-icon-1024.png";
+import smallMark from "../../../../../../brand/mark-small.svg";
 
 const COLOR_NAMES: Record<Group["color"], string> = {
   blue: "Blue",
@@ -375,9 +375,9 @@ export function TabBar({
   const firstUnpinned = tabs.tabs.find((x) => !x.pinned)?.id;
   return (
     <header className={onMac() ? "tab-bar" : "tab-bar on-web"} aria-label="Tabs">
-      {/* On the web, Anur's own mark where the Mac's window buttons sit. */}
+      {/* On the web, Anur's small logo, the black disc, where the Mac's window buttons sit. */}
       {onMac() ? null : (
-        <img className="tab-bar-mark" src={appIcon} alt="Anur" width={22} height={22} />
+        <img className="tab-bar-mark" src={smallMark} alt="Anur" width={22} height={22} />
       )}
       <div className="tabs" role="tablist" aria-label="Open docs" hidden={!space}>
         <div className="tab-strip" ref={strip}>
