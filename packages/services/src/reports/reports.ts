@@ -31,7 +31,7 @@ export function zipReport(files: readonly ReportFile[]): Uint8Array {
 export const bytesOf = (f: ReportFile) =>
   typeof f.data === "string" ? strToU8(f.data).length : f.data.length;
 
-// Bug reports (HiAnur/AnurService): POST /reports opens one and signs an upload; the zip then
+// Bug reports (HeyAnurAI/AnurService): POST /reports opens one and signs an upload; the zip then
 // goes straight to S3, never through the API.
 export function createReports(o: {
   aws: AwsService;

@@ -26,7 +26,7 @@ Every heading in a Markdown doc is a box on a map. Ask on a box and the answers 
 **Mac** (Apple silicon): [download `Anur.dmg`](https://apps.heyanur.ai/mac/Anur.dmg), or with Homebrew:
 
 ```bash
-brew install hianur/tap/anur
+brew install heyanurai/tap/anur
 ```
 
 **Windows**: [download `AnurSetup.exe`](https://apps.heyanur.ai/windows/AnurSetup.exe). The installer isn't signed yet, so Windows may ask you to confirm it.
@@ -87,7 +87,7 @@ pnpm check
 
 ## Contributing
 
-Read [`AGENTS.md`](AGENTS.md) first: how people and agents work in this repo, and the rule every change is held to. [`docs/patterns.md`](docs/patterns.md) says how things are done here. Bugs and ideas go in [Issues](https://github.com/HiAnur/Anur/issues).
+Read [`AGENTS.md`](AGENTS.md) first: how people and agents work in this repo, and the rule every change is held to. [`docs/patterns.md`](docs/patterns.md) says how things are done here. Bugs and ideas go in [Issues](https://github.com/HeyAnurAI/Anur/issues).
 
 ## License
 
