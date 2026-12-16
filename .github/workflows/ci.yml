@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
 
+# One run per PR, and one for main: a newer push replaces a PR's older run, and main's queue keeps
+# only its newest push (each was checked as a PR already), so the two runners aren't held up.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     # The team's Google Cloud server runs CI: HiAnur has no paid GitHub Actions minutes.
