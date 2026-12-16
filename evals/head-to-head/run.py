@@ -150,6 +150,8 @@ def run_anur(task: dict, folder: str, use_edit: bool) -> tuple[str, dict]:
         ANUR_SCREENSHOT=os.path.join(folder, "..", os.path.basename(folder) + ".png"),
         ANUR_SCREENSHOT_CLICK="Launch,Map",
         ANUR_SCREENSHOT_PROBE=probe,
+        # A check's home is a throwaway one since 2026-12-11: the agent runs as the person.
+        ANUR_CHECK_REAL_AGENT="1",
     )
     out = subprocess.run(
         ["pnpm", "exec", "electron", "."],
