@@ -1,10 +1,8 @@
 import type { FolderState } from "../../../shared/ipc-contract.ts";
 
 /**
- * What Anur says about a folder that a sync service manages. The notice shows
- * once per folder; after the person dismisses it, the same words live behind
- * the status bar's quiet "iCloud Drive" item. Remembered per device, in the
- * page's own storage, never in the vault.
+ * What Anur says about a folder that a sync service manages: the words behind
+ * the status bar's quiet "iCloud Drive" item. No banner above the page.
  */
 export const PROVIDERS: Record<NonNullable<FolderState["cloud"]>, string> = {
   icloud: "iCloud Drive",
@@ -16,7 +14,7 @@ export const PROVIDERS: Record<NonNullable<FolderState["cloud"]>, string> = {
 
 type CloudFolder = Pick<FolderState, "cloud" | "offloaded" | "gitInCloud">;
 
-/** The notice's sentences, or null for a folder no sync service manages. */
+/** The status item's sentences, or null for a folder no sync service manages. */
 export function cloudSummary(folder: CloudFolder): string[] | null {
   if (!folder.cloud) return null;
   const where = PROVIDERS[folder.cloud];
@@ -33,32 +31,4 @@ export function cloudSummary(folder: CloudFolder): string[] | null {
     );
   }
   return lines;
-}
-
-const KEY = "anur.cloudNoticeSeen";
-
-function seenPaths(storage: Pick<Storage, "getItem"> | undefined): string[] {
-  try {
-    const parsed = JSON.parse(storage?.getItem(KEY) ?? "[]") as unknown;
-    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function noticeSeen(storage: Pick<Storage, "getItem"> | undefined, folder: string): boolean {
-  return seenPaths(storage).includes(folder);
-}
-
-export function markNoticeSeen(
-  storage: Pick<Storage, "getItem" | "setItem"> | undefined,
-  folder: string,
-): void {
-  try {
-    const seen = seenPaths(storage).filter((p) => p !== folder);
-    // The most recent folders, so the list can't grow without bound.
-    storage?.setItem(KEY, JSON.stringify([folder, ...seen].slice(0, 200)));
-  } catch {
-    // Storage blocked or full: the notice just shows again next time.
-  }
 }
