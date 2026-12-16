@@ -632,10 +632,16 @@ export function Think({
     const off = anur.on("preview:changed", ({ path }) => {
       if (path === docPath) load();
     });
+    // The page listed again on a Use whose section it couldn't find: a gone one's card goes.
+    const onRelisted = (e: Event) => {
+      if ((e as CustomEvent<{ path: string }>).detail.path === docPath) load();
+    };
+    window.addEventListener("anur:previews-relisted", onRelisted);
     return () => {
       current = false;
       window.clearTimeout(again);
       off();
+      window.removeEventListener("anur:previews-relisted", onRelisted);
     };
   }, [docPath]);
 

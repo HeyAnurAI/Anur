@@ -135,7 +135,15 @@ import {
   type CommittedEntry,
 } from "@anur/core";
 import { withNoteLinks } from "./note-links.ts";
-import { type Located, indexIn, reachOf, appliesTo, goneFrom, canonIn } from "./scope.ts";
+import {
+  type Located,
+  indexIn,
+  partsOnDoc,
+  reachOf,
+  appliesTo,
+  goneFrom,
+  canonIn,
+} from "./scope.ts";
 import { type KeptFinding, markDisputes } from "./findings.ts";
 import {
   type Carried,
@@ -2605,13 +2613,10 @@ export class Threads {
                 : start?.kind === "thread"
                   ? start.title
                   : "A thread",
-          parts: p.parts.map((part) => {
-            const i = part.section ? indexIn(at, part.section) : -1;
-            return { ...part, path: at.tree.sections[i]?.path ?? part.path };
-          }),
+          parts: partsOnDoc(at, p.parts),
         };
       }),
-    );
+    ).then((list) => list.filter((p) => p.parts.length > 0));
   }
 
   /**
@@ -4989,7 +4994,7 @@ export class Threads {
       const at = await this.d.locate(d, body);
       if (!at) continue;
       const preview = await this.previews.read(at.doc, thread);
-      const parts = preview?.parts ?? [];
+      const parts = partsOnDoc(at, preview?.parts ?? []);
       if (parts.length > 0) out.push({ doc: d, sections: parts.map((p) => p.path) });
     }
     return out;
