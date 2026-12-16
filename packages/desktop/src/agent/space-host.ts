@@ -36,6 +36,7 @@ import { wireEverywhereInto } from "../main/agents/decisions.ts";
 import { personName } from "../main/folder/people.ts";
 import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
+import { FOLDER_DOC, withVirtualDocs } from "../main/threads/system-doc.ts";
 
 /** What a folder's chats run with in Connect: its agent host, in this process, and Anur's tools. */
 export type SpaceChats = {
@@ -154,9 +155,10 @@ export function spaceHost(options: {
       asNode: chats.asNode,
       mcp: chats.mcp,
       namesChats: true,
-      locate: (rel, text) => ids.locate(rel, text),
+      // The whole folder's virtual doc too, for a chat about the whole space.
+      locate: (rel, text) => withVirtualDocs(ids).locate(rel, text),
       anurDirOf: (doc) => ids.anurDirOf(doc),
-      relOf: (doc) => ids.relOf(doc),
+      relOf: (doc) => withVirtualDocs(ids).relOf(doc),
       anurDirs: () => ids.anurDirs(),
       // Claude Code: the agent the web offers (Design - Web Spaces).
       defaultAgent: () => "claude-code",
@@ -262,12 +264,19 @@ export function spaceHost(options: {
     folderOf: (client) => folders.current(client),
     threadsFor,
     versionsFor,
-    // A doc in the folder: the folder's and the system map's own chats aren't on the web yet.
-    threadable: (folder, rel) => folder.docs.includes(rel),
+    // A doc in the folder, or the whole space; the system map isn't on the web.
+    threadable: (folder, rel) => folder.docs.includes(rel) || rel === FOLDER_DOC,
     permission: (request, option) => {
       options.chats?.hub.send({ type: "permission", request, option });
     },
     told: voiceTold(),
+    folderChanged: async (client) => {
+      const now = await folders.refresh(client);
+      if (now) out({ type: "space-event", client, event: "folder:changed", payload: now });
+    },
+    replaceDoc: (client, page) => {
+      out({ type: "space-event", client, event: "doc:replace", payload: page });
+    },
   });
 
   /** A folder only when the person chose it in Connect: on its list, by real path. */

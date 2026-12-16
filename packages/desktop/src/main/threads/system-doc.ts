@@ -7,6 +7,7 @@ import {
   systemIdsOf,
   type SectionTree,
 } from "@anur/core";
+import type { Located } from "./scope.ts";
 
 /**
  * The system map's virtual doc in main (29.1): the IDs of its sections are
@@ -141,4 +142,28 @@ export function boxCounts(
     out[box] = { decided: here.length, disagree: pairs.size };
   }
   return out;
+}
+
+/**
+ * A folder's section IDs with its virtual docs': each file's from its history, the system
+ * map's and the whole folder's their own. What a folder's chats locate by, in main and Connect.
+ */
+export function withVirtualDocs(ids: {
+  locate: (rel: string, text: string) => Promise<Located | null>;
+  relOf: (doc: DocId) => Promise<string | null>;
+}) {
+  return {
+    locate: (rel: string, text: string): Promise<Located | null> =>
+      rel === SYSTEM_DOC
+        ? Promise.resolve(systemLocated(text))
+        : rel === FOLDER_DOC
+          ? Promise.resolve(folderLocated(text))
+          : ids.locate(rel, text),
+    relOf: (doc: DocId): Promise<string | null> =>
+      doc === SYSTEM_DOC_ID
+        ? Promise.resolve(SYSTEM_DOC)
+        : doc === FOLDER_DOC_ID
+          ? Promise.resolve(FOLDER_DOC)
+          : ids.relOf(doc),
+  };
 }

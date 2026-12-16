@@ -175,12 +175,6 @@ export function installBridge(
     // The desktop's side chat, served here (32.3): the same requests, the same views.
     "thread:open-in-claude": () => ({ ok: false }),
     // What the Mac keeps on disk, which the web map has none of: answered as nothing, and hidden.
-    "thread:undo-all": () => ({ kind: "failed", reason: "The web map can't do that." }),
-    "thread:undo-created": () => ({ ok: false }),
-    "thread:page-back": () => ({ ok: false }),
-    "thread:auto-undo": () => ({ ok: false }),
-    "thread:auto-used": () => ({ ok: false }),
-    "thread:auto-taken-back": () => ({ ok: false }),
     "inputs:list": () => ({ inputs: [] }),
     "inputs:remove": () => ({ ok: false }),
     "inputs:pick-files": () => ({ files: [] }),

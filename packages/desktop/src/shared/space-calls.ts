@@ -23,6 +23,13 @@ export const THREAD_CALLS = [
   "preview:update",
   "preview:unsaved",
   "preview:apply",
+  "thread:page-back",
+  "thread:undo-created",
+  "thread:use-all",
+  "thread:undo-all",
+  "thread:auto-undo",
+  "thread:auto-taken-back",
+  "thread:auto-used",
 ] as const satisfies readonly Channel[];
 export type ThreadCall = (typeof THREAD_CALLS)[number];
 

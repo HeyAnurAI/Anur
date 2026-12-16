@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DocWatcher, type OutsideChange } from "./doc-watcher.ts";
+import { concerns, DocWatcher, type OutsideChange } from "./doc-watcher.ts";
 import { hashBytes } from "./save-doc.ts";
 
 let dir: string;
@@ -113,5 +113,15 @@ describe("watching the docs kept behind other tabs (doc-alive.ts)", () => {
     expect(watcher.has(1, "Notes.md")).toBe(true);
     watcher.stop(1);
     expect(watcher.has(1, "Notes.md")).toBe(false);
+  });
+});
+
+describe("which folder events are about a doc", () => {
+  it("counts an atomic save under Bun, which names only the temp file", () => {
+    expect(concerns("Plan.md", "Plan.md")).toBe(true);
+    expect(concerns("Plan.md.3fa2c1.tmp", "Plan.md")).toBe(true);
+    expect(concerns(".Plan.md.swp", "Plan.md")).toBe(true);
+    expect(concerns(null, "Plan.md")).toBe(true);
+    expect(concerns("Budget.md", "Plan.md")).toBe(false);
   });
 });
