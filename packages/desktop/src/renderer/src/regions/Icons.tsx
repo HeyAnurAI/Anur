@@ -195,9 +195,9 @@ export const SortIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Anur's mark: the app icon's sphere, 40 dots, nearer ones bigger and darker. */
+/** Anur's mark: the app icon's sphere, all 200 dots, nearer ones bigger and darker. */
 const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
-  const n = 40;
+  const n = 200;
   const golden = Math.PI * (3 - Math.sqrt(5));
   const [ry, rx] = [0.62, 0.45]; // the icon's resting turn, from brand/sphere-icon.swift
   return Array.from({ length: n }, (_, i) => {
@@ -211,7 +211,7 @@ const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
     const z1 = x * Math.sin(ry) + z * Math.cos(ry);
     const y2 = y * Math.cos(rx) - z1 * Math.sin(rx);
     const d = (y * Math.sin(rx) + z1 * Math.cos(rx) + 1) / 2;
-    return [8 + x1 * 7.2, 8 + y2 * 7.2, 0.35 + d * 0.65, 0.45 + d * 0.55] as [
+    return [8 + x1 * 7.5, 8 + y2 * 7.5, 0.16 + d * 0.29, 0.45 + d * 0.55] as [
       number,
       number,
       number,

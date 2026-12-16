@@ -12,7 +12,7 @@
 | `sphere-mark.mjs`     | Renders `mark-small.svg` and `favicon.svg`: `node brand/sphere-mark.mjs out.svg [dots] [dot scale] [mark\|tile]`         | The same sphere and turn as `sphere-icon.swift`          |
 | `tokens.css`          | Colours, light and dark, and type for the app                                                                            | Light from the UI mocks in the vault; dark made to match |
 
-- The icon's colours are black and `#F8F6F1` (paper white). Every icon and mark has the same 200 dots; `mark-small.svg` draws them bigger so they read at 16–24px. The app's `AnurIcon` and Anur Connect's menu bar draw 40, at 16–18px. The app is neutral greys around them, and only the map's canvas is warm paper (`--canvas`), with light boxes and lines (`--map-rule`, `--map-title-rule`, `--map-line`).
+- The icon's colours are black and `#F8F6F1` (paper white). Every icon and mark has the same 200 dots; `mark-small.svg` draws them bigger so they read at 16–24px. The app's `AnurIcon` and Anur Connect's menu bar draw the same 200, smaller, at 16–18px. The app is neutral greys around them, and only the map's canvas is warm paper (`--canvas`), with light boxes and lines (`--map-rule`, `--map-title-rule`, `--map-line`).
 - The UI has one accent, `--accent`, the ink colour: the selection, links, focus and the single action on screen.
 - `--blue` is kept only where blue means something: a map's choice boxes and a tab group's colour.
 - Dark mode is the same idea on charcoal: neutral greys, the light ink as the accent, and the map on a dark warm paper.
