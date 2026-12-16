@@ -16,7 +16,6 @@ import { Panel } from "./Panel.tsx";
 import type { History } from "./history-store.ts";
 import { whenLabel, type MapEntry } from "./map-history.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
-import { Folders, FoldersButton } from "./Folders.tsx";
 import { readyAgent, type Link } from "./connection.ts";
 import { useConnectRelease } from "./connect-release.ts";
 import type { Session, Shown } from "./session.ts";
@@ -555,8 +554,6 @@ export function App({ session, history }: { session: Session; history: History }
   /** Earlier maps (map-history.ts), and whether their list is open. */
   const maps = useSyncExternalStore(history.subscribe, history.list);
   const [historyOpen, setHistoryOpen] = useState(false);
-  /** Folders on the Mac, through Anur Connect, and whether their list is open. */
-  const [foldersOpen, setFoldersOpen] = useState(false);
   /** A map just deleted from the list, kept a moment for Undo. */
   const [deleted, setDeleted] = useState<MapEntry | null>(null);
   useEffect(() => {
@@ -696,12 +693,10 @@ export function App({ session, history }: { session: Session; history: History }
       <header className="web-bar">
         <img className="web-mark" src={smallMark} alt="" width={24} height={24} />
         {link.kind === "on" && link.calls.includes("folder:choose") ? (
-          <FoldersButton
-            open={foldersOpen}
-            onToggle={() => {
-              setFoldersOpen((o) => !o);
-            }}
-          />
+          // Folders on the Mac open in the Mac app's own interface (Design - Web Spaces).
+          <a className="settings-button web-folders-button" href="./space.html">
+            Folders
+          </a>
         ) : null}
         <span className="web-name truncate" title={session.doc()?.path}>
           {title || "Anur"}
@@ -941,21 +936,6 @@ export function App({ session, history }: { session: Session; history: History }
           onGotIt={gotTip}
           onShown={noShown}
           onEnd={endTips}
-        />
-      ) : null}
-      {foldersOpen ? (
-        <Folders
-          doc={session.doc() ?? null}
-          onOpenDoc={(d) => {
-            setFoldersOpen(false);
-            void history.openDoc(d);
-          }}
-          onOpenMoved={(to) => {
-            session.movedDoc(to);
-          }}
-          onClose={() => {
-            setFoldersOpen(false);
-          }}
         />
       ) : null}
       {historyOpen ? (

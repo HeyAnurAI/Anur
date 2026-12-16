@@ -11,7 +11,12 @@ page (static) ── WebSocket on 127.0.0.1 ── helper ── claude -p ─�
 
 ## Folders on the Mac
 
-With an Anur Connect that answers them, **Folders** in the bar opens folders on the person's Mac (Design - Web Spaces): the ones chosen before, and Open a folder… in the Mac's own picker. The tree has the Mac app's own files panel actions (`layout/file-actions.ts`): New doc, New folder, rename, move, duplicate and Move to Trash, with undo. A doc picked in a folder's tree becomes the map, as an earlier map does from Map history: its text is the file's, read through Connect and saved by the Mac app's own page code: its `Autosaver` writes with `doc:save` over the bytes last read, and `mergeOutside` folds in a change made on the Mac (`doc-sync.ts` only connects them to Connect). Typing done while Connect was away is merged and saved when it's back. Its chats, positions and marks stay in IndexedDB under the doc's own key while another map is open (`saved.ts` `docKey`), never in Map history.
+With an Anur Connect that answers them, **Folders** in the bar opens `space.html`: the Mac app's own interface (`packages/desktop/src/renderer/src/App.tsx`), unchanged, for folders on the person's Mac (Design - Web Spaces). It has the Mac app's start page and spaces, left panel, tabs, Map · Page and right panel.
+
+- `src/space-main.tsx` starts it as the Mac app's window starts, with the web map's bridge (`bridge.ts`) as its `window.anur`: the Mac app's folder and file requests go to Connect by their own names, and the web answers the rest it can.
+- `app:info` says `platform: "web"`: where the interface must differ on the web, it switches on that.
+- Requests that belong to one doc on the Mac (map layout and marks, people, previews, chats) answer as the Mac app does for a folder with no section IDs until Connect serves them per doc; chats say they come in the next step.
+- `window.anurUnserved()` in the console lists what the interface asked that the web doesn't answer yet.
 
 ## Run it
 

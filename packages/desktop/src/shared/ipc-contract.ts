@@ -612,7 +612,8 @@ export const ipcContract = {
       name: z.string(),
       version: z.string(),
       formatVersion: z.int(),
-      platform: z.enum(["darwin", "win32", "linux"]),
+      /** `web`: the Mac app's interface in the browser, on a Mac through Anur Connect (Design - Web Spaces). */
+      platform: z.enum(["darwin", "win32", "linux", "web"]),
     }),
   },
   /** The folder this window has open, if any. */

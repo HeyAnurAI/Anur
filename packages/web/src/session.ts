@@ -719,6 +719,20 @@ export function createSession(
     });
   }
 
+  /** Resolves once the page stops reaching for Connect, either way; at most 10 s. */
+  const linkSettled = () =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        listeners.delete(check);
+        clearTimeout(timer);
+        resolve();
+      };
+      const check = () => {
+        if (shown.link.kind !== "connecting") done();
+      };
+      const timer = setTimeout(done, 10_000);
+      listeners.add(check);
+    });
   /** The Mac app's requests sent to Connect for a folder, waiting on their reply, by id. */
   const calling = new Map<
     string,
@@ -1219,10 +1233,12 @@ export function createSession(
      * One of the Mac app's requests for a folder on this Mac, answered by Anur Connect
      * (Design - Web Spaces); refused when Connect doesn't answer it or isn't there.
      */
-    call(channel: SpaceCall, request: Record<string, unknown>): Promise<unknown> {
+    async call(channel: SpaceCall, request: Record<string, unknown>): Promise<unknown> {
+      // Asked while the page is still reaching Connect, as at its start: answered once it's there.
+      if (shown.link.kind === "connecting") await linkSettled();
       const link = shown.link;
       if (link.kind !== "on" || !link.calls.includes(channel))
-        return Promise.reject(new Error("Anur Connect can't open folders on this Mac yet."));
+        throw new Error("Anur Connect can't open folders on this Mac yet.");
       const id = crypto.randomUUID();
       return new Promise((resolve, reject) => {
         calling.set(id, (r) => {
