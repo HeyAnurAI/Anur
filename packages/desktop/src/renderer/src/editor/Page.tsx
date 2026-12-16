@@ -259,8 +259,8 @@ export function Page({
     let drafting: { thread: string; base: string } | null = null;
     /** The doc's previews from its threads, shown in place (3.8). */
     const loadPreviews = () => {
-      if (!threadsOn) return;
-      void anur
+      if (!threadsOn) return Promise.resolve();
+      return anur
         .call("preview:list", { path: doc.path, text: editor.state.doc.toString() })
         .then(({ previews }) => {
           if (closed) return;
@@ -410,6 +410,8 @@ export function Page({
       quiet = false,
       /** What stays proposed for the section after: the rest of a check's fixes (31.9). */
       leave: PreviewPart | null = null,
+      /** Already listed again after its heading wasn't found: don't list again. */
+      relisted = false,
     ): Promise<boolean> => {
       const conflict = () => {
         if (quiet) return;
@@ -423,8 +425,20 @@ export function Page({
       };
       const s = sectionFor(editor.state, part.path);
       if (!s || !part.section) {
-        if (!auto && !quiet) flash("That section isn't on the page any more.", null, 6000);
-        return false;
+        if (relisted || !part.section) return false;
+        // Renamed since it was listed, or gone: listing again names it by its heading now, and
+        // drops it when its section is gone, so its card goes rather than say it can't be used.
+        await loadPreviews();
+        window.dispatchEvent(
+          new CustomEvent("anur:previews-relisted", { detail: { path: doc.path } }),
+        );
+        const now = editor.state
+          .field(previewState)
+          .previews.find((p) => p.thread === thread)
+          ?.parts.find((p) => p.section === part.section);
+        return now
+          ? applyPreviewPart(thread, { ...part, path: now.path }, force, auto, quiet, leave, true)
+          : false;
       }
       const current = editor.state.sliceDoc(s.subtreeRange.from, s.subtreeRange.to);
       const made = applyPart(current, part, force);
@@ -698,7 +712,7 @@ export function Page({
     });
     listenForChatSteps();
     const offPreviews = anur.on("preview:changed", ({ path }) => {
-      if (path === doc.path) loadPreviews();
+      if (path === doc.path) void loadPreviews();
     });
     // A new map shows as its chat writes it: off the undo stack and never saved, the page
     // held while it shows; when the Write ends the doc goes back, and the edit lands as any does.
@@ -1063,7 +1077,7 @@ export function Page({
     }
     view.current = editor;
     if (markdownDoc) restoreFolds(editor, doc.path);
-    loadPreviews();
+    void loadPreviews();
     setConflicts(markdownDoc ? conflictsIn(doc.text).length : 0);
     onView(editor);
     startupMark("page shown");
@@ -1118,7 +1132,7 @@ export function Page({
             if (!closed && topLine.current) editor.dispatch({ effects: topLine.current });
           });
           // Edits that came while it was behind land now, as they would have.
-          loadPreviews();
+          void loadPreviews();
           // Main makes it the open doc again; one it stopped watching, as after a move, is read again.
           void anur.call("doc:shown", { path: doc.path }).then(({ kept }) => {
             if (kept || closed) return;

@@ -871,6 +871,21 @@ describe("Threads", () => {
     ]);
   });
 
+  it("offers no edit, nor counts one, to a section gone from the doc; renamed, it follows (Use did nothing)", async () => {
+    const { support, threads: t, reply } = await setup();
+    const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const copy = path.join(support, "agent", "copies", r.thread.id, "plan.md");
+    await writeFile(copy, DOC.replace("The host is untested.", "The host has no tests yet."));
+    await reply(r.thread.id, "Done.");
+    const renamed = DOC.replace("## Risks", "## Dangers");
+    const [moved] = await t.listPreviews("plan.md", renamed);
+    expect(moved?.parts.map((p) => p.path)).toEqual([["Plan", "Dangers"]]);
+    const gone = DOC.replace("## Risks\n\nThe host is untested.\n\n", "");
+    expect(await t.listPreviews("plan.md", gone)).toEqual([]);
+    expect(await t.changeSetOf(r.thread.id, "plan.md", gone)).toEqual([]);
+  });
+
   it("shows each saved edit to its own doc while the turn runs; a read of it doesn't", async () => {
     const { support, threads: t, sent, tell, reply } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Tighten the risk.");

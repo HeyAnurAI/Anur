@@ -15,6 +15,19 @@ export type Located = {
 export const indexIn = (at: Located, id: SectionId): number =>
   at.ids.indexOf(at.canon?.get(id) ?? id);
 
+/**
+ * A preview's parts whose sections are still in the doc, each named by its heading now.
+ * A part whose section is gone can never be used, so no card or count offers it.
+ */
+export const partsOnDoc = <P extends { section: SectionId | null; path: string[] }>(
+  at: Located,
+  parts: readonly P[],
+): P[] =>
+  parts.flatMap((part) => {
+    const path = part.section ? at.tree.sections[indexIn(at, part.section)]?.path : undefined;
+    return path ? [{ ...part, path }] : [];
+  });
+
 /** How near a committed decision's scope is to a section (18.3); see `KeptFinding.reach`. */
 export function reachOf(scope: string, here: readonly string[]): number {
   const section = /^section:[^#]+#(.*)$/s.exec(scope);
