@@ -1,9 +1,10 @@
 // Renders the sphere as a small SVG mark, for 16–24px: the icon's 200 dots, drawn
 // bigger so they stay crisp. Same sphere and turn as sphere-icon.swift.
 // mark: no tile, ink on light and paper white in dark mode.
-// tile: paper white on the app icon's black rounded square, for favicons (brand/favicon.svg).
+// tile: paper white on the app icon's black rounded square.
 // disc: the small logo, 80 paper-white dots on a black disc, the same in both themes
-//   (brand/mark-small.svg), as the app's Ask button and Anur Connect's menu bar draw it.
+//   (brand/mark-small.svg and the browser tab's brand/favicon.svg), as the app's Ask
+//   button and Anur Connect's menu bar draw it.
 //
 //   node brand/sphere-mark.mjs out.svg [dots=200] [dot scale=2] [mark|tile]
 //   node brand/sphere-mark.mjs out.svg disc
