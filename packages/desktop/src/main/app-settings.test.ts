@@ -7,7 +7,7 @@ import { AppSettingsStore, commitsAnur, setCommitsAnur } from "./app-settings.ts
 const dir = () => mkdtempSync(path.join(tmpdir(), "anur-settings-"));
 
 describe("settings main acts on", () => {
-  // Core features can't be turned off (2026-12-12, decisions.md): one saved off reads as on.
+  // Core features can't be turned off (2026-12-12): one saved off reads as on.
   it("keep every Core feature on, even one saved off", async () => {
     const d = dir();
     const on = { links: true, history: true, actions: true };

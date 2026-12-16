@@ -114,21 +114,21 @@ describe("a second clone of a repo", () => {
   it("is named as a copy of the folder the map reads, the one named as on GitHub", () => {
     const dir = tmp();
     makeRepo(
-      path.join(dir, "PiTrade"),
+      path.join(dir, "shop-api"),
       { "package.json": "{}" },
-      "https://github.com/acme/PiTrade.git",
+      "https://github.com/acme/shop-api.git",
     );
-    git(dir, "clone", "-q", path.join(dir, "PiTrade"), path.join(dir, "search-analytics"));
+    git(dir, "clone", "-q", path.join(dir, "shop-api"), path.join(dir, "search-analytics"));
     git(
       path.join(dir, "search-analytics"),
       "remote",
       "set-url",
       "origin",
-      "https://github.com/acme/PiTrade.git",
+      "https://github.com/acme/shop-api.git",
     );
     const found = findRepos(dir);
-    expect(found.repos.map((r) => r.dir)).toEqual(["PiTrade"]);
-    expect(found.copies).toEqual([{ dir: "search-analytics", of: "PiTrade" }]);
+    expect(found.repos.map((r) => r.dir)).toEqual(["shop-api"]);
+    expect(found.copies).toEqual([{ dir: "search-analytics", of: "shop-api" }]);
   });
 });
 

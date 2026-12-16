@@ -122,6 +122,7 @@ import { useThreads } from "./useThreads.ts";
 import { landedUnchanged, setsToLand } from "../layout/land-tasks.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
 import { withSent } from "./thread-events.ts";
+import { useNewChatPrivacy } from "./new-chat-privacy-pref.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
@@ -504,8 +505,13 @@ export function Think({
   const closeRowMenu = useCallback(() => {
     setRowMenu(null);
   }, []);
-  /** The next new chat starts private: kept on this Mac only. Public by default. */
-  const [privateNext, setPrivateNext] = useState(false);
+  /** The next new chat starts private (kept on this Mac only), as Settings says until its lock is clicked. */
+  // Only a shared folder has public chats: the web map's are never private.
+  const startPrivate = useNewChatPrivacy() === "private" && shared;
+  const [privateNext, setPrivateNext] = useState(startPrivate);
+  useEffect(() => {
+    setPrivateNext(startPrivate);
+  }, [startPrivate]);
   /** Earlier Use alls are folded to one link until it is pressed. */
   const [showEarlier, setShowEarlier] = useState(false);
   /** Branch (10.5): the next thread started here continues that thread up to that item. */
@@ -1109,7 +1115,7 @@ export function Think({
       }
       setBranch(null);
       setDraft(null);
-      setPrivateNext(false);
+      setPrivateNext(startPrivate);
       if (!purpose) setAttached([]);
       setThreads((ts) => [...ts.filter((t) => t.id !== r.thread.id), r.thread]);
       setTabs((s) => tabSwap(s, placeholder.id, r.thread.id));
@@ -1127,6 +1133,7 @@ export function Think({
       branch,
       attached,
       privateNext,
+      startPrivate,
       alwaysPrivate,
       view,
       about,
