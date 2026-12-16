@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/mark-1024.png" alt="Anur" width="96" />
+  <img src="brand/app-icon-1024.png" alt="Anur" width="96" />
 </p>
 
 <h1 align="center">Anur</h1>

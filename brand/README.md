@@ -1,15 +1,14 @@
 # Brand
 
-| File                       | What it is                                                         | Source                                                   |
-| -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
-| `app-icon-1024.png`        | The app icon: an off-white diamond on a dark rounded square        | `anur-living-map-mac/brand/hianur-mark-1024.png`         |
-| `mark-1024.png`            | The diamond alone, dark on transparent, for light backgrounds      | `anur-living-map-mac/brand/hianur-diamond-dark-1024.png` |
-| `sphere-app-icon-1024.png` | The sphere icon: paper-white dots on a black rounded square        | `sphere-icon.swift`, from the old app's icon             |
-| `sphere-mark-1024.png`     | The sphere alone, paper white on transparent, for dark backgrounds | `sphere-icon.swift`                                      |
-| `tokens.css`               | Colours, light and dark, and type for the app                      | Light from the UI mocks in the vault; dark made to match |
+| File                  | What it is                                                                                                     | Source                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `app-icon-1024.png`   | The app icon: a sphere of paper-white dots on a black rounded square                                           | `sphere-icon.swift tile`, from the old app's icon        |
+| `mark-1024.png`       | The sphere alone in ink (`#1F1B14`) on transparent, for light backgrounds                                      | `sphere-icon.swift dark`                                 |
+| `mark-light-1024.png` | The sphere alone in paper white on transparent, for dark backgrounds                                           | `sphere-icon.swift light`                                |
+| `sphere-icon.swift`   | Renders every icon here at any size: `swift brand/sphere-icon.swift out.png [size] [tile\|light\|dark\|macos]` | The old app's `scripts/icon.swift`, recoloured           |
+| `tokens.css`          | Colours, light and dark, and type for the app                                                                  | Light from the UI mocks in the vault; dark made to match |
 
-- The sphere is not the app's icon yet: `packages/desktop/build/icon.png` is still the diamond. Re-render it with `swift brand/sphere-icon.swift out.png [size] [tile|transparent]`.
-- The icon's colours are `#1F1B14` (dark) and `#F8F6F1` (off-white). The app is neutral greys around them, and only the map's canvas is warm paper (`--canvas`), with light boxes and lines (`--map-rule`, `--map-title-rule`, `--map-line`).
+- The icon's colours are black and `#F8F6F1` (paper white). In the app, `AnurIcon` and Anur Connect's menu bar draw the same sphere in 40 dots. The app is neutral greys around them, and only the map's canvas is warm paper (`--canvas`), with light boxes and lines (`--map-rule`, `--map-title-rule`, `--map-line`).
 - The UI has one accent, `--accent`, the ink colour: the selection, links, focus and the single action on screen.
 - `--blue` is kept only where blue means something: a map's choice boxes and a tab group's colour.
 - Dark mode is the same idea on charcoal: neutral greys, the light ink as the accent, and the map on a dark warm paper.
@@ -18,4 +17,4 @@
 - Two light colours differ from the mocks so they pass AA: `--graphite` is `#656E7B` (was `#7A8494`) and `--red` is `#BE402C` (was `#C2412D`).
 - `--pencil` stays below 3:1; it only decorates thread outlines whose text already identifies them.
 - Type has three roles: Avenir Next for the UI, Charter for decided text, and Iowan Old Style in italic for thinking.
-- `packages/desktop/build/icon.png` is the app icon on macOS's grid: the rounded square scaled to 824px on a transparent 1024px canvas, so it sits level with other apps in the Dock. electron-builder makes the `.icns` from it.
+- `packages/desktop/build/icon.png` is the app icon on macOS's grid: `sphere-icon.swift macos`: the rounded square at 824px on a transparent 1024px canvas, so it sits level with other apps in the Dock. electron-builder makes the `.icns` from it.
