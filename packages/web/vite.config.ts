@@ -10,7 +10,11 @@ export default defineConfig({
   resolve: { dedupe: ["react", "react-dom", "@codemirror/state", "@codemirror/view"] },
   server: at,
   preview: { ...at, headers: { "X-Frame-Options": "DENY" } },
-  build: { chunkSizeWarningLimit: 4000 },
+  build: {
+    chunkSizeWarningLimit: 4000,
+    // The map, and the Mac app's own interface for a folder on the Mac (Design - Web Spaces).
+    rolldownOptions: { input: { main: "index.html", space: "space.html" } },
+  },
   // The app version usage events carry: Amplify's commit, else "local".
   define: {
     __ANUR_WEB_VERSION__: JSON.stringify(process.env.AWS_COMMIT_ID?.slice(0, 7) ?? "local"),
