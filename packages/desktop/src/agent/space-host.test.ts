@@ -313,6 +313,56 @@ describe("decisions and My tasks, as the Mac app answers them", () => {
   });
 });
 
+describe("a doc's ink, widths, recovery and links, as the Mac app answers them", () => {
+  it("keeps ink drawn on a map and the doc's table widths", async () => {
+    await new Promise((r) => setTimeout(r, 50));
+    await choose(trip);
+    const text = "# Plan\n";
+    const stroke = {
+      id: "s1",
+      anchor: null,
+      pts: [
+        [0, 0],
+        [10, 10],
+      ],
+      color: "#000",
+    };
+    expect(
+      (await call("map:ink-change", { path: "Plan.md", text, add: [stroke], erase: [] })).response,
+    ).toEqual({ ok: true });
+    expect((await call("map:ink", { path: "Plan.md", text })).response).toMatchObject({
+      strokes: [{ id: "s1" }],
+    });
+    expect(
+      (await call("table:set-widths", { path: "Plan.md", text, tables: { t1: [120, 80] } }))
+        .response,
+    ).toEqual({ ok: true });
+    expect((await call("table:widths", { path: "Plan.md", text })).response).toEqual({
+      tables: { t1: [120, 80] },
+    });
+  });
+
+  it("keeps unsaved text for after a crash, in Connect's data folder", async () => {
+    await choose(trip);
+    await call("recovery:write", { path: "Plan.md", text: "# Plan\n\nTyped", saved: "# Plan\n" });
+    expect((await call("recovery:read", { path: "Plan.md" })).response).toMatchObject({
+      entry: { text: "# Plan\n\nTyped" },
+    });
+  });
+
+  it("rewrites links to a moved doc in a doc that isn't open", async () => {
+    writeFileSync(path.join(trip, "Links.md"), "# Links\n\nSee [plan](Plan.md).\n");
+    await choose(trip);
+    mkdirSync(path.join(trip, "Done"));
+    const moved = await call("file:move", { from: "Plan.md", to: "Done/Plan.md" });
+    expect(moved.error).toBeUndefined();
+    expect(
+      (await call("links:update", { moves: [{ from: "Plan.md", to: "Done/Plan.md" }] })).response,
+    ).toMatchObject({ docs: 1, links: 1 });
+    expect(readFileSync(path.join(trip, "Links.md"), "utf8")).toContain("(Done/Plan.md)");
+  });
+});
+
 describe("paths in the chosen folder", () => {
   it("refuses a doc outside it, by .. or by a symlink", async () => {
     symlinkSync(path.join(other, "Secret.md"), path.join(trip, "Link.md"));
