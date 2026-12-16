@@ -153,7 +153,7 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       const at = t ? await t.claudeSession(thread) : null;
       if (!at) return { ok: false };
       // Found in the app's /resume list by its title: the list doesn't search session IDs.
-      const title = at.session ? await sessionTitle(at.session).catch(() => null) : null;
+      const title = at.session ? await sessionTitle(at.session, at.cwd).catch(() => null) : null;
       await h.openExternal(claudeAppLink(at.cwd, at.session, title));
       return { ok: true };
     },

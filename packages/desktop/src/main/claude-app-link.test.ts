@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { claudeAppLink, sessionTitle } from "./claude-app-link.ts";
+import { claudeAppLink, projectDirName, sessionTitle } from "./claude-app-link.ts";
 
 describe("the Claude Code app link", () => {
   it("opens the chat's folder with /resume and its session in the prompt box", () => {
@@ -42,11 +42,27 @@ describe("a session's title, as Claude Code keeps it", () => {
         ].join("\n"),
       );
       writeFileSync(path.join(project, "def-456.jsonl"), JSON.stringify({ type: "user" }));
-      expect(await sessionTitle("abc-123", dir)).toBe("Budget total section");
-      expect(await sessionTitle("def-456", dir)).toBeNull();
-      expect(await sessionTitle("gone", dir)).toBeNull();
+      expect(await sessionTitle("abc-123", null, dir)).toBe("Budget total section");
+      expect(await sessionTitle("def-456", null, dir)).toBeNull();
+      expect(await sessionTitle("gone", null, dir)).toBeNull();
+      // Looked for first in the chat's own folder's project, by Claude Code's name for it.
+      expect(await sessionTitle("abc-123", "/Users/me/notes", dir)).toBe("Budget total section");
+      expect(await sessionTitle("abc-123", "/Users/me/elsewhere", dir)).toBe(
+        "Budget total section",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Claude Code's project folder for a working folder", () => {
+  it("is its path with each character other than a letter or digit a dash", () => {
+    expect(projectDirName("/Users/me/Library/Application Support/Anur Connect/map")).toBe(
+      "-Users-me-Library-Application-Support-Anur-Connect-map",
+    );
+    expect(projectDirName("/Users/me/repo/.claude/worktrees/a")).toBe(
+      "-Users-me-repo--claude-worktrees-a",
+    );
   });
 });
