@@ -39,6 +39,16 @@ export function sphereMark(n = 200, boost = 2, tile = false) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><style>circle{fill:#1f1b14}@media (prefers-color-scheme:dark){circle{fill:#f8f6f1}}</style>${body}</svg>\n`;
 }
 
+const onDisc = (o) =>
+  "#" +
+  [0xf8, 0xf6, 0xf1]
+    .map((c) =>
+      Math.round(c * o)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("");
+
 /** The small logo: 80 paper-white dots on a black disc, in a 16 box scaled to 64. */
 export function sphereDisc(n = 80) {
   const [ry, rx] = [0.62, 0.45];
@@ -58,10 +68,12 @@ export function sphereDisc(n = 80) {
     // The same numbers as AnurIcon in the app and mark() in Anur Connect.
     return {
       d,
-      s: `<circle cx="${f(8 + x1 * 6.6)}" cy="${f(8 - y2 * 6.6)}" r="${f(0.22 + d * 0.41)}" fill-opacity="${+(0.45 + d * 0.55).toFixed(2)}"/>`,
+      // Paper white faded into the black disc, as a solid colour: some renderers
+      // (macOS's, for the .ico) drop fill-opacity.
+      s: `<circle cx="${f(8 + x1 * 6.6)}" cy="${f(8 - y2 * 6.6)}" r="${f(0.22 + d * 0.41)}" fill="${onDisc(0.45 + d * 0.55)}"/>`,
     };
   }).sort((a, b) => a.d - b.d);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30"/><g fill="#f8f6f1">${dots.map((p) => p.s).join("")}</g></svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30"/>${dots.map((p) => p.s).join("")}</svg>\n`;
 }
 
 const [out, n, boost, kind] = process.argv.slice(2);
