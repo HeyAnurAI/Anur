@@ -17,8 +17,6 @@ import { latestEvery } from "./latest-every.ts";
 import { listenForChatSteps } from "../../desktop/src/renderer/src/editor/chat-undo.ts";
 import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
-import { webTrackers } from "./web-trackers.ts";
-import { popupSignIn } from "./linear-sign-in.ts";
 import { pngBlob } from "./png-blob.ts";
 
 type Call = (request: never) => unknown;
@@ -95,7 +93,6 @@ export function installBridge(
 ) {
   const none = () => ({ ok: false });
   const ON_MAC = "That works in Anur for Mac.";
-  const TRACKERS_LATER = "Task trackers aren't on the web yet.";
   const TOUR_DONE = "anur.tour.done";
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
   /** A copied picture's bytes, base64, as the Mac app sends them. */
@@ -110,14 +107,6 @@ export function installBridge(
     const { link } = session.get();
     return readyAgent(link) !== null;
   };
-  // Linear, signed in and kept in step here, as the Mac app does it.
-  const trackers = webTrackers(
-    session,
-    (event, payload) => {
-      emit(event, payload);
-    },
-    { signIn: popupSignIn() },
-  );
   const settings = () => ({
     commitAnur: null,
     defaultAgent: defaultAgentOf(session.get().link),
@@ -128,7 +117,6 @@ export function installBridge(
     openLinksIn: "browser" as const,
   });
   const calls: Record<string, Call> = {
-    ...trackers.calls,
     "usage:track": ({ name, props }: { name: UsageEventName; props?: Record<string, unknown> }) => {
       usage.track(name, (props ?? {}) as never);
       return {};
@@ -153,7 +141,6 @@ export function installBridge(
         ...(r.due !== undefined ? { due: r.due } : {}),
         ...(r.color !== undefined ? { color: r.color } : {}),
       });
-      trackers.soon();
       return { ok: true };
     },
     "people:list": () => ({ people: session.store.people() }),
@@ -239,11 +226,6 @@ export function installBridge(
     // The system map isn't on the web.
     "system:sections": () => ({ kind: "off" as const }),
     "system:repoDirs": () => ({ repos: [] }),
-    // Task trackers, such as Linear, aren't connected on the web yet.
-    "tracker:view": () => ({ trackers: [], links: [] }),
-    "tracker:search": () => ({ issues: [], error: TRACKERS_LATER }),
-    "tracker:create": () => ({ issue: null, error: TRACKERS_LATER }),
-    "tracker:connect": () => ({ connected: false, error: TRACKERS_LATER }),
     // Voice mode, heard and said by Anur Connect with the Mac app's own models.
     "voice:status": async () => voiceNow(await session.voice("status", {})),
     "voice:set": async ({ on }: { on: boolean }) => voiceNow(await session.voice("set", { on })),
@@ -464,7 +446,6 @@ export function installBridge(
   let promptsWere = session.get().prompts;
   const choicesWere = new Map<string, string>();
   let rowsWere = JSON.stringify(agentRows(session.get().link));
-  trackers.keepInStep();
   // A reply's words and steps as they come, ahead of the thread's whole view, as main tells the
   // Mac's window: voice mode says the answer as it is written, not the turn's last word.
   session.onStream((e) => {
@@ -477,14 +458,6 @@ export function installBridge(
   // The agent's actions run on the page, as the Mac app's window runs them.
   session.onAction((ask) => {
     emit("actions:run", ask);
-  });
-  // A heading renamed, linked or unlinked: its issue hears in seconds.
-  let textWas = session.get().text;
-  session.subscribe(() => {
-    if (session.get().text !== textWas) {
-      textWas = session.get().text;
-      trackers.soon();
-    }
   });
   // Connect's update as it moves, for the update pill (app:update-state, as main sends Anur's).
   let updateWas = JSON.stringify(connectUpdate(session.get().link));

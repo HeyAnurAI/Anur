@@ -159,7 +159,8 @@ export class SpaceRequests {
   }
 
   /** A doc map's saves and reads, in the order asked. */
-  private readonly mapInOrder = inOrder();
+  /** A doc map's writes, and a tracker's to its doc, one at a time each. */
+  readonly mapInOrder = inOrder();
   private versionsFor(folder: FolderState): HomeVersions | null {
     return this.hooks.versionsFor?.(folder) ?? null;
   }
