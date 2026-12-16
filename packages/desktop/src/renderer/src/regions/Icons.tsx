@@ -195,9 +195,9 @@ export const SortIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Anur's mark: the app icon's sphere, all 200 dots, nearer ones bigger and darker. */
+/** Anur's small logo: 80 paper-white dots on a black disc, nearer ones bigger and brighter. */
 const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
-  const n = 200;
+  const n = 80;
   const golden = Math.PI * (3 - Math.sqrt(5));
   const [ry, rx] = [0.62, 0.45]; // the icon's resting turn, from brand/sphere-icon.swift
   return Array.from({ length: n }, (_, i) => {
@@ -211,7 +211,7 @@ const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
     const z1 = x * Math.sin(ry) + z * Math.cos(ry);
     const y2 = y * Math.cos(rx) - z1 * Math.sin(rx);
     const d = (y * Math.sin(rx) + z1 * Math.cos(rx) + 1) / 2;
-    return [8 + x1 * 7.5, 8 + y2 * 7.5, 0.16 + d * 0.29, 0.45 + d * 0.55] as [
+    return [8 + x1 * 6.6, 8 - y2 * 6.6, 0.22 + d * 0.41, 0.45 + d * 0.55] as [
       number,
       number,
       number,
@@ -222,8 +222,10 @@ const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
 
 export const AnurIcon = (p: IconProps) => (
   <Svg {...p}>
+    {/* Its own colours, as in Anur Connect's menu bar: the disc stays black in either theme. */}
+    <circle cx={8} cy={8} r={7.5} fill="var(--logo-disc)" stroke="none" />
     {SPHERE.map(([x, y, r, o], i) => (
-      <circle key={i} cx={x} cy={y} r={r} fill="currentColor" fillOpacity={o} stroke="none" />
+      <circle key={i} cx={x} cy={y} r={r} fill="var(--logo-dot)" fillOpacity={o} stroke="none" />
     ))}
   </Svg>
 );
