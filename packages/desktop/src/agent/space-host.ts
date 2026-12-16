@@ -51,6 +51,7 @@ import { wireEverywhereInto } from "../main/agents/decisions.ts";
 import { personName } from "../main/folder/people.ts";
 import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
+import { actionAsker } from "../main/threads/ask-action.ts";
 import { FOLDER_DOC, withVirtualDocs } from "../main/threads/system-doc.ts";
 
 /** What a folder's chats run with in Connect: its agent host, in this process, and Anur's tools. */
@@ -173,6 +174,8 @@ export function spaceHost(options: {
     const client = pageOf(folder);
     if (client !== null) out({ type: "space-event", client, event, payload });
   };
+  /** The agent's actions (`anur_run_action`), run on the page with the folder open, as the Mac's window runs them. */
+  const actions = actionAsker();
   function threadsFor(folder: FolderState): Threads | null {
     const chats = options.chats;
     const ids = versionsFor(folder);
@@ -197,6 +200,13 @@ export function spaceHost(options: {
       anurDirs: () => ids.anurDirs(),
       // Claude Code: the agent the web offers (Design - Web Spaces).
       defaultAgent: () => "claude-code",
+      runAction: (call) =>
+        actions.ask((ask) => {
+          const client = pageOf(at);
+          if (client === null) return false;
+          out({ type: "space-event", client, event: "actions:run", payload: ask });
+          return true;
+        }, call),
       emit: (event) => {
         toPage(at, "thread:event", event);
       },
@@ -519,6 +529,10 @@ export function spaceHost(options: {
     "table:widths": (req, { webContentsId }) => space.handlers["table:widths"](req, webContentsId),
     "table:set-widths": (req, { webContentsId }) =>
       space.handlers["table:set-widths"](req, webContentsId),
+    "actions:done": ({ id, ok, says }) => {
+      actions.done(id, { ok, says });
+      return {};
+    },
     "spaces:list": () => space.list(dataDir),
     "spaces:peek": ({ path: at }) => space.peek(dataDir, at),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),
