@@ -15,7 +15,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { preferApple } from "./hear-apple.ts";
 import { MOONSHINE_DIR, moonshine } from "./hear-moonshine.ts";
-import { whisperSmall } from "./hear-whisper.ts";
+import { parakeet } from "./hear-parakeet.ts";
 import { phonon } from "./speak-phonon.ts";
 import { silero } from "./speech.ts";
 import { sharedVoiceDir, Voice } from "./voice.ts";
@@ -30,7 +30,7 @@ const voice = new Voice(
   dir,
   // As the Mac app: macOS's own hearing for the captions where it can, Moonshine where not.
   preferApple(process.env.ANUR_APPLE_HEAR ?? null, moonshine(onnx), MOONSHINE_DIR),
-  whisperSmall(onnx),
+  parakeet(onnx),
   phonon(),
   silero(onnx),
   "connect",

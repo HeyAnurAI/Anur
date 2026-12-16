@@ -42,7 +42,7 @@ export function moonshine(onnx: string): HearingPart {
  * The stretch of sound with speech in it, a little quiet kept at each end: from
  * the first to the last 20 ms that is well above the quietest the recording gets.
  */
-export function spoken(pcm: Float32Array, rate = 16_000): Float32Array {
+export function spoken(pcm: Float32Array, rate = 16_000, keep = 0.35): Float32Array {
   const frame = Math.floor(rate / 50);
   const levels: number[] = [];
   for (let at = 0; at + frame <= pcm.length; at += frame) {
@@ -57,7 +57,7 @@ export function spoken(pcm: Float32Array, rate = 16_000): Float32Array {
   const first = levels.findIndex((l) => l > loud);
   const last = levels.findLastIndex((l) => l > loud);
   if (first < 0) return new Float32Array(0);
-  const pad = Math.floor(rate * 0.35);
+  const pad = Math.floor(rate * keep);
   return pcm.subarray(
     Math.max(0, first * frame - pad),
     Math.min(pcm.length, (last + 1) * frame + pad),

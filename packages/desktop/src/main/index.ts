@@ -5,7 +5,7 @@ import { voiceMessage, voiceTold } from "../shared/voice-ask.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { MOONSHINE_DIR, moonshine } from "./voice/hear-moonshine.ts";
 import { preferApple } from "./voice/hear-apple.ts";
-import { whisperSmall } from "./voice/hear-whisper.ts";
+import { parakeet } from "./voice/hear-parakeet.ts";
 import { silero } from "./voice/speech.ts";
 import { phonon } from "./voice/speak-phonon.ts";
 import { sharedVoiceDir, Voice } from "./voice/voice.ts";
@@ -4649,7 +4649,7 @@ void app.whenReady().then(async () => {
     isCheck ? path.join(app.getPath("userData"), "voice") : sharedVoiceDir(app.getPath("appData")),
     // macOS 26 and later hear the captions with their own model; Moonshine elsewhere (Windows).
     preferApple(appleHear, moonshine(meaningAt.onnx), MOONSHINE_DIR),
-    whisperSmall(meaningAt.onnx),
+    parakeet(meaningAt.onnx),
     phonon(),
     silero(meaningAt.onnx),
     isRelease ? "anur" : "anur-dev",

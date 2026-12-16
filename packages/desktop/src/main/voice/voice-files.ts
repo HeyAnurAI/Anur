@@ -1,9 +1,9 @@
 /**
  * What voice mode needs beyond the app itself, and where each comes from: the
  * models that hear (Moonshine base, 63 MB, for the words as they come where macOS's own
- * can't hear them (hear-apple.ts); Whisper
- * small, 249 MB, for the turn that is acted on; Silero VAD, 2 MB, for whether sound is
- * a voice at all; all MIT), and the program and model that
+ * can't hear them (hear-apple.ts), MIT; Parakeet TDT 0.6B v3,
+ * 670 MB, CC-BY-4.0, for the turn that is acted on; Silero VAD, 2 MB, MIT, for whether sound
+ * is a voice at all), and the program and model that
  * speak (Phonon 31M: `ptts`, 9 MB, and its model, 65 MB, both Apache 2.0). None
  * ships in the installer; they are fetched behind the app once it has launched.
  * A change of model or voice is a change here and in its one file beside this.
@@ -18,15 +18,24 @@ export const HEAR_FILES = [
 ] as const;
 export const HEAR_FROM = "https://huggingface.co/onnx-community/moonshine-base-ONNX/resolve/main/";
 
-/** Whisper small, English, 8-bit: the model a turn is acted on (hear-whisper.ts). */
+/** Parakeet TDT 0.6B v3, 8-bit: the model a turn is acted on (hear-parakeet.ts), at one revision, each file checked. */
+export const TURN_DIR = "parakeet-tdt-0.6b-v3";
 export const TURN_FILES = [
-  "onnx/encoder_model_quantized.onnx",
-  "onnx/decoder_model_merged_quantized.onnx",
-  "tokenizer.json",
-  "tokenizer_config.json",
-  "generation_config.json",
+  {
+    name: "encoder-model.int8.onnx",
+    sha256: "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09",
+  },
+  {
+    name: "decoder_joint-model.int8.onnx",
+    sha256: "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70",
+  },
+  {
+    name: "vocab.txt",
+    sha256: "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d",
+  },
 ] as const;
-export const TURN_FROM = "https://huggingface.co/onnx-community/whisper-small.en/resolve/main/";
+export const TURN_FROM =
+  "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/36f28a2de19134f6ff12d6fe9da639041b92ae7f/";
 
 /** Silero VAD: whether sound is a person's voice (speech.ts). */
 export const SPEECH_FILE = "model.onnx";

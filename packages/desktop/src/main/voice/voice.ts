@@ -20,7 +20,7 @@ const USERS = ".on";
 export const sharedVoiceDir = (appData: string) => path.join(appData, "Anur Desktop", "voice");
 
 /** All of voice mode on disk, about: the models that hear, the runner, and the voice's model. */
-export const VOICE_BYTES = 403_000_000;
+export const VOICE_BYTES = 825_000_000;
 /** Of that, Moonshine's: not fetched where macOS hears instead (hear-apple.ts). */
 const MOONSHINE_BYTES = 63_000_000;
 
