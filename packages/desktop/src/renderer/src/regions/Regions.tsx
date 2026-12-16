@@ -50,7 +50,7 @@ import {
   type SpaceView,
 } from "../layout/space-views.ts";
 import type { SaveStatus } from "../editor/autosave.ts";
-import { PROVIDERS, cloudSummary, markNoticeSeen, noticeSeen } from "./cloud-notice.ts";
+import { PROVIDERS, cloudSummary } from "./cloud-notice.ts";
 import { keyLabel, modHeld } from "../keys.ts";
 
 /**
@@ -523,30 +523,6 @@ export function LeftSidebar({
   );
 }
 
-/** A notice about where the folder lives. */
-function FolderNotices({ folder }: { folder: FolderState }) {
-  // Once per folder: dismissed, it stays dismissed on this Mac, and the
-  // status bar's cloud item carries the same words.
-  const [dismissed, setDismissed] = useState(() => noticeSeen(window.localStorage, folder.path));
-  const summary = cloudSummary(folder);
-  return (
-    <>
-      {summary && !dismissed ? (
-        <NoticeBar
-          tone="info"
-          closeTitle="Close; the status bar keeps this"
-          onClose={() => {
-            markNoticeSeen(window.localStorage, folder.path);
-            setDismissed(true);
-          }}
-        >
-          {summary.join(" ")}
-        </NoticeBar>
-      ) : null}
-    </>
-  );
-}
-
 /** 4. Center: the page or the map, per tab, under the path row. */
 export function Center({
   folder,
@@ -798,7 +774,6 @@ export function Center({
           </div>
         </div>
       ) : null}
-      {folder ? <FolderNotices key={folder.path} folder={folder} /> : null}
       {folder?.mode === "read-only" && !closedNow.has(`read-only:${folder.reason ?? ""}`) ? (
         <NoticeBar
           tone="info"
