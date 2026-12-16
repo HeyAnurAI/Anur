@@ -7,6 +7,7 @@ export const THREAD_CALLS = [
   "thread:start",
   "thread:send",
   "thread:stop",
+  "thread:open-in-claude",
   "thread:permission",
   "thread:agent",
   "thread:option",
