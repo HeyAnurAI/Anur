@@ -53,6 +53,8 @@ beforeEach(() => {
   mkdirSync(other);
   writeFileSync(path.join(trip, "Plan.md"), "# Plan\n");
   writeFileSync(path.join(other, "Secret.md"), "# Secret\n");
+  // Claude Code's own folder, of this test's: never the person's, with its thousands of sessions.
+  vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(root, "claude"));
   got = [];
   host = spaceHost({
     dataDir: path.join(root, "connect"),
@@ -62,6 +64,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await host.stopAll();
   rmSync(root, { recursive: true, force: true });
 });
