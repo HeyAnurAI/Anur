@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { FILE } from "./agent-changes.ts";
 import { ConnectPanel, useConnect } from "./Connect.tsx";
 import type { Session, Shown } from "./session.ts";
-import { Think, panelSlot, setPanelFace, usePanelFace } from "./shared-ui.ts";
+import { Think, camera, panelSlot, setPanelFace, usePanelFace } from "./shared-ui.ts";
 
 export function Panel({ session, shown }: { session: Session; shown: Shown }) {
   const connect = useConnect(shown.link, {
@@ -69,7 +69,11 @@ export function Panel({ session, shown }: { session: Session; shown: Shown }) {
         section={section}
         writable
         request={request}
-        onJump={() => undefined}
+        onJump={(index) => {
+          // "Show … on the map" from a chat: the box is picked, and the camera goes to it.
+          session.select(index);
+          camera().focus([session.get().selectedBox], true);
+        }}
         page={page}
         view="map"
         files={false}

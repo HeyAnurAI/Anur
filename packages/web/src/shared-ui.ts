@@ -14,6 +14,7 @@ export {
   setPanelFace,
   usePanelFace,
 } from "../../desktop/src/renderer/src/layout/panel-face.ts";
+export { camera } from "../../desktop/src/renderer/src/layout/map-camera.ts";
 export { usePeek } from "../../desktop/src/renderer/src/layout/use-peek.ts";
 export { ReportBug } from "../../desktop/src/renderer/src/regions/ReportBug.tsx";
 export { FindBar } from "../../desktop/src/renderer/src/regions/FindBar.tsx";
