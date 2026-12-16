@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILLERS, fillerShown, nextFiller } from "./voice-fillers.ts";
+import { FILLERS, faster, fillerShown, fillerSpeed, nextFiller } from "./voice-fillers.ts";
 
 describe("what Anur says while an answer takes a moment", () => {
   it("never says the same one twice running", () => {
@@ -28,5 +28,18 @@ describe("what Anur says while an answer takes a moment", () => {
 
   it("says nothing that is heard as yes", () => {
     for (const f of FILLERS) expect(f).not.toMatch(/uh-huh|mm-hm|^yes|^okay/i);
+  });
+
+  it('says "Hmm" quicker, at the same pitch', () => {
+    expect(fillerSpeed(FILLERS.indexOf("Hmm."))).toBeGreaterThan(1);
+    expect(fillerSpeed(FILLERS.indexOf("One sec."))).toBe(1);
+    const tone = Float32Array.from({ length: 16_000 }, (_, i) =>
+      Math.sin((2 * Math.PI * 200 * i) / 16_000),
+    );
+    const quick = faster(tone, 1.35, 16_000);
+    expect(quick.length).toBe(Math.round(16_000 / 1.35));
+    // 200 Hz still: it crosses upwards 200 times a second.
+    const rises = quick.filter((v, i) => i > 0 && v >= 0 && (quick[i - 1] ?? 0) < 0).length;
+    expect(rises / (quick.length / 16_000)).toBeCloseTo(200, -1);
   });
 });
