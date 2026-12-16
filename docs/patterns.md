@@ -9,6 +9,8 @@ How things are done in this codebase. Follow these unless a change says why not;
 3. Call it from the page with `anur.call("name", request)`.
 4. Something main pushes is an event: add it to `ipcEvents`, send it with `send(win, "name", payload)`, and listen with `anur.on("name", fn)`, which returns its own unsubscribe.
 
+A space's folder and doc requests (`folder:current`, `doc:open`, `doc:shown`, `doc:kept`, `doc:save`, `spaces:list`, `spaces:forget`) live in `src/main/folder/space-requests.ts`, with no Electron, so Anur Connect's agent host can answer the web map with the same code (Design - Web Spaces). Main's table only passes them on, with the window as the client; what only the Mac app does around them (versions, orphans, threads, trackers) is a hook it passes in. A new request of that kind goes there, not in `index.ts`.
+
 Branded core types (IDs) arrive unbranded over IPC: parse them back with the core schema, such as `PreviewPart.array().parse(parts)`, rather than casting.
 
 ## Changing the doc from code
