@@ -107,6 +107,7 @@ export const HOST_SPACE_CALLS = [
   "doc:kept",
   "doc:save",
   "spaces:list",
+  "spaces:peek",
   "spaces:forget",
   "spaces:open",
   "doc:create",

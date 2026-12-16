@@ -2183,6 +2183,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { error: outcome.kind === "opened" ? null : "Anur couldn't open the cloned folder." };
   },
   "spaces:list": () => spaceRequests.list(app.getPath("userData")),
+  "spaces:peek": ({ path: at }) => spaceRequests.peek(app.getPath("userData"), at),
   "spaces:forget": async ({ path: at }) => {
     const r = await spaceRequests.forget(app.getPath("userData"), at);
     if (r.error === null) {
