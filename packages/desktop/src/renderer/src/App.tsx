@@ -1152,7 +1152,6 @@ export function App() {
         { separator: true as const },
         { id: "copy-path", label: "Copy Path" },
         { id: "copy-full-path", label: "Copy Full Path" },
-        { id: "copy-anur-link", label: "Copy Anur Link" },
       ];
       void anur
         .call("menu:popup", {
@@ -1213,8 +1212,6 @@ export function App() {
             void anur.call("clipboard:write", { text: selected });
           } else if (id === "copy-full-path") {
             void anur.call("clipboard:write", { text: `${folder.path}/${selected}` });
-          } else if (id === "copy-anur-link") {
-            void anur.call("link:copy", { path: selected, heading: null });
           } else if (id === "copy-rich") {
             const text = docText();
             void anur.call("clipboard:write", {
