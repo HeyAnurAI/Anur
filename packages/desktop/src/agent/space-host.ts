@@ -1,7 +1,10 @@
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { EventName, EventPayload, Response } from "../shared/ipc-contract.ts";
+import type { EventName, EventPayload, FolderState, Response } from "../shared/ipc-contract.ts";
+import { loadDeviceId } from "../device/device-id.ts";
+import { HomeVersions } from "../main/folder/home-versions.ts";
+import { lastSavedIn } from "../main/folder/versions.ts";
 import { HOST_SPACE_CALLS } from "../shared/space-calls.ts";
 import { guarded, IpcRefused, type Handler } from "../main/ipc.ts";
 import { FolderService } from "../main/folder/folder-service.ts";
@@ -59,10 +62,33 @@ export function spaceHost(options: {
 }) {
   const { dataDir, out } = options;
   const folders = new FolderService(dataDir, options.home ?? homedir(), options.lockDir);
+  // This install's device ID, kept in Connect's folder, as the Mac app keeps its own.
+  let device: string | null = null;
+  void loadDeviceId(dataDir).then(
+    (id) => {
+      device = id;
+    },
+    () => undefined,
+  );
+  /** Each open folder's section IDs and history, as the Mac app keeps them (18.15.2). */
+  const versions = new Map<string, HomeVersions>();
+  const versionsFor = (folder: FolderState): HomeVersions | null => {
+    if (!device || folder.mode !== "writable") return null;
+    let v = versions.get(folder.path);
+    if (!v) {
+      v = new HomeVersions(folder.path, device, {
+        memoryFor: (home) => lastSavedIn(dataDir, home),
+      });
+      versions.set(folder.path, v);
+    }
+    return v;
+  };
   const space = new SpaceRequests(folders, {
     send: <E extends EventName>(client: number, event: E, payload: EventPayload<E>) => {
       out({ type: "space-event", client, event, payload });
     },
+    versionsFor,
+    device: () => device,
   });
 
   /** A folder only when the person chose it in Connect: on its list, by real path. */
@@ -110,6 +136,9 @@ export function spaceHost(options: {
     "file:trash": (req, { webContentsId }) => space.handlers["file:trash"](req, webContentsId),
     "file:restore": (req, { webContentsId }) => space.handlers["file:restore"](req, webContentsId),
     "link:text": (req, { webContentsId }) => space.handlers["link:text"](req, webContentsId),
+    "map:read": (req, { webContentsId }) => space.handlers["map:read"](req, webContentsId),
+    "map:mark": (req, { webContentsId }) => space.handlers["map:mark"](req, webContentsId),
+    "map:save": (req, { webContentsId }) => space.handlers["map:save"](req, webContentsId),
     "spaces:list": () => space.list(dataDir),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),
     "spaces:open": async ({ path: at }, { webContentsId }) => {
@@ -196,6 +225,8 @@ export function spaceHost(options: {
     /** Connect is going: every page's folder lock is let go. */
     async stopAll(): Promise<void> {
       space.stopAll();
+      // Each doc's typing session ends, so its history keeps it as one version.
+      await Promise.all([...versions.values()].map((v) => v.endAll())).catch(() => undefined);
       await folders.closeAll();
     },
   };

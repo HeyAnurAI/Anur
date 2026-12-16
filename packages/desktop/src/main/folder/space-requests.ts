@@ -15,6 +15,11 @@ import type { FolderService } from "./folder-service.ts";
 import { createFolder, duplicateDoc, moveEntry, restoreEntry, trashEntry } from "./file-ops.ts";
 import { openDoc } from "./open-doc.ts";
 import { linkTo } from "./anur-links.ts";
+import type { HomeVersions } from "./home-versions.ts";
+import { inOrder } from "./in-order.ts";
+import { MapLayouts } from "./map-layout.ts";
+import { MapMarks } from "./map-marks.ts";
+import { marksById, writeHeadingMarks } from "./heading-marks.ts";
 import { createDoc } from "./search.ts";
 import { isInTrash, trashTelling } from "./system-trash.ts";
 import { retitleMoved } from "./title-follows.ts";
@@ -30,6 +35,15 @@ import { onGitHub, spacesIn } from "./spaces.ts";
 
 /** What only the Mac app does around these requests; Connect leaves them out. */
 export type SpaceHooks = {
+  /**
+   * The folder's section IDs and history (18.15.2), kept by both the Mac app and
+   * Anur Connect; null for a read-only folder. The map's IDs, layout and marks need it.
+   */
+  versionsFor?: (folder: FolderState) => HomeVersions | null;
+  /** This install's device ID, which a map's layout is kept under; null until known. */
+  device?: () => string | null;
+  /** A line for the log, as `scope`: what a step did. */
+  log?: (scope: string, message: string) => void;
   send: <E extends EventName>(client: number, event: E, payload: EventPayload<E>) => void;
   /** A doc read for a client's page. */
   opened?: (folder: FolderState, doc: { path: string; text: string; mode: string }) => void;
@@ -76,6 +90,9 @@ type Handlers = {
       | "file:trash"
       | "file:restore"
       | "link:text"
+      | "map:read"
+      | "map:mark"
+      | "map:save"
   ]: (request: Request<C>, client: number) => Response<C> | Promise<Response<C>>;
 };
 
@@ -95,7 +112,15 @@ export class SpaceRequests {
   ) {
     this.docWatcher = new DocWatcher((client, change) => {
       const folder = folders.current(client);
-      if (folder && change.kind === "changed") hooks.outside?.(folder, change);
+      if (folder && change.kind === "changed") {
+        // Section IDs follow the change first, then the Mac app's own steps.
+        const ids = hooks.versionsFor?.(folder) ?? null;
+        void Promise.resolve(ids?.outside(change.path, change.text))
+          .then(() => hooks.outside?.(folder, change))
+          .catch((e: unknown) => {
+            hooks.log?.("versions", `${change.path} not followed: ${String(e)}`);
+          });
+      }
       hooks.send(client, "doc:changed", change);
     });
     this.folderWatch = new FolderWatch((client) => {
@@ -114,7 +139,22 @@ export class SpaceRequests {
   /** A client's page moved off `rel`. */
   private leave(folder: FolderState, client: number, next: string | null): void {
     const before = this.shown.get(client);
-    if (before && before !== next) this.hooks.left?.(folder, before);
+    if (before && before !== next) this.left(folder, before);
+  }
+
+  /** A doc's typing session ends (2.24): its history keeps it as one version. */
+  private left(folder: FolderState, rel: string): void {
+    void this.versionsFor(folder)?.endSession(rel);
+    this.hooks.left?.(folder, rel);
+  }
+
+  /** A doc map's saves and reads, in the order asked. */
+  private readonly mapInOrder = inOrder();
+  private versionsFor(folder: FolderState): HomeVersions | null {
+    return this.hooks.versionsFor?.(folder) ?? null;
+  }
+  private device(): string | null {
+    return this.hooks.device?.() ?? null;
   }
 
   readonly handlers: Handlers = {
@@ -129,7 +169,13 @@ export class SpaceRequests {
         this.shown.set(client, opened.path);
         // Beside the docs kept behind other tabs, which go on being watched (doc:kept).
         this.docWatcher.watch(client, folder.path, opened.path, opened.hash);
-        this.hooks.opened?.(folder, opened);
+        // Its sections get their IDs, then the Mac app's own steps.
+        const ids = opened.mode === "editable" ? this.versionsFor(folder) : null;
+        void Promise.resolve(ids?.opened(opened.path, opened.text))
+          .then(() => this.hooks.opened?.(folder, opened))
+          .catch((e: unknown) => {
+            this.hooks.log?.("versions", `${opened.path} not read: ${String(e)}`);
+          });
       }
       return opened;
     },
@@ -159,6 +205,7 @@ export class SpaceRequests {
       const saved = await saveDoc(folder, request);
       if (saved.kind === "saved") {
         this.docWatcher.setHash(client, request.path, saved.hash);
+        void this.versionsFor(folder)?.saved(request.path, request.text);
         this.hooks.saved?.(folder, request);
       }
       return saved;
@@ -191,6 +238,8 @@ export class SpaceRequests {
       );
       // A renamed doc's title follows its new name, where it matched the old one.
       await retitleMoved(folder.path, moved.docs);
+      // Docs keep their IDs, history and threads under their new names.
+      await this.versionsFor(folder)?.moved(moved.docs.filter((d) => /\.md$/i.test(d.to)));
       await this.hooks.moved?.(folder, moved.docs);
       return this.withFolder(client, moved);
     },
@@ -208,6 +257,100 @@ export class SpaceRequests {
       if (gone.kind === "failed") return gone;
       this.letGoOf(client, gone.docs);
       return this.withFolder(client, gone);
+    },
+    "map:read": async ({ path: doc, text }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      if (!folder || !ids || !this.device() || !folder.docs.includes(doc))
+        return { ids: [], positions: {} };
+      // Checked just above: there is one.
+      const me = this.device() ?? "";
+      return this.mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+        const at = await ids.locate(doc, text);
+        if (!at) return { ids: [], positions: {} };
+        const home = path.join(folder.path, ids.homeOfDoc(doc));
+        const marks = marksById(at.tree, at.ids);
+        // Marks kept in .anur before they moved to the end of each heading (2026-12-02):
+        // written into the file once, where its heading has none yet, then gone from .anur.
+        const legacy = new MapMarks(home, me);
+        const old = folder.mode === "writable" ? await legacy.read(at.doc) : {};
+        if (Object.keys(old).length) {
+          const changes = Object.entries(old).flatMap(([id, patch]) =>
+            marks[id] ? [] : [{ id, patch }],
+          );
+          const r = await writeHeadingMarks(
+            folder.path,
+            doc,
+            (rel, t) => ids.locate(rel, t),
+            changes,
+          );
+          if (r.text !== null) {
+            void ids.saved(doc, r.text);
+            this.hooks.wrote?.(folder, doc, r.text);
+          }
+          changes.forEach((c, i) => {
+            if (r.done[i]) marks[c.id] = { ...c.patch };
+          });
+          // Once the file is read: a mark whose heading is gone goes with it, and none comes back
+          // over a sign someone takes out in Obsidian.
+          if (r.before !== null) await legacy.clear(at.doc);
+        }
+        return {
+          ids: at.ids,
+          positions: await new MapLayouts(home, me).read(at.doc),
+          marks,
+        };
+      });
+    },
+
+    "map:mark": async ({ path: doc, text, section, ...mark }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      if (
+        !folder ||
+        folder.mode !== "writable" ||
+        !ids ||
+        !this.device() ||
+        !folder.docs.includes(doc)
+      )
+        return { ok: false };
+      return this.mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+        const at = await ids.locate(doc, text);
+        if (!at?.ids.some((x) => x === section)) return { ok: false };
+        // At the end of its heading in the file; the page, when it has the doc, writes its own.
+        const r = await writeHeadingMarks(folder.path, doc, (rel, t) => ids.locate(rel, t), [
+          { id: section, patch: mark },
+        ]);
+        if (r.text !== null) {
+          void ids.saved(doc, r.text);
+          this.hooks.wrote?.(folder, doc, r.text);
+        }
+        return { ok: r.done[0] ?? false };
+      });
+    },
+
+    "map:save": async ({ path: doc, text, positions, why }, client) => {
+      const folder = this.folders.current(client);
+      const ids = folder ? this.versionsFor(folder) : null;
+      if (!folder || !ids || !this.device() || !folder.docs.includes(doc)) return { ok: false };
+      // Checked just above: there is one.
+      const me = this.device() ?? "";
+      return this.mapInOrder(`${folder.path}\u0000${doc}`, async () => {
+        const at = await ids.locate(doc, text);
+        if (!at) return { ok: false };
+        await new MapLayouts(path.join(folder.path, ids.homeOfDoc(doc)), me).write(
+          at.doc,
+          positions,
+        );
+        const cleared = Object.values(positions).filter((p) => p === null).length;
+        // Which step saved which places, to trace a map that comes back laid out differently.
+        if (why)
+          this.hooks.log?.(
+            "map",
+            `${doc}: ${String(Object.keys(positions).length - cleared)} placed, ${String(cleared)} cleared (${why})`,
+          );
+        return { ok: true };
+      });
     },
     "link:text": async ({ path: rel, heading, form }, client) => {
       const folder = this.folders.current(client);
@@ -247,7 +390,7 @@ export class SpaceRequests {
   close(client: number): void {
     const folder = this.folders.current(client);
     const shown = this.shown.get(client);
-    if (folder && shown) this.hooks.left?.(folder, shown);
+    if (folder && shown) this.left(folder, shown);
     this.shown.delete(client);
     this.docWatcher.stop(client);
     this.folderWatch.stop(client);
@@ -301,4 +444,7 @@ export const SPACE_CHANNELS = [
   "file:trash",
   "file:restore",
   "link:text",
+  "map:read",
+  "map:mark",
+  "map:save",
 ] as const satisfies readonly Channel[];
