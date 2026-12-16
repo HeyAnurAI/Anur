@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/source-serif-4/opsz.css";
 import { App } from "./App.tsx";
+import mark from "../../../brand/favicon.svg";
 import { installBridge } from "./bridge.ts";
 import { openSaved, type Saved } from "./saved.ts";
 import { createHistory } from "./history-store.ts";
@@ -25,6 +26,13 @@ import { sectionCount } from "@anur/services/usage-events";
 const usage = startWebUsage();
 reportErrors("web");
 import "./web.css";
+
+// Anur's mark on the browser's tab, as the build and the dev server both serve it.
+const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+if (icon) {
+  icon.type = "image/svg+xml";
+  icon.href = mark;
+}
 
 const host = document.getElementById("root");
 if (!host) throw new Error("no #root element");

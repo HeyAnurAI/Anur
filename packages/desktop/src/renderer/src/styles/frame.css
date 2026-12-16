@@ -31,6 +31,16 @@
   -webkit-app-region: no-drag;
 }
 
+/* On the web: no window buttons, so Anur's mark leads the bar. */
+.tab-bar.on-web {
+  padding-left: 14px;
+}
+
+.tab-bar-mark {
+  flex: none;
+  border-radius: 5px;
+}
+
 /* No space open: the strip keeps its room so the right-hand buttons stay put. */
 .tabs[hidden] {
   visibility: hidden;

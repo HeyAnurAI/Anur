@@ -1,0 +1,56 @@
+/* The agents Anur Connect found (Agents.tsx), on the web map and in the Mac app's interface on the web. */
+.web-quiet-link {
+  color: inherit;
+}
+
+.web-agents-list {
+  font: 13px var(--font-ui);
+}
+
+.web-agent {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.web-agent.off .web-agent-mark,
+.web-agent.off .web-agent-name {
+  opacity: 0.5;
+}
+
+.web-agent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.web-agent-sub {
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.web-agents-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.web-agents-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0 0;
+  color: var(--slate);
+  font-size: 12px;
+}
+
+.web-agents-foot .web-agents-line {
+  padding: 0;
+  border-bottom: 0;
+}

@@ -11,12 +11,12 @@ import {
 } from "react";
 import { FILE } from "./agent-changes.ts";
 import { openLink } from "./bridge.ts";
-import { AgentsList } from "./Agents.tsx";
 import { Panel } from "./Panel.tsx";
 import type { History } from "./history-store.ts";
 import { whenLabel, type MapEntry } from "./map-history.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
-import { readyAgent, type Link } from "./connection.ts";
+import { status, webSettingsOf } from "./web-settings.tsx";
+import { readyAgent } from "./connection.ts";
 import { useConnectRelease } from "./connect-release.ts";
 import type { Session, Shown } from "./session.ts";
 import * as edits from "./shared.ts";
@@ -44,38 +44,6 @@ import {
   type SettingsSection,
 } from "../../desktop/src/renderer/src/regions/Settings.tsx";
 import { SettingsIcon } from "../../desktop/src/renderer/src/regions/Icons.tsx";
-
-function status(link: Link): string {
-  switch (link.kind) {
-    case "on": {
-      // Which agents is the agents list beneath it: this stays one word however many there are.
-      const ready = link.agents.some(
-        (a) => a.on !== false && a.runs !== false && a.state === "ready",
-      );
-      if (ready) return "Connected";
-      return link.agent.state === "ready"
-        ? "Connected"
-        : link.agent.state === "missing"
-          ? "No agent"
-          : "Not signed in";
-    }
-    case "connecting":
-      return "Connecting…";
-    case "blocked":
-      return "Blocked by Chrome";
-    case "away":
-      return "Anur Connect not open";
-    case "expired":
-      return "Link expired";
-    case "old":
-      return "Anur Connect needs an update";
-    case "updating":
-      return "Updating Anur Connect…";
-    case "unsupported":
-    case "none":
-      return "Not connected";
-  }
-}
 
 /** Where this browser keeps that the tour is over. */
 const TOUR_DONE = "anur.tourDone";
@@ -779,41 +747,7 @@ export function App({ session, history }: { session: Session; history: History }
           }}
           folder={null}
           onOpenFolder={() => undefined}
-          web={{
-            agents:
-              link.kind === "on" ? (
-                <AgentsList
-                  link={link}
-                  acts={{
-                    setAgent: (id, value) => {
-                      session.setAgent(id, value);
-                    },
-                    setDefault: (id) => {
-                      session.setDefault(id);
-                    },
-                    update: () => {
-                      session.updateConnect();
-                    },
-                  }}
-                />
-              ) : (
-                <p className="settings-row-detail">{status(link)}.</p>
-              ),
-            voice:
-              link.kind !== "on"
-                ? "Talk to the map and hear it answer, with Anur Connect on your Mac. Connect it first."
-                : link.voice
-                  ? null
-                  : "Talk to the map and hear it answer: update Anur Connect to the latest version first.",
-            ...(link.kind === "on" && !link.voice && link.updates
-              ? {
-                  updateConnect: () => {
-                    track("helper.update_clicked", {});
-                    session.updateConnect();
-                  },
-                }
-              : {}),
-          }}
+          web={webSettingsOf(session, link)}
         />
       ) : null}
       {reporting ? (

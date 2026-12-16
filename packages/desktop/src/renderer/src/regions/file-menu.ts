@@ -4,11 +4,13 @@
  */
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { onMac } from "../web-host.ts";
 
 /** Reveal in Finder, then its path and links; a folder has no Anur link. */
 export function whereItems(kind: "doc" | "file" | "folder", root: string | null): MenuEntry[] {
   return [
-    { id: "reveal", label: "Reveal in Finder" },
+    // Finder is the Mac's; the web map has none.
+    ...(onMac() ? [{ id: "reveal", label: "Reveal in Finder" }] : []),
     { id: "copy-path", label: "Copy path" },
     { id: "copy-full-path", label: "Copy full path", enabled: !!root },
     ...(kind === "folder" ? [] : [{ id: "copy-anur-link", label: "Copy Anur link" }]),

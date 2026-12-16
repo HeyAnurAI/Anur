@@ -932,3 +932,10 @@
   border-radius: 4px;
   background: var(--hover);
 }
+
+/* Why a space clicked didn't open: open in another window, or gone. */
+.space-why {
+  margin: 8px 0 0;
+  color: var(--slate);
+  font: 12.5px var(--font-ui);
+}

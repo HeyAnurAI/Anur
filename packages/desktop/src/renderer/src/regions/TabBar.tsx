@@ -47,6 +47,8 @@ import { keyLabel, modHeld } from "../keys.ts";
 import { NewTabButton } from "./NewTabButton.tsx";
 import { isWebLink } from "../layout/web-link.ts";
 import { SYSTEM_TAB } from "../layout/system-levels.ts";
+import { onMac } from "../web-host.ts";
+import appIcon from "../../../../../../brand/app-icon-1024.png";
 
 const COLOR_NAMES: Record<Group["color"], string> = {
   blue: "Blue",
@@ -240,8 +242,8 @@ export function TabBar({
     if (isWebLink(doc)) return [{ id: "copy-link", label: "Copy link" }];
     return [
       { id: "copy-path", label: "Copy path" },
-      // Named as the files panel names it.
-      { id: "reveal", label: "Reveal in Finder" },
+      // Named as the files panel names it; Finder is the Mac's, so not on the web.
+      ...(onMac() ? [{ id: "reveal", label: "Reveal in Finder" }] : []),
     ];
   };
 
@@ -372,7 +374,11 @@ export function TabBar({
 
   const firstUnpinned = tabs.tabs.find((x) => !x.pinned)?.id;
   return (
-    <header className="tab-bar" aria-label="Tabs">
+    <header className={onMac() ? "tab-bar" : "tab-bar on-web"} aria-label="Tabs">
+      {/* On the web, Anur's own mark where the Mac's window buttons sit. */}
+      {onMac() ? null : (
+        <img className="tab-bar-mark" src={appIcon} alt="Anur" width={22} height={22} />
+      )}
       <div className="tabs" role="tablist" aria-label="Open docs" hidden={!space}>
         <div className="tab-strip" ref={strip}>
           {tabs.tabs.map((t, i) => {

@@ -1309,105 +1309,117 @@ export function Settings({
   const body = (() => {
     switch (section) {
       case "general":
-        if (web)
-          return (
-            <>
-              <h2>General</h2>
-              <ShareUsageRow on={main?.shareUsage ?? true} ready={!!main} change={change} />
-            </>
-          );
         return (
           <>
             <h2>General</h2>
-            <Row title="Folder" detail={folder ? folder.path : "No folder is open in this window."}>
-              <button type="button" className="settings-button" onClick={onOpenFolder}>
-                {folder ? "Open another folder…" : "Open a folder…"}
-              </button>
-            </Row>
-            <Row title={folder ? "Docs in this space open in" : "Open docs in"}>
-              <div
-                className="segmented"
-                role="radiogroup"
-                aria-label={folder ? "Docs in this space open in" : "Open docs in"}
+            {/* On the web only with a folder open, through Anur Connect. */}
+            {!web || folder ? (
+              <Row
+                title="Folder"
+                detail={folder ? folder.path : "No folder is open in this window."}
               >
-                {(["map", "page"] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="radio"
-                    aria-checked={docView === v}
-                    className="segmented-option"
-                    onClick={() => {
-                      setDocView(v);
-                      saveDocView(window.localStorage, v, folder?.path ?? null);
-                    }}
-                  >
-                    {v === "map" ? "Map" : "Page"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            <Row
-              title="Start new agent chats in"
-              detail="Private chats stay on this Mac and are never committed. A chat's lock changes it."
-            >
-              <div className="segmented" role="radiogroup" aria-label="Start new agent chats in">
-                {(["private", "public"] as const).map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    role="radio"
-                    aria-checked={newChatPrivacy === v}
-                    className="segmented-option"
-                    onClick={() => {
-                      saveNewChatPrivacy(window.localStorage, v);
-                    }}
-                  >
-                    {v === "private" ? "Private" : "Public"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-            <Row
-              title="Your name"
-              detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
-            >
-              <input
-                autoComplete="off"
-                key={main?.name ?? ""}
-                className="settings-input"
-                aria-label="Your name"
-                defaultValue={main?.name ?? ""}
-                maxLength={80}
-                onBlur={(e) => {
-                  if (e.currentTarget.value.trim() !== (main?.name ?? ""))
-                    void anur.call("settings:set", { name: e.currentTarget.value }).then(setMain);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                }}
-              />
-            </Row>
-            <UpdateRows />
+                <button type="button" className="settings-button" onClick={onOpenFolder}>
+                  {folder ? "Open another folder…" : "Open a folder…"}
+                </button>
+              </Row>
+            ) : null}
+            {/* On the web only with a folder open. */}
+            {!web || folder ? (
+              <Row title={folder ? "Docs in this space open in" : "Open docs in"}>
+                <div
+                  className="segmented"
+                  role="radiogroup"
+                  aria-label={folder ? "Docs in this space open in" : "Open docs in"}
+                >
+                  {(["map", "page"] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={docView === v}
+                      className="segmented-option"
+                      onClick={() => {
+                        setDocView(v);
+                        saveDocView(window.localStorage, v, folder?.path ?? null);
+                      }}
+                    >
+                      {v === "map" ? "Map" : "Page"}
+                    </button>
+                  ))}
+                </div>
+              </Row>
+            ) : null}
+            {/* On the web every chat is private: nothing to choose. */}
+            {!web ? (
+              <Row
+                title="Start new agent chats in"
+                detail="Private chats stay on this Mac and are never committed. A chat's lock changes it."
+              >
+                <div className="segmented" role="radiogroup" aria-label="Start new agent chats in">
+                  {(["private", "public"] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={newChatPrivacy === v}
+                      className="segmented-option"
+                      onClick={() => {
+                        saveNewChatPrivacy(window.localStorage, v);
+                      }}
+                    >
+                      {v === "private" ? "Private" : "Public"}
+                    </button>
+                  ))}
+                </div>
+              </Row>
+            ) : null}
+            {/* Kept by the Mac app; not on the web yet. */}
+            {!web ? (
+              <Row
+                title="Your name"
+                detail="Shown on chats you start, to others who open a shared folder. Empty uses git's name, else your Mac account's."
+              >
+                <input
+                  autoComplete="off"
+                  key={main?.name ?? ""}
+                  className="settings-input"
+                  aria-label="Your name"
+                  defaultValue={main?.name ?? ""}
+                  maxLength={80}
+                  onBlur={(e) => {
+                    if (e.currentTarget.value.trim() !== (main?.name ?? ""))
+                      void anur.call("settings:set", { name: e.currentTarget.value }).then(setMain);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                />
+              </Row>
+            ) : null}
+            {/* Anur's own updates and opening Finder's files: the Mac app's. */}
+            {web ? null : <UpdateRows />}
             <ShareUsageRow on={main?.shareUsage ?? true} ready={!!main} change={change} />
-            <OpenerRow />
-            <Row
-              title="Commit Anur's data with git"
-              detail={
-                folder?.mode === "writable"
-                  ? "Chats, previews and history live in .anur/ in this folder. Off, git ignores it; on, it's committed with your files."
-                  : "Needs a folder Anur can write to."
-              }
-            >
-              <Switch
-                on={main?.commitAnur === true}
-                label="Commit Anur's data with git"
-                disabled={!main || main.commitAnur === null || folder?.mode !== "writable"}
-                onChange={(on) => {
-                  change({ commitAnur: on });
-                }}
-              />
-            </Row>
+            {web ? null : <OpenerRow />}
+            {/* A folder's own setting, kept by the Mac app; not on the web yet. */}
+            {!web ? (
+              <Row
+                title="Commit Anur's data with git"
+                detail={
+                  folder?.mode === "writable"
+                    ? "Chats, previews and history live in .anur/ in this folder. Off, git ignores it; on, it's committed with your files."
+                    : "Needs a folder Anur can write to."
+                }
+              >
+                <Switch
+                  on={main?.commitAnur === true}
+                  label="Commit Anur's data with git"
+                  disabled={!main || main.commitAnur === null || folder?.mode !== "writable"}
+                  onChange={(on) => {
+                    change({ commitAnur: on });
+                  }}
+                />
+              </Row>
+            ) : null}
           </>
         );
       case "browser":

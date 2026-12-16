@@ -14,6 +14,7 @@ import { FolderWatch } from "./folder-watch.ts";
 import type { FolderService } from "./folder-service.ts";
 import { createFolder, duplicateDoc, moveEntry, restoreEntry, trashEntry } from "./file-ops.ts";
 import { openDoc } from "./open-doc.ts";
+import { linkTo } from "./anur-links.ts";
 import { createDoc } from "./search.ts";
 import { isInTrash, trashTelling } from "./system-trash.ts";
 import { retitleMoved } from "./title-follows.ts";
@@ -74,6 +75,7 @@ type Handlers = {
       | "file:duplicate"
       | "file:trash"
       | "file:restore"
+      | "link:text"
   ]: (request: Request<C>, client: number) => Response<C> | Promise<Response<C>>;
 };
 
@@ -207,6 +209,11 @@ export class SpaceRequests {
       this.letGoOf(client, gone.docs);
       return this.withFolder(client, gone);
     },
+    "link:text": async ({ path: rel, heading, form }, client) => {
+      const folder = this.folders.current(client);
+      const known = folder && [...folder.docs, ...folder.files, ...folder.folders].includes(rel);
+      return { link: known ? await linkTo(folder.path, rel, heading, form) : null };
+    },
     "file:restore": async ({ path: requested, trashed }, client) => {
       const folder = this.folders.current(client);
       if (!folder) return { kind: "failed", reason: "No folder is open." };
@@ -293,4 +300,5 @@ export const SPACE_CHANNELS = [
   "file:duplicate",
   "file:trash",
   "file:restore",
+  "link:text",
 ] as const satisfies readonly Channel[];

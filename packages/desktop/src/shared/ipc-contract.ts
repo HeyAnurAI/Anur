@@ -1720,6 +1720,17 @@ export const ipcContract = {
       .strict(),
     response: z.object({ ok: z.boolean() }),
   },
+  /** The same link as text, for a page that writes the clipboard itself (the web map); null with no folder. */
+  "link:text": {
+    request: z
+      .object({
+        path: z.string().max(1024),
+        heading: z.string().max(500).nullable(),
+        form: z.enum(["web", "app"]).optional(),
+      })
+      .strict(),
+    response: z.object({ link: z.string().nullable() }),
+  },
   "doc:reveal": {
     request: z.object({ path: z.string(), how: z.enum(["finder", "default-app"]) }).strict(),
     response: z.object({ ok: z.boolean() }),

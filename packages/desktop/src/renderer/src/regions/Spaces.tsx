@@ -51,36 +51,50 @@ function ForgetButton({ space, onForget }: { space: Space; onForget: (path: stri
 const initial = (name: string) => (name.trim()[0] ?? "?").toUpperCase();
 const home = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
-function openSpace(path: string) {
-  void anur.call("spaces:open", { path });
+/** Open a space; resolves with why it didn't open, or null. */
+function openSpace(path: string): Promise<string | null> {
+  return anur.call("spaces:open", { path }).then(
+    (r) => r.error,
+    (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  );
 }
 
 /** The start page's spaces, newest first, each opened with a click. */
 export function SpaceList() {
   const [spaces, forget] = useSpaces(true);
+  /** Why the space clicked didn't open, such as being open in another window or tab. */
+  const [why, setWhy] = useState<string | null>(null);
   if (spaces.length === 0) return null;
   return (
-    <ul className="space-list" aria-label="Your spaces">
-      {spaces.map((v) => (
-        <li key={v.path}>
-          <button
-            type="button"
-            className="space-row"
-            onClick={() => {
-              openSpace(v.path);
-            }}
-          >
-            <span className="space-icon" aria-hidden="true">
-              {initial(v.name)}
-            </span>
-            <span className="space-name">{v.name}</span>
-            {v.github ? <span className="space-github">● GitHub</span> : null}
-            <span className="space-path">{home(v.path)}</span>
-          </button>
-          <ForgetButton space={v} onForget={forget} />
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="space-list" aria-label="Your spaces">
+        {spaces.map((v) => (
+          <li key={v.path}>
+            <button
+              type="button"
+              className="space-row"
+              onClick={() => {
+                setWhy(null);
+                void openSpace(v.path).then(setWhy);
+              }}
+            >
+              <span className="space-icon" aria-hidden="true">
+                {initial(v.name)}
+              </span>
+              <span className="space-name">{v.name}</span>
+              {v.github ? <span className="space-github">● GitHub</span> : null}
+              <span className="space-path">{home(v.path)}</span>
+            </button>
+            <ForgetButton space={v} onForget={forget} />
+          </li>
+        ))}
+      </ul>
+      {why ? (
+        <p className="space-why" role="alert">
+          {why}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -127,7 +141,7 @@ export function SpaceSwitcher({
                   title={v.path}
                   onClick={() => {
                     close();
-                    if (v.path !== path) openSpace(v.path);
+                    if (v.path !== path) void openSpace(v.path);
                   }}
                 >
                   <span className="space-icon small" aria-hidden="true">
