@@ -1,11 +1,14 @@
 # Brand
 
-| File                | What it is                                                    | Source                                                   |
-| ------------------- | ------------------------------------------------------------- | -------------------------------------------------------- |
-| `app-icon-1024.png` | The app icon: an off-white diamond on a dark rounded square   | `anur-living-map-mac/brand/hianur-mark-1024.png`         |
-| `mark-1024.png`     | The diamond alone, dark on transparent, for light backgrounds | `anur-living-map-mac/brand/hianur-diamond-dark-1024.png` |
-| `tokens.css`        | Colours, light and dark, and type for the app                 | Light from the UI mocks in the vault; dark made to match |
+| File                       | What it is                                                         | Source                                                   |
+| -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
+| `app-icon-1024.png`        | The app icon: an off-white diamond on a dark rounded square        | `anur-living-map-mac/brand/hianur-mark-1024.png`         |
+| `mark-1024.png`            | The diamond alone, dark on transparent, for light backgrounds      | `anur-living-map-mac/brand/hianur-diamond-dark-1024.png` |
+| `sphere-app-icon-1024.png` | The sphere icon: paper-white dots on a black rounded square        | `sphere-icon.swift`, from the old app's icon             |
+| `sphere-mark-1024.png`     | The sphere alone, paper white on transparent, for dark backgrounds | `sphere-icon.swift`                                      |
+| `tokens.css`               | Colours, light and dark, and type for the app                      | Light from the UI mocks in the vault; dark made to match |
 
+- The sphere is not the app's icon yet: `packages/desktop/build/icon.png` is still the diamond. Re-render it with `swift brand/sphere-icon.swift out.png [size] [tile|transparent]`.
 - The icon's colours are `#1F1B14` (dark) and `#F8F6F1` (off-white). The app is neutral greys around them, and only the map's canvas is warm paper (`--canvas`), with light boxes and lines (`--map-rule`, `--map-title-rule`, `--map-line`).
 - The UI has one accent, `--accent`, the ink colour: the selection, links, focus and the single action on screen.
 - `--blue` is kept only where blue means something: a map's choice boxes and a tab group's colour.
