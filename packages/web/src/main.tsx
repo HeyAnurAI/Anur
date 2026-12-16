@@ -141,12 +141,38 @@ const browserEntry = () => ({
   open: front === "browser",
   stays: true,
 });
+/**
+ * The space this browser last had open, reopened on load as the Mac app reopens its last
+ * (Harshit, 2026-12-16): Connect keeps a folder only for the page that opened it.
+ */
+const LAST_SPACE = "anur.web.lastSpace";
+const lastSpace = {
+  get: () => window.localStorage.getItem(LAST_SPACE),
+  set: (path: string) => {
+    window.localStorage.setItem(LAST_SPACE, path);
+  },
+};
+let deciding: Promise<void> | null = null;
+/** Which space is in front on load: the last one, if it still opens, or none. */
+const decide = () =>
+  (deciding ??= (async () => {
+    await settled();
+    if (front !== null) return;
+    const last = lastSpace.get();
+    if (last === BROWSER_SPACE) {
+      front = "browser";
+      return;
+    }
+    if (!connected()) {
+      front = "none";
+      return;
+    }
+    front = "mac";
+    if (last) await web.call("spaces:open", { path: last }).catch(() => undefined);
+  })());
 /** A request, by the space in front: the browser's, or the folder's through Connect. */
 async function bySpace(channel: string, request: never, ask: () => Promise<unknown>) {
-  if (front === null) {
-    await settled();
-    front ??= connected() ? "mac" : "none";
-  }
+  if (front === null) await decide();
   if (channel === "spaces:list") {
     const mac = connected()
       ? ((await ask().catch(() => ({ spaces: [] }))) as { spaces: unknown[] }).spaces
@@ -161,6 +187,7 @@ async function bySpace(channel: string, request: never, ask: () => Promise<unkno
         : { docs: null };
   if (channel === "spaces:open" && (request as { path: string }).path === BROWSER_SPACE) {
     front = "browser";
+    lastSpace.set(BROWSER_SPACE);
     emit("folder:changed", space.state());
     return { error: null };
   }
@@ -169,8 +196,16 @@ async function bySpace(channel: string, request: never, ask: () => Promise<unkno
       return channel === "spaces:open"
         ? { error: NEEDS_CONNECT }
         : { kind: "refused", reason: NEEDS_CONNECT };
-    const r = (await ask()) as { error?: string | null; kind?: string };
-    if (r.error === null || r.kind === "opened") front = "mac";
+    const r = (await ask()) as {
+      error?: string | null;
+      kind?: string;
+      folder?: { path: string };
+    };
+    if (r.error === null || r.kind === "opened") {
+      front = "mac";
+      const at = r.folder?.path ?? (request as { path?: string }).path;
+      if (at) lastSpace.set(at);
+    }
     return r;
   }
   if (front === "mac") return ask();
