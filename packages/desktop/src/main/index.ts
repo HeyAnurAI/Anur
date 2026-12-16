@@ -18,11 +18,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   FOLDER_DOC,
-  FOLDER_DOC_ID,
-  folderLocated,
   SYSTEM_DOC,
-  SYSTEM_DOC_ID,
-  systemLocated,
+  withVirtualDocs,
   type SystemShape,
   boxCounts,
 } from "./threads/system-doc.ts";
@@ -1262,19 +1259,10 @@ function threadsFor(folder: FolderState): Threads | null {
       hookScript: hookEntry(here),
       node: process.execPath,
       // The system map's virtual doc (29.1): its IDs are the boxes' own.
-      locate: (rel, text) =>
-        rel === SYSTEM_DOC
-          ? Promise.resolve(systemLocated(text))
-          : rel === FOLDER_DOC
-            ? Promise.resolve(folderLocated(text))
-            : ids.locate(rel, text),
+      // The system map's and the whole folder's virtual docs (29.1): their IDs are their own.
+      locate: (rel, text) => withVirtualDocs(ids).locate(rel, text),
       anurDirOf: (doc) => ids.anurDirOf(doc),
-      relOf: (doc) =>
-        doc === SYSTEM_DOC_ID
-          ? Promise.resolve(SYSTEM_DOC)
-          : doc === FOLDER_DOC_ID
-            ? Promise.resolve(FOLDER_DOC)
-            : ids.relOf(doc),
+      relOf: (doc) => withVirtualDocs(ids).relOf(doc),
       systemShape: () => systemShapes.get(folder.path) ?? null,
       anurDirs: () => ids.anurDirs(),
       committed: committedFor(folder.path, device),
@@ -1707,6 +1695,15 @@ const threadRequests = threadRequestsFor({
     hub.send({ type: "permission", request, option });
   },
   told,
+  folderChanged: async (win) => {
+    const now = await folders.refresh(win);
+    const w = windows.get(win);
+    if (w && now) send(w, "folder:changed", now);
+  },
+  replaceDoc: (win, page) => {
+    const w = windows.get(win);
+    if (w) send(w, "doc:replace", page);
+  },
 });
 
 /** Decisions and My tasks, served the same way in Anur Connect (decision-requests.ts, task-requests.ts). */
@@ -2304,65 +2301,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
     systemReview.reviewed(folder.path, parts);
     return { ok: true };
   },
-  "thread:page-back": async ({ thread, id }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { kind: "refused", reason: "No folder is open." };
-    const r = await t.pageBack(thread, id);
-    if (r.kind === "back")
-      await folders.refresh(webContentsId).then((now) => {
-        const win = windows.get(webContentsId);
-        if (win && now) send(win, "folder:changed", now);
-      });
-    return r;
-  },
-  "thread:undo-created": async ({ thread, id }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { kind: "refused", reason: "No folder is open." };
-    const r = await t.undoCreated(thread, id);
-    if (r.kind === "undone")
-      await folders.refresh(webContentsId).then((now) => {
-        const win = windows.get(webContentsId);
-        if (win && now) send(win, "folder:changed", now);
-      });
-    return r;
-  },
-  "thread:use-all": async ({ thread, open }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { used: 0, kept: [] };
-    return t.useAll(thread, open);
-  },
-  "thread:undo-all": async ({ thread, id, open }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t) return { kind: "refused", reason: "No folder is open." };
-    const r = await t.undoAll(thread, id, open);
-    if (r.kind === "refused") return r;
-    // The open doc is written by its page, so ⌘Z covers the Undo too.
-    if (r.page) {
-      const w = windows.get(webContentsId);
-      if (w) send(w, "doc:replace", r.page);
-    }
-    return { kind: "undone", left: r.left };
-  },
-  "thread:auto-undo": async ({ thread, id }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return t ? t.autoUndoFor(thread, id) : { kind: "refused", reason: "No folder is open." };
-  },
-  "thread:auto-taken-back": async ({ thread, doc, sections }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    await (folder ? threadsFor(folder) : null)?.noteTakenBack(thread, doc, sections);
-    return {};
-  },
-  "thread:auto-used": async ({ thread, path: rel, text, section }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    await t?.noteAutoUsed(rel, text, thread, section);
-    return {};
-  },
+  "thread:page-back": (req, { webContentsId }) =>
+    threadRequests["thread:page-back"](req, webContentsId),
+  "thread:undo-created": (req, { webContentsId }) =>
+    threadRequests["thread:undo-created"](req, webContentsId),
+  "thread:use-all": (req, { webContentsId }) =>
+    threadRequests["thread:use-all"](req, webContentsId),
+  "thread:undo-all": (req, { webContentsId }) =>
+    threadRequests["thread:undo-all"](req, webContentsId),
+  "thread:auto-undo": (req, { webContentsId }) =>
+    threadRequests["thread:auto-undo"](req, webContentsId),
+  "thread:auto-taken-back": (req, { webContentsId }) =>
+    threadRequests["thread:auto-taken-back"](req, webContentsId),
+  "thread:auto-used": (req, { webContentsId }) =>
+    threadRequests["thread:auto-used"](req, webContentsId),
   "market:list": async ({ fresh }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const shown = (p: FeedPlugin) => ({

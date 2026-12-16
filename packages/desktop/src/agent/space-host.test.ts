@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +16,7 @@ import { lockFileFor } from "../main/folder/folder-lock.ts";
 import { CommittedDecisions } from "../main/committed-decisions.ts";
 import { peopleIn } from "../main/folder/people.ts";
 import { markSpace } from "../main/folder/spaces.ts";
+import { FOLDER_DOC, folderDocText } from "@anur/core";
 import { spaceHost, type FromSpaceHost, type SpaceHost } from "./space-host.ts";
 import type { AgentHub } from "../main/threads/hub.ts";
 import type { ToHost, ToMain } from "./protocol.ts";
@@ -208,6 +210,31 @@ describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
     });
   });
 
+  it("runs a chat about the whole space in its folder", async () => {
+    await host.stopAll();
+    const { sent } = chatHost();
+    await new Promise((r) => setTimeout(r, 50));
+    await choose(trip);
+    const started = await call("thread:start", {
+      path: FOLDER_DOC,
+      text: folderDocText("Trip", ["Plan.md"]),
+      section: { index: 0, path: ["Trip"] },
+      message: "What's in this space?",
+      agent: "claude-code",
+      options: [],
+    });
+    expect(started).toMatchObject({ response: { kind: "started" } });
+    await vi.waitFor(() => {
+      expect(sent.some((m) => m.type === "prompt" && m.spec.cwd === trip)).toBe(true);
+    });
+  });
+
+  it("answers an Undo with no folder open as the Mac app does", async () => {
+    expect((await call("thread:undo-created", { thread: "t1", id: "x" })).response).toMatchObject({
+      kind: "refused",
+    });
+  });
+
   it("refuses a chat with no folder open, and without chats in Connect", async () => {
     expect((await call("thread:list", { path: "Plan.md", text: "" })).response).toEqual({
       threads: [],
@@ -228,6 +255,9 @@ describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
 
 describe("decisions and My tasks, as the Mac app answers them", () => {
   it("notes the person as their folder opens, and lists the tasks they own", async () => {
+    execFileSync("git", ["init", "-q"], { cwd: trip });
+    execFileSync("git", ["config", "user.email", "sam@acme.com"], { cwd: trip });
+    execFileSync("git", ["config", "user.name", "Sam"], { cwd: trip });
     await new Promise((r) => setTimeout(r, 50));
     await choose(trip);
     await vi.waitFor(async () => {
@@ -244,6 +274,9 @@ describe("decisions and My tasks, as the Mac app answers them", () => {
   });
 
   it("lists the folder's kept decisions and changes one's words", async () => {
+    // Who edits is read from git, as on the Mac: CI has no git email of its own.
+    execFileSync("git", ["init", "-q"], { cwd: trip });
+    execFileSync("git", ["config", "user.email", "sam@acme.com"], { cwd: trip });
     await new Promise((r) => setTimeout(r, 50));
     await choose(trip);
     // Kept as a chat keeps it, by the store the Mac app writes with.

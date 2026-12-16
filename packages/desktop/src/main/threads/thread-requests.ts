@@ -1,5 +1,5 @@
 import { PreviewPart } from "@anur/core";
-import type { FolderState, Request, Response } from "../../shared/ipc-contract.ts";
+import type { EventPayload, FolderState, Request, Response } from "../../shared/ipc-contract.ts";
 import type { ThreadCall } from "../../shared/space-calls.ts";
 import { voiceMessage, type voiceTold } from "../../shared/voice-ask.ts";
 import { openDoc } from "../folder/open-doc.ts";
@@ -26,6 +26,10 @@ export type ThreadHooks = {
   permission: (request: string, option: string | null) => void;
   /** What each voice chat was told already, so the next turn says only what changed. */
   told: ReturnType<typeof voiceTold>;
+  /** Files came back or went with an Undo: the window's folder is read again and shown. */
+  folderChanged: (client: number) => Promise<void>;
+  /** The open doc, put back by an Undo through its page, so ⌘Z covers the Undo too. */
+  replaceDoc: (client: number, page: EventPayload<"doc:replace">) => void;
 };
 
 const NO_CHATS = "Chats need a doc in a folder Anur can write to.";
@@ -200,6 +204,45 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       const { t } = threadsOf(client);
       if (!t) return { ok: false };
       return { ok: await t.useOption(rel, text, thread, option, how) };
+    },
+    "thread:page-back": async ({ thread, id }, client) => {
+      const { t } = threadsOf(client);
+      if (!t) return { kind: "refused", reason: "No folder is open." };
+      const r = await t.pageBack(thread, id);
+      if (r.kind === "back") await h.folderChanged(client);
+      return r;
+    },
+    "thread:undo-created": async ({ thread, id }, client) => {
+      const { t } = threadsOf(client);
+      if (!t) return { kind: "refused", reason: "No folder is open." };
+      const r = await t.undoCreated(thread, id);
+      if (r.kind === "undone") await h.folderChanged(client);
+      return r;
+    },
+    "thread:use-all": async ({ thread, open }, client) => {
+      const { t } = threadsOf(client);
+      if (!t) return { used: 0, kept: [] };
+      return t.useAll(thread, open);
+    },
+    "thread:undo-all": async ({ thread, id, open }, client) => {
+      const { folder, t } = threadsOf(client);
+      if (!folder || !t) return { kind: "refused", reason: "No folder is open." };
+      const r = await t.undoAll(thread, id, open);
+      if (r.kind === "refused") return r;
+      if (r.page) h.replaceDoc(client, r.page);
+      return { kind: "undone", left: r.left };
+    },
+    "thread:auto-undo": async ({ thread, id }, client) => {
+      const { t } = threadsOf(client);
+      return t ? t.autoUndoFor(thread, id) : { kind: "refused", reason: "No folder is open." };
+    },
+    "thread:auto-taken-back": async ({ thread, doc, sections }, client) => {
+      await threadsOf(client).t?.noteTakenBack(thread, doc, sections);
+      return {};
+    },
+    "thread:auto-used": async ({ thread, path: rel, text, section }, client) => {
+      await threadsOf(client).t?.noteAutoUsed(rel, text, thread, section);
+      return {};
     },
     "preview:list": async ({ path: doc, text }, client) => {
       const { t } = threadsOf(client);

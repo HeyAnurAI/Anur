@@ -26,6 +26,16 @@ type Watched = {
   timer: ReturnType<typeof setTimeout> | null;
 };
 
+/**
+ * Whether a folder event may be about the doc `name`. An atomic save writes a temp file and
+ * renames it over the doc: Node names the doc too, but Bun, which runs Anur Connect, names only
+ * the temp (`Plan.md.3fa2c1.tmp`), as editors' swap files (`.Plan.md.swp`) also carry the
+ * doc's name. A false alarm costs a read: the hash says whether anything changed.
+ */
+export function concerns(changed: string | null, name: string): boolean {
+  return changed === null || changed.includes(name);
+}
+
 export class DocWatcher {
   private readonly byWindow = new Map<number, Map<string, Watched>>();
 
@@ -42,7 +52,7 @@ export class DocWatcher {
     const file = path.join(folder, rel);
     const name = path.basename(file);
     const watcher = watch(path.dirname(file), (_event, changed) => {
-      if (changed !== null && changed !== name) return;
+      if (!concerns(changed, name)) return;
       const w = this.byWindow.get(windowId)?.get(rel);
       if (!w) return;
       // Writes arrive as bursts of events: check once they settle.
