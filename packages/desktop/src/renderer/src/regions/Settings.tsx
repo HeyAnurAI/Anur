@@ -1367,7 +1367,7 @@ export function Settings({
                         saveNewChatPrivacy(window.localStorage, v);
                       }}
                     >
-                      {v === "private" ? "Private" : "Public"}
+                      {v === "private" ? "Private" : "Shared"}
                     </button>
                   ))}
                 </div>
