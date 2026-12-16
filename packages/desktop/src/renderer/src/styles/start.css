@@ -1144,9 +1144,61 @@
   background: var(--hover);
 }
 
-/* Why a space clicked didn't open: open in another window, or gone. */
+/* Why a space clicked didn't open (open in another window, or gone): a card under its row. */
 .space-why {
-  margin: 8px 0 0;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
+  border-radius: 8px;
+  background: var(--amber-wash);
+  color: var(--ink);
+  font: 13px/1.45 var(--font-ui);
+  animation: space-why-in 0.18s ease-out;
+}
+
+.space-why-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--amber);
+  color: var(--sheet);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.space-why-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.space-why-close {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
   color: var(--slate);
-  font: 12.5px var(--font-ui);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+@keyframes space-why-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .space-why {
+    animation: none;
+  }
 }
