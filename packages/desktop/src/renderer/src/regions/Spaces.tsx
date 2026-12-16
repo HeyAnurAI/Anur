@@ -67,8 +67,8 @@ export function SpaceList({
   onHover?: (space: { path: string; name: string } | null) => void;
 } = {}) {
   const [spaces, forget] = useSpaces(true);
-  /** Why the space clicked didn't open, such as being open in another window or tab. */
-  const [why, setWhy] = useState<string | null>(null);
+  /** The space clicked that didn't open, and why, such as being open in another window or tab. */
+  const [why, setWhy] = useState<{ path: string; reason: string } | null>(null);
   if (spaces.length === 0) return null;
   return (
     <>
@@ -95,7 +95,9 @@ export function SpaceList({
               }}
               onClick={() => {
                 setWhy(null);
-                void openSpace(v.path).then(setWhy);
+                void openSpace(v.path).then((reason) => {
+                  setWhy(reason ? { path: v.path, reason } : null);
+                });
               }}
             >
               <span className="space-icon" aria-hidden="true">
@@ -108,14 +110,31 @@ export function SpaceList({
               </span>
             </button>
             <ForgetButton space={v} onForget={forget} />
+            {why?.path === v.path ? (
+              // Under the space clicked, so the click visibly answers (Harshit, 2026-12-16).
+              <div className="space-why" role="alert">
+                <span className="space-why-mark" aria-hidden="true">
+                  !
+                </span>
+                <span className="space-why-text">
+                  <b>{`${v.name} didn't open`}</b>
+                  {why.reason}
+                </span>
+                <button
+                  type="button"
+                  className="space-why-close"
+                  aria-label="Dismiss"
+                  onClick={() => {
+                    setWhy(null);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ) : null}
           </li>
         ))}
       </ul>
-      {why ? (
-        <p className="space-why" role="alert">
-          {why}
-        </p>
-      ) : null}
     </>
   );
 }
