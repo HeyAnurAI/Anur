@@ -45,11 +45,9 @@ const web = window.anur;
 /**
  * Requests that belong to one doc on the Mac, which the web map's bridge answers from its
  * one browser map. Until Connect serves them per doc, they answer as the Mac app does with
- * nothing kept: no people, no ink.
+ * nothing kept: no people.
  */
 const PER_DOC: Record<string, () => unknown> = {
-  "map:ink": () => ({ strokes: [] }),
-  "map:ink-change": () => ({ ok: false }),
   "people:list": () => ({ people: [] }),
   "people:set": () => ({ ok: false }),
 };

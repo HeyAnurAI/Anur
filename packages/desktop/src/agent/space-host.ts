@@ -7,9 +7,11 @@ import { loadDeviceId } from "../device/device-id.ts";
 import { HomeVersions } from "../main/folder/home-versions.ts";
 import { lastSavedIn } from "../main/folder/versions.ts";
 import {
+  FOLDER_CALLS,
   HOST_SPACE_CALLS,
   KEPT_CALLS,
   THREAD_CALLS,
+  type FolderCall,
   type KeptCall,
   type ThreadCall,
 } from "../shared/space-calls.ts";
@@ -26,6 +28,9 @@ import type { AgentHub } from "../main/threads/hub.ts";
 import type { AnurSocket } from "../main/threads/anur-socket.ts";
 import { Threads } from "../main/threads/threads.ts";
 import { threadRequests } from "../main/threads/thread-requests.ts";
+import { folderRequests } from "../main/folder/folder-requests.ts";
+import { Journal } from "../main/folder/journal.ts";
+import { RecoveryStore } from "../main/folder/recovery.ts";
 import {
   committedIn,
   decisionRequests,
@@ -131,6 +136,10 @@ export function spaceHost(options: {
     },
     versionsFor,
     device: () => device,
+    // Anur wrote it, as a link that followed a move: no chat counts it as its own change.
+    wrote: (folder, rel, text) => {
+      threads.get(folder.path)?.ownWrite(rel, text);
+    },
   });
 
   /** Each open folder's chats, as the Mac app keeps one Threads a folder (main's threadsFor). */
@@ -249,6 +258,16 @@ export function spaceHost(options: {
     stores.set(folder, c);
     return c;
   }
+  // Notes kept while typing, and unsaved text kept for after a crash, in Connect's data folder.
+  const journal = new Journal(dataDir);
+  const recovery = new RecoveryStore(dataDir);
+  const otherRequests = folderRequests({
+    folderOf: (client) => folders.current(client),
+    versionsFor,
+    device: () => device,
+    journal: () => journal,
+    recovery: () => recovery,
+  });
   const keptRequests = {
     ...decisionRequests({
       folderOf: (client) => folders.current(client),
@@ -324,7 +343,9 @@ export function spaceHost(options: {
     return r;
   }
 
-  const handlers: { [C in Exclude<HostChannel, ThreadCall | KeptCall>]: Handler<C> } = {
+  const handlers: {
+    [C in Exclude<HostChannel, ThreadCall | KeptCall | FolderCall>]: Handler<C>;
+  } = {
     "folder:current": (req, { webContentsId }) =>
       space.handlers["folder:current"](req, webContentsId),
     "doc:open": (req, { webContentsId }) => space.handlers["doc:open"](req, webContentsId),
@@ -343,6 +364,13 @@ export function spaceHost(options: {
     "map:read": (req, { webContentsId }) => space.handlers["map:read"](req, webContentsId),
     "map:mark": (req, { webContentsId }) => space.handlers["map:mark"](req, webContentsId),
     "map:save": (req, { webContentsId }) => space.handlers["map:save"](req, webContentsId),
+    "map:ink": (req, { webContentsId }) => space.handlers["map:ink"](req, webContentsId),
+    "links:update": (req, { webContentsId }) => space.handlers["links:update"](req, webContentsId),
+    "map:ink-change": (req, { webContentsId }) =>
+      space.handlers["map:ink-change"](req, webContentsId),
+    "table:widths": (req, { webContentsId }) => space.handlers["table:widths"](req, webContentsId),
+    "table:set-widths": (req, { webContentsId }) =>
+      space.handlers["table:set-widths"](req, webContentsId),
     "spaces:list": () => space.list(dataDir),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),
     "spaces:open": async ({ path: at }, { webContentsId }) => {
@@ -363,6 +391,13 @@ export function spaceHost(options: {
         c,
         (req: never, { webContentsId }: { webContentsId: number }) =>
           (chatRequests[c] as (r: never, client: number) => unknown)(req, webContentsId),
+      ]),
+    ),
+    ...Object.fromEntries(
+      FOLDER_CALLS.map((c) => [
+        c,
+        (req: never, { webContentsId }: { webContentsId: number }) =>
+          (otherRequests[c] as (r: never, client: number) => unknown)(req, webContentsId),
       ]),
     ),
     ...Object.fromEntries(

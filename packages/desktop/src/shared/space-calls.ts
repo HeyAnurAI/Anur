@@ -31,6 +31,7 @@ export const THREAD_CALLS = [
   "thread:auto-undo",
   "thread:auto-taken-back",
   "thread:auto-used",
+  "thread:note",
 ] as const satisfies readonly Channel[];
 export type ThreadCall = (typeof THREAD_CALLS)[number];
 
@@ -46,6 +47,26 @@ export const KEPT_CALLS = [
   "task:reopen",
 ] as const satisfies readonly Channel[];
 export type KeptCall = (typeof KEPT_CALLS)[number];
+
+/** A folder's requests beyond its docs and maps (folder-requests.ts). */
+export const FOLDER_CALLS = [
+  "folder:search",
+  "history:restored",
+  "journal:list",
+  "journal:keep",
+  "journal:drop",
+  "links:plan",
+  "recovery:read",
+  "recovery:write",
+  "recovery:clear",
+  "base:read",
+  "drawing:save",
+  "templates:read",
+  "storage:read",
+  "storage:clean",
+  "anur:publicRepo",
+] as const satisfies readonly Channel[];
+export type FolderCall = (typeof FOLDER_CALLS)[number];
 
 /**
  * The Mac app's requests Anur Connect answers for the web map (Design - Web
@@ -71,8 +92,14 @@ export const HOST_SPACE_CALLS = [
   "map:read",
   "map:mark",
   "map:save",
+  "map:ink",
+  "map:ink-change",
+  "table:widths",
+  "table:set-widths",
+  "links:update",
   ...THREAD_CALLS,
   ...KEPT_CALLS,
+  ...FOLDER_CALLS,
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */

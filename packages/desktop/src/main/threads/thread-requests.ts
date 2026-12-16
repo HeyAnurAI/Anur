@@ -254,6 +254,10 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       await threadsOf(client).t?.noteAutoUsed(rel, text, thread, section);
       return {};
     },
+    "thread:note": async ({ thread, path: doc, text, said, did }, client) => {
+      const { t } = threadsOf(client);
+      return { thread: t ? await t.note(doc, text, thread, said, did).catch(() => null) : null };
+    },
     "preview:list": async ({ path: doc, text }, client) => {
       const { t } = threadsOf(client);
       return { previews: t ? await t.listPreviews(doc, text) : [] };

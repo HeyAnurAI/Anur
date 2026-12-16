@@ -94,6 +94,9 @@ export function installBridge(
   usage: Pick<Analytics, "track"> & { reports: Reports },
 ) {
   const none = () => ({ ok: false });
+  const ON_MAC = "That works in Anur for Mac.";
+  const TRACKERS_LATER = "Task trackers aren't on the web yet.";
+  const TOUR_DONE = "anur.tour.done";
   const failed = { kind: "failed", reason: "The web map can't do that yet." };
   /** A copied picture's bytes, base64, as the Mac app sends them. */
   const toBase64 = async (blob: Blob) => {
@@ -186,6 +189,61 @@ export function installBridge(
     // Linear signs in and syncs on the Mac: here a linked task shows its number and opens it.
     // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).
     "agents:list": () => ({ agents: agentRows(session.get().link) }),
+    // On the web, agents are switched on and off in Anur Connect's own menu.
+    "agents:set": () => ({
+      agents: agentRows(session.get().link),
+      error: "On the web, switch agents on in Anur Connect's menu.",
+    }),
+    // The tour's tips, once seen, aren't shown again in this browser.
+    "tour:status": () => ({ show: window.localStorage.getItem(TOUR_DONE) !== "1" }),
+    "tour:done": () => {
+      window.localStorage.setItem(TOUR_DONE, "1");
+      return { ok: true };
+    },
+    // Printed by the browser itself, as the Mac app's Print shows macOS's.
+    "app:print-preview": () => {
+      window.print();
+      return { kind: "shown" as const };
+    },
+    // The Mac app's own: What's new after its updates, its dev build, the app that opens
+    // Markdown files, a folder opening on launch. The web answers as the Mac does with none.
+    "app:whats-new": () => null,
+    "app:dev-version": () => null,
+    "folder:opening": () => ({ name: null }),
+    "opener:status": () => ({ can: false, isAnur: false, current: null, dismissed: true }),
+    "opener:act": none,
+    // Sessions live in Connect's agent host; the Mac app's limit isn't on the web.
+    "agent:sessions": () => ({ live: 0, limit: 8, memoryMb: null }),
+    "agent:set-session-limit": () => ({ live: 0, limit: 8, memoryMb: null }),
+    // Files from Finder's clipboard and the Mac app's Edit menu: a page can't reach them.
+    "clipboard:read-files": () => ({ paths: [] }),
+    "clipboard:write-files": none,
+    "edit:paste": none,
+    // Reports of Claude Code's terminal tasks come with Anur for Mac's task hooks.
+    "tasks:list": () => ({ reports: [] }),
+    "tasks:get": () => ({ report: null }),
+    "tasks:against": none,
+    // Files dropped from Finder, and a doc's attachments: by path, which a page doesn't have.
+    "file:import": () => ({ kind: "failed" as const, reason: ON_MAC }),
+    "file:incoming": () => ({ kind: "failed" as const, reason: ON_MAC }),
+    "attachment:trash": none,
+    // Anur's own browser, and the pages in a folder it shows: the web is a browser already.
+    "page:open": () => ({ kind: "failed" as const, reason: ON_MAC }),
+    "page:place": () => ({}),
+    "web:pages": () => ({}),
+    "web:sites": () => ({ sites: [] }),
+    "web:history": () => ({ pages: [] }),
+    "web:history-clear": () => ({}),
+    // Past chats in Claude Code on this Mac, to bring in.
+    "pastchats:list": () => ({ chats: [] }),
+    // The system map isn't on the web.
+    "system:sections": () => ({ kind: "off" as const }),
+    "system:repoDirs": () => ({ repos: [] }),
+    // Task trackers, such as Linear, aren't connected on the web yet.
+    "tracker:view": () => ({ trackers: [], links: [] }),
+    "tracker:search": () => ({ issues: [], error: TRACKERS_LATER }),
+    "tracker:create": () => ({ issue: null, error: TRACKERS_LATER }),
+    "tracker:connect": () => ({ connected: false, error: TRACKERS_LATER }),
     // Voice mode, heard and said by Anur Connect with the Mac app's own models.
     "voice:status": async () => voiceNow(await session.voice("status", {})),
     "voice:set": async ({ on }: { on: boolean }) => voiceNow(await session.voice("set", { on })),
