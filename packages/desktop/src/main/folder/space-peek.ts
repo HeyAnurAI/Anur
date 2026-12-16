@@ -1,13 +1,10 @@
 import path from "node:path";
-import { buildSectionTree } from "@anur/core";
 import { docTimes, listDocs } from "./list-docs.ts";
+import { PEEK_DOCS, peekDoc, type PeekDoc } from "./peek-doc.ts";
 import { textOf } from "./search.ts";
 
-/** One doc as Open a space draws it, read from its file. */
-export type PeekDoc = { name: string; headings: number; open: number; done: number };
+export { PEEK_DOCS, type PeekDoc };
 
-/** How many docs the preview draws, newest first: what fits beside the list. */
-export const PEEK_DOCS = 5;
 /** Past this many docs the folder isn't walked for times: a big repo stays quick to hover. */
 const PEEK_LIST = 2000;
 
@@ -24,18 +21,7 @@ export async function peekSpace(root: string): Promise<PeekDoc[]> {
   const out: PeekDoc[] = [];
   for (const rel of newest) {
     const text = await textOf(path.join(root, rel));
-    if (text === null) continue;
-    const tree = buildSectionTree(text, { fileName: path.basename(rel) });
-    let headings = 0;
-    let open = 0;
-    let done = 0;
-    for (const s of tree.sections) {
-      if (s.index > 0 && s.headingRange) headings++;
-      const st = s.marks?.status;
-      if (st === "done") done++;
-      else if (st && st !== "cancelled") open++;
-    }
-    out.push({ name: tree.sections[0]?.path[0] ?? rel, headings, open, done });
+    if (text !== null) out.push(peekDoc(text, rel));
   }
   return out;
 }

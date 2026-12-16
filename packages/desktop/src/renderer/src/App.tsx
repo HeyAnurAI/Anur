@@ -53,7 +53,7 @@ import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree
 import { DrawingView } from "./regions/DrawingView.tsx";
 import { KeepsScroll } from "./regions/KeepsScroll.tsx";
 import { useFileActions } from "./layout/file-actions.ts";
-import { onMac, webHost } from "./web-host.ts";
+import { useWebConnect, onMac, webHost } from "./web-host.ts";
 import { WebPageView } from "./regions/WebPageView.tsx";
 import type { Move } from "./layout/file-history.ts";
 import { ImageView } from "./regions/ImageView.tsx";
@@ -2350,7 +2350,10 @@ export function App() {
   /** A blank tab whose panel was asked for, by the rail or Ask about the whole space. */
   const [panelAt, setPanelAt] = useState<string | null>(null);
   // Every blank tab asks, with no panel beside it unless asked for.
-  const asking = folder?.mode === "writable" && !selected && !opening && !byHand.has(blankKey);
+  const webConnect = useWebConnect();
+  // On the web with no agent through Anur Connect yet, a new blank map at once (Harshit, 2026-12-16).
+  const asking =
+    folder?.mode === "writable" && !selected && !opening && !byHand.has(blankKey) && !webConnect;
   const rightOpen = asking ? panelAt === blankKey : open.right;
   const toggleRight = () => {
     if (!asking) {

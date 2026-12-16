@@ -1,3 +1,4 @@
+import { useWebConnect } from "../web-host.ts";
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
 import { isWebLink } from "../layout/web-link.ts";
 import { WEB_NEW } from "../layout/tabs.ts";
@@ -1274,8 +1275,17 @@ function AgentState() {
       off();
     };
   }, []);
+  const webConnect = useWebConnect();
   const on = status?.connected === true;
   const missing = rows.find((r) => r.id === (status?.id ?? agent) && !r.ready && r.install);
+  // On the web, until an agent is ready through Anur Connect: how to get one (web-host.ts).
+  if (webConnect)
+    return (
+      <span className="status-item">
+        <span className="dot off" aria-hidden="true" />
+        <webConnect.Status />
+      </span>
+    );
   return (
     <span className="status-item" title={status?.reason ?? undefined}>
       <span className={`dot ${on ? "on" : "off"}`} aria-hidden="true" />

@@ -1,14 +1,15 @@
 /**
- * The Mac app's own interface, for a folder on this Mac opened through Anur Connect
- * (Design - Web Spaces). Started as the Mac app's window starts (renderer main.tsx),
- * with the web map's bridge in place of Electron's preload: what the web answers,
- * and the Mac app's folder requests through Connect.
+ * The Mac app's own interface (Design - Web Spaces), started as the Mac app's window starts
+ * (renderer main.tsx), with the web's bridge in place of Electron's preload. Folders on this
+ * Mac open through Anur Connect; without it, the first screen offers a space kept in this
+ * browser, so the map works before any agent does (Harshit, 2026-12-16).
  */
-import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { installBridge, WEB_OWN } from "./bridge.ts";
-import { ConnectScreen, useConnect } from "./Connect.tsx";
-import { useConnectRelease } from "./connect-release.ts";
+import { webConnect } from "./agent-prompt.tsx";
+import { BROWSER_SPACE, BROWSER_SPACE_NAME, browserSpace, indexedKeep } from "./browser-space.ts";
+import { openSaved, type Saved } from "./saved.ts";
 import mark from "../../../brand/favicon.svg";
 import { createSession } from "./session.ts";
 import { webSettingsOf } from "./web-settings.tsx";
@@ -20,6 +21,7 @@ import "../../desktop/src/renderer/src/app.css";
 // The web's own parts it borrows (menus, notices, agents): their styles are all `web-` classes.
 import "./web.css";
 import { App } from "../../desktop/src/renderer/src/App.tsx";
+import { SPACE_CALLS as SPACE_CALL_LIST } from "../../desktop/src/shared/space-calls.ts";
 import {
   applyTheme,
   followTheme,
@@ -31,16 +33,154 @@ import {
   loadPageFont,
 } from "../../desktop/src/renderer/src/regions/font-pref.ts";
 
-// No map kept in this browser: the folder's docs are the maps here.
+// No one map kept by the session: a folder's docs, or the browser space's, are the maps here.
 const session = createSession(null, () => undefined);
-installBridge(session, startWebUsage());
+const { emit } = installBridge(session, startWebUsage());
 // Where the interface differs on the web (web-host.ts): Settings shows only what means
 // something here, read afresh each time it draws, and every chat is private.
 setWebHost({
   get settings() {
     return webSettingsOf(session, session.get().link);
   },
+  connect: webConnect(session),
 });
+/**
+ * The space kept in this browser: its docs and maps, and the old web map's, brought in once.
+ * A browser that won't keep it (private browsing) still opens, with an empty space for the tab.
+ */
+const space = await browserSpace(indexedKeep()).catch(() =>
+  browserSpace({
+    load: () => Promise.resolve({ docs: {}, maps: {}, folders: [] }),
+    put: () => undefined,
+    drop: () => undefined,
+    setFolders: () => undefined,
+  }),
+);
+space.seed(
+  await openSaved()
+    .then(({ saved }) => {
+      // The old web map, kept as it last was (saved.ts); only its text, boxes and places come.
+      const old = saved as Partial<Saved> | null;
+      return old?.text
+        ? { text: old.text, boxes: old.boxes ?? [], positions: old.positions ?? {} }
+        : null;
+    })
+    .catch(() => null),
+);
+const connected = () => session.get().link.kind === "on";
+/** Every request that belongs to the space in front, and Connect's panels for a folder. */
+const SPACE_CALLS: ReadonlySet<string> = new Set([
+  ...SPACE_CALL_LIST,
+  "map:read",
+  "map:mark",
+  "map:save",
+]);
+/** A link still being made: wait for it, at most ten seconds, before choosing a space. */
+const settled = () =>
+  new Promise<void>((resolve) => {
+    if (session.get().link.kind !== "connecting") {
+      resolve();
+      return;
+    }
+    const off = session.subscribe(() => {
+      if (session.get().link.kind === "connecting") return;
+      off();
+      resolve();
+    });
+    setTimeout(resolve, 10_000);
+  });
+/**
+ * The space in front: the browser's, a folder on the Mac through Connect, or none yet,
+ * when the first screen offers both (Mock - Web Without Connect First Screen, A).
+ */
+let front: "browser" | "mac" | "none" | null = null;
+const NEEDS_CONNECT = "Download Anur Connect to open folders on your Mac.";
+const CHATS_NEED_CONNECT = "Your agent runs on your Mac, through Anur Connect.";
+/**
+ * What a folder on the Mac answers that the browser space doesn't keep: as the Mac app
+ * answers with nothing kept. A chat says it needs Connect.
+ */
+const BROWSER_NONE: Record<string, () => unknown> = {
+  "thread:list": () => ({ threads: [] }),
+  "thread:recent": () => ({ threads: [] }),
+  "thread:lands": () => ({ lands: [] }),
+  "thread:start": () => ({ kind: "refused", reason: CHATS_NEED_CONNECT }),
+  "thread:send": () => ({ kind: "refused", reason: CHATS_NEED_CONNECT }),
+  "preview:list": () => ({ previews: [] }),
+  "findings:list": () => ({ findings: [] }),
+  "decisions:all": () => ({ decisions: [] }),
+  "tasks:mine": () => ({ tasks: [], closed: [] }),
+  "plugin:statuses": () => ({ items: [] }),
+  "plugins:list": () => ({ folder: null, plugins: [] }),
+  "tracker:view": () => ({ trackers: [], links: [] }),
+  "map:ink": () => ({ strokes: [] }),
+  "map:ink-change": () => ({ ok: false }),
+  "table:widths": () => ({ tables: {} }),
+  "table:set-widths": () => ({ ok: false }),
+  "journal:list": () => ({ entries: [] }),
+  "recovery:read": () => ({ entry: null }),
+  "recovery:write": () => ({ ok: false }),
+  "recovery:clear": () => ({ ok: true }),
+  "templates:read": () => ({ docs: [] }),
+  "folder:search": () => ({ matches: [], truncated: false, skipped: 0 }),
+  "links:plan": () => ({ docs: 0, links: 0 }),
+  "links:update": () => ({ docs: 0, links: 0, skipped: 0 }),
+  "history:restored": () => ({}),
+  "anur:publicRepo": () => ({ folder: null, repo: null }),
+  "storage:read": () => ({
+    kinds: [],
+    cleanable: { count: 0, bytes: 0 },
+    blockedBy: [],
+    attachments: [],
+  }),
+};
+const browserEntry = () => ({
+  path: BROWSER_SPACE,
+  name: BROWSER_SPACE_NAME,
+  github: false,
+  open: front === "browser",
+  stays: true,
+});
+/** A request, by the space in front: the browser's, or the folder's through Connect. */
+async function bySpace(channel: string, request: never, ask: () => Promise<unknown>) {
+  if (front === null) {
+    await settled();
+    front ??= connected() ? "mac" : "none";
+  }
+  if (channel === "spaces:list") {
+    const mac = connected()
+      ? ((await ask().catch(() => ({ spaces: [] }))) as { spaces: unknown[] }).spaces
+      : [];
+    return { spaces: [...mac, browserEntry()] };
+  }
+  if (channel === "spaces:peek")
+    return (request as { path: string }).path === BROWSER_SPACE
+      ? { docs: space.peek() }
+      : connected()
+        ? ask()
+        : { docs: null };
+  if (channel === "spaces:open" && (request as { path: string }).path === BROWSER_SPACE) {
+    front = "browser";
+    emit("folder:changed", space.state());
+    return { error: null };
+  }
+  if (channel === "spaces:open" || channel === "folder:choose" || channel === "folder:new") {
+    if (!connected())
+      return channel === "spaces:open"
+        ? { error: NEEDS_CONNECT }
+        : { kind: "refused", reason: NEEDS_CONNECT };
+    const r = (await ask()) as { error?: string | null; kind?: string };
+    if (r.error === null || r.kind === "opened") front = "mac";
+    return r;
+  }
+  if (front === "mac") return ask();
+  if (channel === "folder:current" && front === "none") return null;
+  const own = space.handlers[channel];
+  if (own) return own(request);
+  const none = BROWSER_NONE[channel];
+  if (none) return none();
+  return ask();
+}
 const web = window.anur;
 /**
  * Requests that belong to one doc on the Mac, which the web map's bridge answers from its
@@ -62,10 +202,14 @@ window.anur = {
       return Promise.resolve({ name: "Anur", version: "web", formatVersion: 1, platform: "web" });
     // The doc's map IDs, layout and marks, from the folder through Connect, as on the Mac.
     if (WEB_OWN.has(channel))
-      return session.call(channel as never, request as Record<string, unknown>);
+      return bySpace(channel, request as never, () =>
+        session.call(channel as never, request as Record<string, unknown>),
+      );
     const perDoc = PER_DOC[channel];
     if (perDoc) return Promise.resolve(perDoc());
-    return web.call(channel as never, request as never).catch((e: unknown) => {
+    const ask = () => web.call(channel as never, request as never);
+    if (SPACE_CALLS.has(channel)) return bySpace(channel, request as never, ask);
+    return ask().catch((e: unknown) => {
       if (String(e).includes("has no ") && !unserved.has(channel)) {
         unserved.add(channel);
         console.info(`[web] not on the web yet: ${channel}`);
@@ -89,37 +233,8 @@ if (icon) {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("no #root element");
-/**
- * The web's own Connect screen (pairing, download, update) until Anur Connect has
- * answered once; then the Mac app's interface, kept through a short drop, such as
- * Connect restarting into its update, so open docs and typing stay.
- */
-function SpaceGate() {
-  const shown = useSyncExternalStore(session.subscribe, session.get);
-  const link = useConnectRelease(shown.link);
-  const step = useConnect(link, {
-    signIn: () => {
-      session.signIn();
-    },
-    update: () => {
-      session.updateConnect();
-    },
-  });
-  const [connected, setConnected] = useState(false);
-  useEffect(() => {
-    if (link.kind === "on") setConnected(true);
-  }, [link.kind]);
-  if (!connected && step)
-    return (
-      <div className="web-shell">
-        <ConnectScreen step={step} />
-      </div>
-    );
-  return <App />;
-}
-
 createRoot(root).render(
   <StrictMode>
-    <SpaceGate />
+    <App />
   </StrictMode>,
 );
