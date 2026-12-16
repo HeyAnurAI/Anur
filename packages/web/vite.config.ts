@@ -12,8 +12,8 @@ export default defineConfig({
   preview: { ...at, headers: { "X-Frame-Options": "DENY" } },
   build: {
     chunkSizeWarningLimit: 4000,
-    // The map, the Mac app's own interface for a folder on the Mac (Design - Web Spaces), and the page an Anur link opens.
-    rolldownOptions: { input: { main: "index.html", space: "space.html", open: "open.html" } },
+    // The web map, and the page an Anur link opens.
+    rolldownOptions: { input: { main: "index.html", open: "open.html" } },
   },
   // The app version usage events carry: Amplify's commit, else "local".
   define: {

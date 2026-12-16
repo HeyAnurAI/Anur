@@ -933,6 +933,25 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     }, 10_000);
   });
 
+  it("makes a new space where its New folder panel says, and opens it", async () => {
+    const parent = mkdtempSync(path.join(os.tmpdir(), "anur-connect-new-"));
+    undo.push(() => {
+      rmSync(parent, { recursive: true, force: true });
+    });
+    const made = path.join(parent, "Docs");
+    const { paired } = await setup("done", { ANUR_NEW_FOLDER: made });
+    const page = await paired();
+    page.socket.send(
+      JSON.stringify({ type: "call", id: "n1", channel: "folder:new", request: {} }),
+    );
+    await vi.waitFor(() => {
+      expect(page.got.find((m) => m.type === "reply" && m.id === "n1")).toMatchObject({
+        response: { kind: "opened", folder: { name: "Docs", path: realpathSync(made) } },
+      });
+    }, 10_000);
+    expect(existsSync(path.join(made, ".anur", "space.json"))).toBe(true);
+  });
+
   it("runs a doc's chat in the folder its page has open, and nowhere else (37.7)", async () => {
     const picked = mkdtempSync(path.join(os.tmpdir(), "anur-connect-space-"));
     const other = mkdtempSync(path.join(os.tmpdir(), "anur-connect-other-"));

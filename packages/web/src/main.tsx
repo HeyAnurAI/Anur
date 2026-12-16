@@ -1,30 +1,93 @@
-import { StrictMode } from "react";
+/**
+ * The Mac app's own interface, for a folder on this Mac opened through Anur Connect
+ * (Design - Web Spaces). Started as the Mac app's window starts (renderer main.tsx),
+ * with the web map's bridge in place of Electron's preload: what the web answers,
+ * and the Mac app's folder requests through Connect.
+ */
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource-variable/source-serif-4/opsz.css";
-import { App } from "./App.tsx";
+import { installBridge, WEB_OWN } from "./bridge.ts";
+import { ConnectScreen, useConnect } from "./Connect.tsx";
+import { useConnectRelease } from "./connect-release.ts";
 import mark from "../../../brand/favicon.svg";
-import { installBridge } from "./bridge.ts";
-import { openSaved, type Saved } from "./saved.ts";
-import { createHistory } from "./history-store.ts";
-import { readHistory } from "./map-history.ts";
-import { isOneChat, isOwnChat, sharedChat, withThreads } from "./upgrade.ts";
-import { createSession, type Session } from "./session.ts";
-import { docSync } from "./doc-sync.ts";
-import "./shared-ui.ts";
+import { createSession } from "./session.ts";
+import { webSettingsOf } from "./web-settings.tsx";
+import { setWebHost } from "../../desktop/src/renderer/src/web-host.ts";
 import { startWebUsage } from "./usage.ts";
-import { reportErrors } from "../../desktop/src/renderer/src/error-reports.ts";
-import { keepRecentLog } from "./recent-log.ts";
-import { checkGate, inviteIn, keptInBrowser } from "./gate.ts";
-import { Waitlist } from "./Waitlist.tsx";
-import { supported } from "./connection.ts";
-import { createWaitlistService, WAITLIST_CONFIG } from "@anur/services";
-
-keepRecentLog();
-import { sectionCount } from "@anur/services/usage-events";
-
-const usage = startWebUsage();
-reportErrors("web");
+import "@fontsource-variable/source-serif-4/opsz.css";
+import "@fontsource-variable/source-serif-4/opsz-italic.css";
+import "../../desktop/src/renderer/src/app.css";
+// The web's own parts it borrows (menus, notices, agents): their styles are all `web-` classes.
 import "./web.css";
+import { App } from "../../desktop/src/renderer/src/App.tsx";
+import {
+  applyTheme,
+  followTheme,
+  loadTheme,
+} from "../../desktop/src/renderer/src/regions/theme-pref.ts";
+import {
+  applyPageFont,
+  followPageFont,
+  loadPageFont,
+} from "../../desktop/src/renderer/src/regions/font-pref.ts";
+
+// No map kept in this browser: the folder's docs are the maps here.
+const session = createSession(null, () => undefined);
+installBridge(session, startWebUsage());
+// Where the interface differs on the web (web-host.ts): Settings shows only what means
+// something here, read afresh each time it draws, and every chat is private.
+setWebHost({
+  get settings() {
+    return webSettingsOf(session, session.get().link);
+  },
+});
+const web = window.anur;
+/**
+ * Requests that belong to one doc on the Mac, which the web map's bridge answers from its
+ * one browser map. Until Connect serves them per doc, they answer as the Mac app does with
+ * nothing kept: no people, no previews; chats say when they come.
+ */
+const CHATS_LATER = "Chats in a folder on the web come in the next step.";
+const PER_DOC: Record<string, () => unknown> = {
+  "map:ink": () => ({ strokes: [] }),
+  "map:ink-change": () => ({ ok: false }),
+  "people:list": () => ({ people: [] }),
+  "people:set": () => ({ ok: false }),
+  "preview:list": () => ({ previews: [] }),
+  "thread:list": () => ({ threads: [] }),
+  "thread:recent": () => ({ threads: [] }),
+  "thread:start": () => ({ kind: "refused", reason: CHATS_LATER }),
+  "thread:send": () => ({ kind: "refused", reason: CHATS_LATER }),
+};
+/** What the Mac interface asked that the web doesn't answer yet, once each, for the console. */
+const unserved = new Set<string>();
+window.anur = {
+  ...web,
+  on: web.on.bind(web),
+  pathOf: web.pathOf.bind(web),
+  call: ((channel: string, request: unknown) => {
+    if (channel === "app:info")
+      return Promise.resolve({ name: "Anur", version: "web", formatVersion: 1, platform: "web" });
+    // The doc's map IDs, layout and marks, from the folder through Connect, as on the Mac.
+    if (WEB_OWN.has(channel))
+      return session.call(channel as never, request as Record<string, unknown>);
+    const perDoc = PER_DOC[channel];
+    if (perDoc) return Promise.resolve(perDoc());
+    if (channel.startsWith("thread:")) return Promise.reject(new Error(CHATS_LATER));
+    return web.call(channel as never, request as never).catch((e: unknown) => {
+      if (String(e).includes("has no ") && !unserved.has(channel)) {
+        unserved.add(channel);
+        console.info(`[web] not on the web yet: ${channel}`);
+      }
+      throw e;
+    });
+  }) as typeof web.call,
+};
+Object.assign(window, { anurUnserved: () => [...unserved] });
+applyTheme(loadTheme(window.localStorage));
+followTheme();
+applyPageFont(loadPageFont(window.localStorage));
+followPageFont();
 
 // Anur's mark on the browser's tab, as the build and the dev server both serve it.
 const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -33,175 +96,39 @@ if (icon) {
   icon.href = mark;
 }
 
-const host = document.getElementById("root");
-if (!host) throw new Error("no #root element");
-const root = createRoot(host);
-
-function say(text: string, button: string) {
-  root.render(
-    <div className="web-elsewhere">
-      <p>{text}</p>
-      <button
-        type="button"
-        className="settings-button primary"
-        onClick={() => {
-          location.reload();
-        }}
-      >
-        {button}
-      </button>
-    </div>,
-  );
-}
-
-async function openMap(): Promise<Session> {
-  const {
-    saved,
-    write,
-    setAside,
-    history: kept,
-    writeHistory,
-    writeNow,
-    readDoc,
-    writeDoc,
-  } = await openSaved();
-  let map = saved as Saved | null;
-  if (isOneChat(saved)) {
-    setAside(saved);
-    map = withThreads(saved, new Date().toISOString());
-  } else if (isOwnChat(saved)) map = sharedChat(saved);
-  /** The map as last saved, which history keeps when it's replaced. */
-  let current = map;
-  const session = createSession(map, (m, failed) => {
-    current = m;
-    write(m, failed);
-  });
-  const history = createHistory(readHistory(kept), {
-    current: () => {
-      session.saveNow();
-      return current;
-    },
-    writeHistory,
-    writeNow,
-    readDoc,
-    writeDoc,
-    release: () => {
-      session.release();
-    },
-  });
-  installBridge(session, usage);
-  if (session.doc()) followDoc(session);
-  usage.track("doc.opened", {
-    source: map ? "saved" : "new",
-    sections: sectionCount(map?.text ?? ""),
-  });
-  void navigator.storage.persist().catch(() => false);
-  addEventListener("pagehide", () => {
-    session.saveNow();
-    void usage.flush({ keepalive: true });
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "hidden") return;
-    session.saveNow();
-    void usage.flush({ keepalive: true });
-  });
-  root.render(
-    <StrictMode>
-      <App session={session} history={history} />
-    </StrictMode>,
-  );
-  return session;
-}
-
+const root = document.getElementById("root");
+if (!root) throw new Error("no #root element");
 /**
- * A doc in a folder on the Mac, open as the map: read from its file once Anur Connect
- * answers folders, and saved back there (doc-sync.ts). Again after each reconnect.
+ * The web's own Connect screen (pairing, download, update) until Anur Connect has
+ * answered once; then the Mac app's interface, kept through a short drop, such as
+ * Connect restarting into its update, so open docs and typing stay.
  */
-function followDoc(s: Session) {
-  const sync = docSync({
-    call: (channel, request) => s.call(channel as never, request),
-    onEvent: (listen) => s.onSpaceEvent(listen),
-    text: () => s.get().text,
-    replace: (text) => {
-      s.replaceText(text);
+function SpaceGate() {
+  const shown = useSyncExternalStore(session.subscribe, session.get);
+  const link = useConnectRelease(shown.link);
+  const step = useConnect(link, {
+    signIn: () => {
+      session.signIn();
     },
-    doc: () => s.doc(),
-    setDoc: (d) => {
-      s.setDoc(d);
-    },
-    onText: (listen) => s.subscribe(listen),
-    tell: (text) => {
-      window.dispatchEvent(new CustomEvent("anur:notice", { detail: text }));
+    update: () => {
+      session.updateConnect();
     },
   });
-  let on = false;
-  s.subscribe(() => {
-    const { link } = s.get();
-    const now = link.kind === "on" && link.calls.includes("doc:open");
-    if (now === on) return;
-    on = now;
-    if (now) void sync.connected();
-    else sync.disconnected();
-  });
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    if (link.kind === "on") setConnected(true);
+  }, [link.kind]);
+  if (!connected && step)
+    return (
+      <div className="web-shell">
+        <ConnectScreen step={step} />
+      </div>
+    );
+  return <App />;
 }
 
-let session: Session | null = null;
-function start() {
-  // The Mac app's own interface opens, with the pairing code if there is one, wherever Anur
-  // Connect can reach this Mac. `?map` keeps the map kept in this browser.
-  if (!new URLSearchParams(location.search).has("map") && supported(navigator)) {
-    location.replace(`./space.html${location.hash}`);
-    return;
-  }
-  usage.track("app.opened", { first: usage.first });
-  // One tab writes the map: the newest, since the helper's link opens a new one.
-  navigator.locks
-    .request("anur-map", { steal: true }, async () => {
-      try {
-        session = await openMap();
-      } catch (e) {
-        say(`The map couldn't open: ${e instanceof Error ? e.message : String(e)}`, "Try again");
-      }
-      await new Promise(() => undefined);
-    })
-    .catch(() => {
-      session?.release();
-      say("The map is open in another tab.", "Use it here");
-    });
-}
-
-// The map opens at once: no sign-in (Harshit, 2026-12-15). The waitlist is off for now:
-// VITE_WAITLIST=on puts it first, and then only someone holding an approved link gets the map.
-// VITE_WAITLIST_API points a build at another copy of the waitlist API.
-if (import.meta.env.VITE_WAITLIST === "on") gated();
-else start();
-
-function gated() {
-  const waitlistApi = import.meta.env.VITE_WAITLIST_API as string | undefined;
-  const waitlist = createWaitlistService(waitlistApi ? { apiUrl: waitlistApi } : WAITLIST_CONFIG);
-  void checkGate({
-    hostname: location.hostname,
-    hash: location.hash,
-    store: keptInBrowser,
-    waitlist,
-    clearAddress: () => {
-      history.replaceState(null, "", location.pathname);
-    },
-  }).then((gate) => {
-    if (gate.kind === "open") {
-      start();
-      return;
-    }
-    // A link pasted into this tab changes only the address: load again so it is read.
-    addEventListener("hashchange", () => {
-      if (inviteIn(location.hash)) location.reload();
-    });
-    if (gate.kind === "unreachable") say("Your link couldn't be checked.", "Try again");
-    else
-      root.render(
-        <StrictMode>
-          <Waitlist waitlist={waitlist} ended={gate.ended} />
-        </StrictMode>,
-      );
-  });
-}
+createRoot(root).render(
+  <StrictMode>
+    <SpaceGate />
+  </StrictMode>,
+);

@@ -10,7 +10,6 @@ import {
   viewOf,
   waitsOnOption,
 } from "./threads.ts";
-import { sharedChat, withThreads, type WithOwnChat } from "./upgrade.ts";
 
 const boxes: Kept[] = [
   { id: TITLE_ID, path: ["Trip"], from: 0 },
@@ -30,64 +29,6 @@ const thread = (over: Partial<Thread> = {}): Thread => ({
 });
 
 describe("the web's threads as the side chat reads them (32.3)", () => {
-  it("brings a map kept with the web's own chat up to the shared shapes", () => {
-    const was: WithOwnChat = {
-      version: 2,
-      text: "# Trip\n",
-      boxes,
-      positions: {},
-      ink: [],
-      open: null,
-      threads: [
-        {
-          ...thread(),
-          items: [
-            { kind: "person", text: "Explore: Lisbon", prompt: "You're exploring…" },
-            { kind: "agent", text: "Here's how." },
-            { kind: "changed", id: "c", boxes: ["Where"], undone: false },
-            { kind: "note", text: "Stopped", error: false },
-            { kind: "note", text: "It broke", error: true },
-            {
-              kind: "options",
-              id: "set",
-              box: "b1",
-              choice: "Where to stay",
-              within: null,
-              options: [{ id: "o1", title: "Alfama", text: "Old town" }],
-              added: ["o1"],
-              explored: [],
-              skipped: [],
-            },
-          ],
-        },
-      ],
-    };
-    const [t] = sharedChat(was).threads;
-    expect(t?.items.map((i) => i.kind)).toEqual(["message", "message", "error", "options"]);
-    const [person] = t?.items ?? [];
-    expect(person).toMatchObject({ role: "person", text: "Explore: Lisbon" });
-    // What was sent, kept for the agent's history, not shown.
-    expect(t?.sent?.[person?.kind === "message" ? person.turn : ""]).toBe("You're exploring…");
-    expect(t?.items[3]).toMatchObject({ heading: "Where to stay", added: ["o1"], several: true });
-  });
-
-  it("upgrades the first demo's one chat too", () => {
-    const saved = withThreads(
-      {
-        text: "# Trip\n",
-        boxes,
-        positions: {},
-        ink: [],
-        chat: [{ kind: "person", text: "Somewhere warm" }],
-        session: null,
-        seen: null,
-      },
-      "2026-12-04T00:00:00.000Z",
-    );
-    expect(saved.version).toBe(3);
-    expect(saved.threads[0]?.items[0]).toMatchObject({ kind: "message", role: "person" });
-  });
-
   it("is a ThreadView on its box, with the mode and model it runs in", () => {
     const v = viewOf(thread({ plans: true }), boxes, { id: "u", since: 5 }, [], false);
     expect(v).toMatchObject({

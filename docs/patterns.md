@@ -175,7 +175,7 @@ How the Mac app and the web map count what people do. Events go straight to Post
 
 ## Opening the map on the web
 
-- No sign-in (Harshit, 2026-12-15): `main.tsx` opens at once. Where Anur Connect can reach this Mac (a Mac and Chrome), it hands off to `space.html`, the Mac app's own interface, carrying any pairing code in the address; `?map` keeps the map kept in this browser, which Map it myself on the Connect screen opens.
+- One address, no sign-in (Harshit, 2026-12-15): `main.tsx` starts the Mac app's own interface at once, with the Connect screen until Anur Connect answers. There is no map kept in the browser any more.
 - Usage events carry this browser's own id; bug reports go with the identity pool's guest credentials.
 
 ## The map's waitlist

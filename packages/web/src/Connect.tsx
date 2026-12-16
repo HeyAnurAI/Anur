@@ -1,16 +1,13 @@
 /**
- * Connecting your agent, where the person already is: the first screen, or
- * the panel beside a map. One next step for each way it can stand.
+ * Connecting your agent: the screen until Anur Connect answers. One next step
+ * for each way it can stand.
  */
 import { useState, type ReactNode } from "react";
 import { readyAgent, type Link } from "./connection.ts";
 import { helperCommand } from "./helper-command.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
-import type { MapTemplate } from "../../desktop/src/renderer/src/layout/first-question.ts";
-import { ALL_TEMPLATES } from "../../desktop/src/renderer/src/layout/template-catalog.ts";
 import { NewTabBackdrop } from "../../desktop/src/renderer/src/regions/NewTabBackdrop.tsx";
 import { NewTabSteps } from "../../desktop/src/renderer/src/regions/NewTabSteps.tsx";
-import { TemplateChips } from "../../desktop/src/renderer/src/regions/TemplateChips.tsx";
 
 export const DOWNLOAD_URL = "https://apps.heyanur.ai/apps/Anur-Connect.dmg";
 /** Anur for Mac, offered in one line where it helps (34.7). */
@@ -270,15 +267,8 @@ function Act({ act, className }: { act: NonNullable<Step["act"]>; className: str
   );
 }
 
-/** On the first screen, under its question. */
-export function ConnectScreen({
-  step,
-  byHand,
-}: {
-  step: Step;
-  /** Map it myself: empty, or from a template picked here, with no agent. */
-  byHand: (template: MapTemplate | null) => void;
-}) {
+/** Until Anur Connect answers: what to do to reach it. The web maps only through it. */
+export function ConnectScreen({ step }: { step: Step }) {
   return (
     <div className="map first-question">
       <NewTabBackdrop />
@@ -296,41 +286,11 @@ export function ConnectScreen({
         ) : null}
         <div className="first-question-actions">
           {step.act ? <Act act={step.act} className="primary-button" /> : null}
-          <button
-            type="button"
-            className="first-question-hand"
-            onClick={() => {
-              byHand(null);
-            }}
-          >
-            Map it myself
-          </button>
         </div>
         <NewTabSteps />
-        {/* With no agent yet, a template starts the map by hand. */}
-        <TemplateChips
-          builtIn={ALL_TEMPLATES}
-          team={[]}
-          chosen={null}
-          disabled={false}
-          moves={false}
-          onChoose={byHand}
-        />
         {step.under ? <p className="web-under">{step.under}</p> : null}
         {step.also ? <p className="web-under web-also">{step.also}</p> : null}
       </div>
-    </div>
-  );
-}
-
-/** In the panel beside a map, where the message box goes once connected. */
-export function ConnectPanel({ step }: { step: Step }) {
-  return (
-    <div className="web-connect" role="status">
-      <p>{step.why}</p>
-      {step.act ? <Act act={step.act} className="settings-button primary" /> : null}
-      {step.under ? <p className="web-under">{step.under}</p> : null}
-      {step.also ? <p className="web-under web-also">{step.also}</p> : null}
     </div>
   );
 }
