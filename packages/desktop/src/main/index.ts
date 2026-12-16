@@ -2,7 +2,6 @@
 import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
 import { voiceTold } from "../shared/voice-ask.ts";
-import { randomBytes } from "node:crypto";
 import { MOONSHINE_DIR, moonshine } from "./voice/hear-moonshine.ts";
 import { preferApple } from "./voice/hear-apple.ts";
 import { parakeet } from "./voice/hear-parakeet.ts";
@@ -115,6 +114,7 @@ import { copyInto } from "./folder/file-ops.ts";
 import { trashTelling } from "./folder/system-trash.ts";
 import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipboard.ts";
 import { agentMemoryMb } from "./threads/agent-memory.ts";
+import { actionAsker, type ActionCall, type ActionDone } from "./threads/ask-action.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { threadRequests as threadRequestsFor } from "./threads/thread-requests.ts";
 import {
@@ -341,26 +341,15 @@ let usage: Usage | null = null;
 let live: LiveEvents | null = null;
 /** Plugins from Anur's feed (Plugins and Git mock). */
 let plugins: Plugins;
-/** Actions an agent asked the page to run, waiting on its answer, by request ID. */
-const actionsAsked = new Map<string, (r: { ok: boolean; says: string }) => void>();
+/** Actions an agent asked a window to run, waiting on its answer (ask-action.ts). */
+const actions = actionAsker();
 
 /** Run one of the app's actions in a window, as the person's click would (`anur_run_action`). */
-function askAction(
-  win: BrowserWindow,
-  call: { action: string; value: string | null; text: string | null; boxes: string[] },
-): Promise<{ ok: boolean; says: string }> {
-  return new Promise((resolve) => {
-    const id = randomBytes(8).toString("hex");
-    const timer = setTimeout(() => {
-      actionsAsked.delete(id);
-      resolve({ ok: false, says: "The app didn't answer." });
-    }, 5000);
-    actionsAsked.set(id, (r) => {
-      clearTimeout(timer);
-      resolve(r);
-    });
-    send(win, "actions:run", { id, ...call });
-  });
+function askAction(win: BrowserWindow, call: ActionCall): Promise<ActionDone> {
+  return actions.ask((ask) => {
+    send(win, "actions:run", ask);
+    return true;
+  }, call);
 }
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
 let voice: Voice | null = null;
@@ -2216,8 +2205,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "thread:note": (req, { webContentsId }) => threadRequests["thread:note"](req, webContentsId),
   "actions:done": ({ id, ok, says }) => {
-    actionsAsked.get(id)?.({ ok, says });
-    actionsAsked.delete(id);
+    actions.done(id, { ok, says });
     return Promise.resolve({});
   },
   "voice:status": async () => {
