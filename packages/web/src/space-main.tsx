@@ -6,7 +6,7 @@
  */
 import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { installBridge } from "./bridge.ts";
+import { installBridge, WEB_OWN } from "./bridge.ts";
 import { ConnectScreen, useConnect } from "./Connect.tsx";
 import { useConnectRelease } from "./connect-release.ts";
 import mark from "../../../brand/favicon.svg";
@@ -44,14 +44,11 @@ setWebHost({
 const web = window.anur;
 /**
  * Requests that belong to one doc on the Mac, which the web map's bridge answers from its
- * one browser map. Until Connect serves them per doc, they answer as the Mac app does for a
- * folder with no section IDs: no layout, no marks, no previews; chats say when they come.
+ * one browser map. Until Connect serves them per doc, they answer as the Mac app does with
+ * nothing kept: no people, no previews; chats say when they come.
  */
 const CHATS_LATER = "Chats in a folder on the web come in the next step.";
 const PER_DOC: Record<string, () => unknown> = {
-  "map:read": () => ({ ids: [], positions: {} }),
-  "map:save": () => ({ ok: false }),
-  "map:mark": () => ({ ok: false }),
   "map:ink": () => ({ strokes: [] }),
   "map:ink-change": () => ({ ok: false }),
   "people:list": () => ({ people: [] }),
@@ -71,6 +68,9 @@ window.anur = {
   call: ((channel: string, request: unknown) => {
     if (channel === "app:info")
       return Promise.resolve({ name: "Anur", version: "web", formatVersion: 1, platform: "web" });
+    // The doc's map IDs, layout and marks, from the folder through Connect, as on the Mac.
+    if (WEB_OWN.has(channel))
+      return session.call(channel as never, request as Record<string, unknown>);
     const perDoc = PER_DOC[channel];
     if (perDoc) return Promise.resolve(perDoc());
     if (channel.startsWith("thread:")) return Promise.reject(new Error(CHATS_LATER));

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FolderService } from "./folder-service.ts";
+import { HomeVersions } from "./home-versions.ts";
 import { SpaceRequests, type SpaceHooks } from "./space-requests.ts";
 
 let root: string;
@@ -173,6 +174,56 @@ describe("a client's files (files panel)", () => {
     expect(
       await space.handlers["file:move"]({ from: "Plan.md", to: "../Plan.md" }, 7),
     ).toMatchObject({ kind: "failed" });
+  });
+});
+
+describe("a doc's map: IDs, layout and marks (as Connect keeps them)", () => {
+  it("gives each section an ID, keeps its layout, and writes a mark into its heading", async () => {
+    const ids = new HomeVersions(folder, "device-1", {});
+    const keeps = new SpaceRequests(space.folders, {
+      send: () => undefined,
+      versionsFor: () => ids,
+      device: () => "device-1",
+    });
+    const opened = await keeps.handlers["doc:open"]({ path: "Plan.md" }, 7);
+    if (opened.kind !== "doc") throw new Error(opened.kind);
+    writeFileSync(path.join(folder, "Plan.md"), "# Plan\n\n## Where\n\nLisbon.\n");
+    const text = "# Plan\n\n## Where\n\nLisbon.\n";
+    const read = await keeps.handlers["map:read"]({ path: "Plan.md", text }, 7);
+    expect(read.ids).toHaveLength(2);
+    const where = read.ids[1] ?? "";
+    expect(
+      await keeps.handlers["map:save"](
+        { path: "Plan.md", text, positions: { [where]: { x: 40, y: 80 } } },
+        7,
+      ),
+    ).toEqual({ ok: true });
+    expect(
+      await keeps.handlers["map:mark"](
+        { path: "Plan.md", text, section: where, status: "done" },
+        7,
+      ),
+    ).toEqual({ ok: true });
+    expect(readFileSync(path.join(folder, "Plan.md"), "utf8")).toContain("## Where ✅");
+    const again = await keeps.handlers["map:read"](
+      {
+        path: "Plan.md",
+        text: readFileSync(path.join(folder, "Plan.md"), "utf8"),
+      },
+      7,
+    );
+    // The same section keeps its ID and its place after the mark changed its heading.
+    expect(again.ids[1]).toBe(where);
+    expect(again.positions[where]).toEqual({ x: 40, y: 80 });
+    expect(again.marks?.[where]).toMatchObject({ status: "done" });
+    keeps.stopAll();
+  });
+
+  it("answers no IDs without a section-ID store, as for a read-only folder", async () => {
+    expect(await space.handlers["map:read"]({ path: "Plan.md", text: "# Plan\n" }, 7)).toEqual({
+      ids: [],
+      positions: {},
+    });
   });
 });
 

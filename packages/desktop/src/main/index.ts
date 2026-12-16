@@ -135,9 +135,7 @@ import {
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
 import { MapInk } from "./folder/map-ink.ts";
-import { MapMarks } from "./folder/map-marks.ts";
-import { marksById, writeHeadingMarks, writeIssueMarks } from "./folder/heading-marks.ts";
-import { MapLayouts } from "./folder/map-layout.ts";
+import { writeIssueMarks } from "./folder/heading-marks.ts";
 import { TableWidths } from "./folder/table-widths.ts";
 import { writeFileAtomic } from "../vault/anur-folder.ts";
 import { searchFolder, textOf } from "./folder/search.ts";
@@ -2946,67 +2944,6 @@ const handlers: { [C in Channel]: Handler<C> } = {
     }
     return { ok: (await shell.openPath(file)) === "" };
   },
-  "map:read": async ({ path: doc, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ids: [], positions: {} };
-    const me = device;
-    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
-      const at = await ids.locate(doc, text);
-      if (!at) return { ids: [], positions: {} };
-      const home = homeDir(folder.path, ids, doc);
-      const marks = marksById(at.tree, at.ids);
-      // Marks kept in .anur before they moved to the end of each heading (2026-12-02):
-      // written into the file once, where its heading has none yet, then gone from .anur.
-      const legacy = new MapMarks(home, me);
-      const old = folder.mode === "writable" ? await legacy.read(at.doc) : {};
-      if (Object.keys(old).length) {
-        const changes = Object.entries(old).flatMap(([id, patch]) =>
-          marks[id] ? [] : [{ id, patch }],
-        );
-        const r = await writeHeadingMarks(
-          folder.path,
-          doc,
-          (rel, t) => ids.locate(rel, t),
-          changes,
-        );
-        if (r.text !== null) {
-          void ids.saved(doc, r.text);
-          threadsFor(folder)?.ownWrite(doc, r.text);
-        }
-        changes.forEach((c, i) => {
-          if (r.done[i]) marks[c.id] = { ...c.patch };
-        });
-        // Once the file is read: a mark whose heading is gone goes with it, and none comes back
-        // over a sign someone takes out in Obsidian.
-        if (r.before !== null) await legacy.clear(at.doc);
-      }
-      return {
-        ids: at.ids,
-        positions: await new MapLayouts(home, me).read(at.doc),
-        marks,
-      };
-    });
-  },
-  "map:mark": async ({ path: doc, text, section, ...mark }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || folder.mode !== "writable" || !ids || !device || !folder.docs.includes(doc))
-      return { ok: false };
-    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
-      const at = await ids.locate(doc, text);
-      if (!at?.ids.some((x) => x === section)) return { ok: false };
-      // At the end of its heading in the file; the page, when it has the doc, writes its own.
-      const r = await writeHeadingMarks(folder.path, doc, (rel, t) => ids.locate(rel, t), [
-        { id: section, patch: mark },
-      ]);
-      if (r.text !== null) {
-        void ids.saved(doc, r.text);
-        threadsFor(folder)?.ownWrite(doc, r.text);
-      }
-      return { ok: r.done[0] ?? false };
-    });
-  },
   "map:ink": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
@@ -3025,26 +2962,9 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await new MapInk(homeDir(folder.path, ids, doc), device).change(at.doc, add, erase);
     return { ok: true };
   },
-  "map:save": async ({ path: doc, text, positions, why }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || !ids || !device || !folder.docs.includes(doc)) return { ok: false };
-    const me = device;
-    return mapInOrder(`${folder.path}\u0000${doc}`, async () => {
-      const at = await ids.locate(doc, text);
-      if (!at) return { ok: false };
-      await new MapLayouts(homeDir(folder.path, ids, doc), me).write(at.doc, positions);
-      const cleared = Object.values(positions).filter((p) => p === null).length;
-      // Which step saved which places, to trace a map that comes back laid out differently.
-      if (why)
-        logLine(
-          "info",
-          "map",
-          `${doc}: ${String(Object.keys(positions).length - cleared)} placed, ${String(cleared)} cleared (${why})`,
-        );
-      return { ok: true };
-    });
-  },
+  "map:read": (req, { webContentsId }) => spaceRequests.handlers["map:read"](req, webContentsId),
+  "map:mark": (req, { webContentsId }) => spaceRequests.handlers["map:mark"](req, webContentsId),
+  "map:save": (req, { webContentsId }) => spaceRequests.handlers["map:save"](req, webContentsId),
   "table:widths": async ({ path: doc, text }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const ids = folder ? versionsFor(folder) : null;
@@ -4545,18 +4465,19 @@ void app.whenReady().then(async () => {
       const win = windows.get(windowId);
       if (win) send(win, event, payload);
     },
+    versionsFor,
+    device: () => device,
+    log: (scope, message) => {
+      logLine("info", scope, message);
+    },
+    // Its section IDs are read first, by the module (space-requests.ts); then orphans go.
     opened: (folder, doc) => {
       if (doc.mode === "editable")
-        void versionsFor(folder)
-          ?.opened(doc.path, doc.text)
-          .then(() => tidyOrphans(folder, doc.path, doc.text))
-          .catch((e: unknown) => {
-            logLine("warn", "orphans", `not tidied in ${doc.path}: ${String(e)}`);
-          });
+        tidyOrphans(folder, doc.path, doc.text).catch((e: unknown) => {
+          logLine("warn", "orphans", `not tidied in ${doc.path}: ${String(e)}`);
+        });
     },
-    left: (folder, rel) => void versionsFor(folder)?.endSession(rel),
     saved: (folder, request) => {
-      void versionsFor(folder)?.saved(request.path, request.text);
       // Anur's own save: never flagged as a change made during a thread's turn.
       threadsFor(folder)?.ownWrite(request.path, request.text);
       // A linked heading's marks or name may have changed: its issue hears in seconds.
@@ -4564,22 +4485,16 @@ void app.whenReady().then(async () => {
     },
     outside: (folder, change) => {
       if (change.kind !== "changed") return;
-      void versionsFor(folder)
-        ?.outside(change.path, change.text)
-        .then(() => tidyOrphans(folder, change.path, change.text))
-        .catch((e: unknown) => {
-          logLine("warn", "orphans", `not tidied in ${change.path}: ${String(e)}`);
-        });
+      tidyOrphans(folder, change.path, change.text).catch((e: unknown) => {
+        logLine("warn", "orphans", `not tidied in ${change.path}: ${String(e)}`);
+      });
     },
     listed: folderListed,
     createdBy: (folder) => createdBy(folder.path),
     wrote: (folder, rel, text) => {
       threadsFor(folder)?.ownWrite(rel, text);
     },
-    moved: async (folder, docs) => {
-      await versionsFor(folder)?.moved(docs.filter((d) => /\.md$/i.test(d.to)));
-      await followMoves(folder, docs);
-    },
+    moved: (folder, docs) => followMoves(folder, docs),
     trash: async (full) => {
       const place = await trashTelling(full);
       if (place) return place;

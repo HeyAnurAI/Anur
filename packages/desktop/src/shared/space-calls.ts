@@ -21,6 +21,9 @@ export const HOST_SPACE_CALLS = [
   "file:trash",
   "file:restore",
   "link:text",
+  "map:read",
+  "map:mark",
+  "map:save",
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */

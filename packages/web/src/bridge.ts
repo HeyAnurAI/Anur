@@ -83,6 +83,9 @@ export function connectUpdate(link: Link): UpdateState {
   return { kind: "idle", checkedAt: null };
 }
 
+/** Requests the web map answers for its own map, which only the Mac interface sends to Connect. */
+export const WEB_OWN: ReadonlySet<string> = new Set(["map:read", "map:mark", "map:save"]);
+
 /** How often a changed thread goes to the page as a whole view, at most. */
 const VIEWS_MS = 100;
 
@@ -458,7 +461,8 @@ export function installBridge(
     // A folder on this Mac, through Anur Connect, by the Mac app's own requests (Design - Web
     // Spaces); without a Connect that answers them, no folder is open and none are listed.
     ...Object.fromEntries(
-      SPACE_CALLS.map((channel) => [
+      // Not over what the web map answers itself, for its own map: the Mac interface sends those.
+      SPACE_CALLS.filter((c) => !WEB_OWN.has(c)).map((channel) => [
         channel,
         (request: Record<string, unknown>) =>
           session.call(channel, request).catch((e: unknown) => {
