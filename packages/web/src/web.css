@@ -654,3 +654,13 @@ a.settings-button {
   font: 600 13px var(--font-ui);
   cursor: pointer;
 }
+
+/* The page an Anur link opens (open.html): the first screen's look, filling the tab. */
+.map.web-open {
+  height: 100vh;
+  background: var(--sheet);
+}
+
+.web-open .web-under a {
+  color: var(--ink);
+}

@@ -52,6 +52,27 @@
   margin-top: 0;
 }
 
+/* Open a space, over the new tab's backdrop: its words and buttons stay above it. */
+.page-empty.spaces-start {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* Centred, as the first screen is, in the backdrop's clear middle; scrolled when short. */
+.page-empty.spaces-start > h1 {
+  margin-top: auto;
+}
+
+.page-empty.spaces-start > :last-child {
+  margin-bottom: auto;
+}
+
+.page-empty.spaces-start > :not(.new-tab-backdrop) {
+  position: relative;
+}
+
 /* The page: CodeMirror fills the center under the path row. */
 .page {
   flex: 1;

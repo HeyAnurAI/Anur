@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { anur } from "../bridge.ts";
 import { camera } from "../layout/map-camera.ts";
 import { AgentMark } from "./AgentMark.tsx";
-import { useVoiceOffer, voiceBarHere, type VoiceChat } from "../layout/voice-offer.ts";
+import {
+  openVoiceSettings,
+  useVoiceOffer,
+  voiceBarHere,
+  type VoiceChat,
+} from "../layout/voice-offer.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { VoiceSession, type VoiceHost } from "../layout/voice-session.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -109,18 +114,26 @@ export function VoiceBar({
     };
   }, [session]);
 
-  // No button until voice mode can be used: a greyed-out one only raised the question of why.
-  if (ready !== "ready" && !v.on) return null;
+  // Switched off or still downloading, the button is faint and opens Settings → Voice, as the
+  // message box's does (Harshit, 2026-12-15); with nowhere to hear from, there's none.
+  if (ready === "absent" && !v.on) return null;
   if (!v.on)
     return where === "page" ? null : (
       <div className="map-tools map-voice" data-own-keys="">
         <button
           type="button"
-          className="map-tool"
-          aria-label="Talk to the map"
-          title="Talk to the map"
+          className={`map-tool${ready === "ready" ? "" : " off"}`}
+          aria-label={ready === "ready" ? "Talk to the map" : "Turn on voice mode"}
+          title={
+            ready === "ready"
+              ? "Talk to the map"
+              : ready === "getting"
+                ? "Voice mode is still downloading: see Settings"
+                : "Voice mode is off: turn it on in Settings"
+          }
           onClick={() => {
-            window.dispatchEvent(new CustomEvent("anur:voice-toggle"));
+            if (ready !== "ready") openVoiceSettings();
+            else window.dispatchEvent(new CustomEvent("anur:voice-toggle"));
           }}
         >
           <Talk />

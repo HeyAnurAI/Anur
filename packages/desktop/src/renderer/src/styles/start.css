@@ -376,7 +376,7 @@
   cursor: default;
 }
 
-/* A map at work behind the tab, in the map's own boxes, faded back and clearest at the edges. */
+/* A map at work behind the tab, in the map's own boxes, faded back: fainter still in the middle, under the words, never gone. */
 .map.new-tab-backdrop {
   position: absolute;
   inset: 0;
@@ -384,7 +384,7 @@
   overflow: hidden;
   opacity: 0.22;
   pointer-events: none;
-  mask-image: radial-gradient(ellipse 58% 52% at 50% 45%, transparent 45%, black 95%);
+  mask-image: radial-gradient(ellipse 58% 52% at 50% 45%, rgb(0 0 0 / 0.4) 35%, black 90%);
 }
 
 .new-tab-backdrop-stage {

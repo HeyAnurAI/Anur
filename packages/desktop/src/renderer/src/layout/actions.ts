@@ -200,7 +200,7 @@ export const ACTIONS: readonly ActionSpec[] = [
     name: "Canvas color",
     does: "The color behind the map.",
     target: "app",
-    values: [v("paper", "default"), v("white"), v("gray", "grey"), v("blue"), v("yellow")],
+    values: [v("paper"), v("white", "default"), v("gray", "grey"), v("blue"), v("yellow")],
     says: ["{value} canvas", "canvas {value}", "make the canvas {value}", "canvas color {value}"],
     changes: "view",
   },

@@ -666,6 +666,11 @@
   cursor: default;
 }
 
+/* Voice mode switched off or still fetching: faint, as the message box's, and a click opens Settings → Voice. */
+.map-voice .map-tool.off {
+  opacity: 0.45;
+}
+
 /* The voice bar: what is heard, what is being done and on which box, what is said back. */
 .voice-bar {
   position: absolute;
