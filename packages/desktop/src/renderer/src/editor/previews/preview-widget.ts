@@ -1,4 +1,5 @@
 import { TERMINAL_EDIT } from "../../../../shared/agents.ts";
+import { landedSpans } from "../landed-undo.ts";
 import {
   Facet,
   RangeSetBuilder,
@@ -559,4 +560,4 @@ const previewTheme = EditorView.baseTheme({
   },
 });
 
-export const previewExtension = [previewState, previewDecorations, previewTheme];
+export const previewExtension = [previewState, previewDecorations, previewTheme, landedSpans];
