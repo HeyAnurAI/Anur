@@ -1,8 +1,8 @@
 diff --git a/dist/sdk-to-acp.js b/dist/sdk-to-acp.js
-index 8318043ed4bb7dcd410b77bb03bf764806981b0e..25f616298664e1b89770218e73cb4fad6b330f58 100644
+index 10bfd92bd2963dc424558edd5dc47a193b4e75b4..5a3aeeeb36edd2c81fbc876a273476fa70325245 100644
 --- a/dist/sdk-to-acp.js
 +++ b/dist/sdk-to-acp.js
-@@ -588,6 +588,11 @@ export function streamEventToAcpNotifications(message, sessionId, toolUseCache,
+@@ -585,6 +585,11 @@ export function streamEventToAcpNotifications(message, sessionId, toolUseCache,
                      return [];
                  }
                  if (streamedInput.lastTopLevelComma <= streamedInput.emittedThroughComma) {
