@@ -123,7 +123,7 @@ export function FileTree({
   request?: MakeRequest | null;
   /** The folder's full path, so a drag can carry full paths to another window. */
   root?: string | null;
-  /** A quiet word after a row's name, such as "copy of PiTrade" for a second clone. */
+  /** A quiet word after a row's name, such as "copy of shop-api" for a second clone. */
   notes?: Readonly<Record<string, string>>;
 }) {
   const tree = useMemo(

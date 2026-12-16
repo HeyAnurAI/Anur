@@ -69,7 +69,6 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
   3. An adapter in `agent/adapters.ts` and its sample calls in `self-test.ts`.
   4. An install in `main/agents/installs.ts` (`AgentInstall`: `add`, `remove`, `check`, safe to run again) for the `anur` skill and MCP server; set `tools: "installed"`. Listed "available" without one, it doesn't build.
   5. Its row in `main/agents/rows.ts` (find it, its version, its fix).
-  6. Its entries in `docs/decisions.md`, with what was confirmed by running it.
      Switching it on then writes its skill, tools and decisions with no more code (`switchAgent`).
 - Thread lines, previews and history use core's formats and `JsonlWriter`. One writer per file per process; a second `open` of the same file throws.
 - A tool the agent gets on both the Mac (`agent/tool-list.ts`) and the web (`helper/src/protocol.ts`) takes its inputs, limits, argument reading and answer from `core/src/runs/agent-tools.ts`; only its name and its wording about where things land differ by host. A new shared tool goes there and into `SHARED_TOOLS`; `web/src/agent-tools-parity.test.ts` holds both hosts, and the arguments Anur's prompts name, to it.
@@ -162,7 +161,7 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 
 How the Mac app and the web map count what people do. The backend is HiAnur/AnurService (Cognito guest identity pool, `POST /events`, the `UsageEvents` table in aws-anur).
 
-- `packages/services` is the layer, PiTrade-style: each service has its own `model.ts`, `request.ts` and `response.ts` beside its service file, and services return structured results instead of throwing.
+- `packages/services` is the layer: each service has its own `model.ts`, `request.ts` and `response.ts` beside its service file, and services return structured results instead of throwing.
   - `aws/`: Cognito guest credentials (kept per install, refreshed before expiry) and SigV4 signing.
   - `guest/`: the guest API, `sendEvents`.
   - `analytics/`: `events.ts`, the list of events and their props, and `analytics.ts`, the queue that batches them (30 s or 25 events, kept while offline).

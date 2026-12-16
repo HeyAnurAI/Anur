@@ -16,8 +16,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 
 ## Read first
 
-- [`docs/decisions.md`](docs/decisions.md): the engineering decisions made so far, each with why.
-- [`docs/todo.md`](docs/todo.md): work decided but not done, by priority (P0 now, P1 next, P2 later, P3 parked); add to it and take items off as they land.
+- [`docs/what-counts-as-a-decision.md`](docs/what-counts-as-a-decision.md): what Anur keeps as a decision and what it never does.
 - [`docs/patterns.md`](docs/patterns.md): how things are done here: IPC channels, changing the doc, widgets, the agent layer, the run pipeline, checking a change in the real app, tests, and gotchas.
 - [`docs/ux.md`](docs/ux.md): how Anur should feel to use; read it before mocking or changing anything a person sees.
 - [`docs/threads.md`](docs/threads.md): how a person moves between threads and what a thread does on its own: you stay where you are, Start a new thread in a section's hover card starts one, Run never moves you; read it before changing the thread panel, how a thread starts, or what a Build does.
@@ -25,8 +24,8 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - [`docs/anur-folder.md`](docs/anur-folder.md): spaces, homes and `.anur/`, which are three different things; what each file in `.anur/` is and whether it's committed. Read it before changing how folders open, what's committed, or what a plugin acts on. A `.anur/` never by itself means a space.
 - [`docs/maps.md`](docs/maps.md): what the doc map and the system map draw, what each mark means, and what they leave out; read it before changing either map.
 - [`docs/what-anur-reads.md`](docs/what-anur-reads.md): every language, framework and file the engineering plugin reads, and what it doesn't yet; check it before calling a miss a bug.
-- Before changing what gets kept as a decision, read "What counts as a decision" in `docs/decisions.md`: a decision is what a person said should hold, or their correction of the agent; never a pick (the page holds it) or the agent's own assumption.
-- A PR that makes a decision or a pattern, or changes one, updates these files in the same PR.
+- Before changing what gets kept as a decision, read [`docs/what-counts-as-a-decision.md`](docs/what-counts-as-a-decision.md): a decision is what a person said should hold, or their correction of the agent; never a pick (the page holds it) or the agent's own assumption.
+- A PR that makes a pattern, or changes one, updates these files in the same PR. Engineering decisions and the to-do list live in the AnurObsidian vault (`engineering/design/Design - Engineering Decisions.md` and `Design - Engineering Todo.md`); a founder updates them with the PR.
 - A PR that renames, moves or removes anything a tip points at or names (a box, the message box, the Map · Page switch, an action's name) updates the tip in `packages/desktop/src/renderer/src/layout/tour.ts` in the same PR. `packages/desktop/src/tour-targets.test.ts` fails and names the tip when what it points at is gone from the code; `pnpm check:ui` plays the tips in the built app.
 
 ## Source of truth
@@ -46,7 +45,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 - `pnpm release:connect` releases Anur Connect, the web map's helper on the Mac, on its own: with no version it takes the next patch after its live update feed's and asks first. `pnpm release` doesn't include it.
 - Upgrades, on a branch: `pnpm upgrade:list` shows what's newer, `pnpm upgrade:latest` updates everything but TypeScript (it stays on 6 until typescript-eslint supports 7), and `pnpm upgrade:test` installs, checks and builds.
 - `pnpm --filter @anur/desktop package` builds an unsigned `Anur.app` in `packages/desktop/dist/mac-arm64/`; signing and notarising come with group 13.
-- Windows is built from `main` too: one code makes the Mac app and the Windows installer ("Anur on Windows" in `docs/decisions.md`). What differs is switched by the system, and each switch takes the system as an argument, so both sides are tested on any computer. A change that leans on something only a Mac has gets its Windows side, or is switched off there and listed under "Off on Windows for now".
+- Windows is built from `main` too: one code makes the Mac app and the Windows installer. What differs is switched by the system, and each switch takes the system as an argument, so both sides are tested on any computer. A change that leans on something only a Mac has gets its Windows side, or is switched off there and listed under "Off on Windows for now".
 - `pnpm --filter @anur/desktop package:win` builds an unsigned Windows installer, `packages/desktop/dist/Anur-Setup-<version>.exe`, on a Mac or on Windows. It is Anur Dev, installed for one account with no administrator. `pnpm release:win <version>` releases Windows alone (`docs/releasing.md`).
 - Logs: `~/Library/Logs/Anur/main.log` (Anur Dev: `~/Library/Logs/Anur Dev/`; a check run: `logs/` in its profile). Window freezes, page crashes, page errors and the main process's output, append-only, rolled at 5 MB.
 - `ANUR_SCREENSHOT=<file.png>` saves the first window and quits, in a throwaway profile; `ANUR_SCREENSHOT_PALETTE=1` opens the palette first, `ANUR_SCREENSHOT_DRAG=1` drags both dividers first (`=narrow` to their minimum), and `ANUR_THEME=light` or `dark` overrides the system theme, `ANUR_OPEN_FOLDER=<path>` opens a folder, `ANUR_CHECK_HOME=<path>` names the home folder a check uses (each check has a stand-in one, never the person's), `ANUR_SCREENSHOT_CLICK="A,B"` clicks buttons by their text first, and `ANUR_SCREENSHOT_SAY="..."` sends a chat message to the real agent and prints its reply (`said: …`), which also works over SSH on the Windows test computer.
