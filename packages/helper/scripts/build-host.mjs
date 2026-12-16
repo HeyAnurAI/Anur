@@ -73,6 +73,8 @@ export function buildHost(dir) {
     path.join(dir, "acp-adapter.js"),
   ]);
   bun(["src/agent/hook.ts", "--target=bun", "--outfile", path.join(dir, "hook.js")]);
+  // Anur's tools for a folder's chats, as the Mac app gives its agents (mcp-server.ts).
+  bun(["src/agent/mcp-server.ts", "--target=bun", "--outfile", path.join(dir, "mcp-server.js")]);
   // Voice mode for the web map: the Mac app's own, run by the host as a script (voice-stdio.ts).
   bun([
     "src/main/voice/voice-stdio.ts",

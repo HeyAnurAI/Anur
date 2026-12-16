@@ -12,6 +12,10 @@ import {
 import { KIRO_HOOK, kiroDir } from "./kiro-hook.ts";
 import type { ToHost, ToMain } from "./protocol.ts";
 import { isSpaceMessage, macAppLocks, spaceHost } from "./space-host.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { AgentHub } from "../main/threads/hub.ts";
+import { AnurSocket } from "../main/threads/anur-socket.ts";
 
 /**
  * The agent host over stdio, for Anur Connect (34.4): the same host and
@@ -55,9 +59,12 @@ async function globalGuard(agent: string, on: boolean): Promise<void> {
   await installGlobalHook(g.spec, g.dir, process.execPath, hook, nodeEnv);
 }
 
+/** The host's messages to the folders' chats here, in this process (the hub's link below). */
+let toChats: ((m: ToMain) => void) | null = null;
 const host = wiredHost(
   (m: ToMain) => {
     process.stdout.write(`${JSON.stringify(m)}\n`);
+    toChats?.(m);
   },
   {
     dir,
@@ -69,9 +76,41 @@ const host = wiredHost(
   },
 );
 
+/**
+ * A folder's chats run here as the Mac app's main runs them (threads.ts), on this host
+ * in the same process: the hub's link is a call each way, with no process between.
+ */
+const hub = new AgentHub(
+  () => ({
+    post: (m) => {
+      host.handle(m);
+    },
+    onMessage: (listen) => {
+      toChats = listen;
+    },
+    onExit: () => undefined,
+    kill: () => undefined,
+    pid: process.pid,
+  }),
+  // Agents' status and sign-in reach the page as they always have, from Connect's own lines above.
+  () => undefined,
+);
+// Anur's tools for those chats, over a socket only this host's agents are told of.
+const tools = new AnurSocket(mkdtempSync(path.join(tmpdir(), "anur-")));
+void tools.start().catch((e: unknown) => {
+  process.stderr.write(`Anur's tools couldn't start: ${String(e)}\n`);
+});
+
 const spaces = spaceHost({
   dataDir: userData,
   lockDir: process.env.ANUR_LOCK_DIR ?? macAppLocks(),
+  chats: {
+    hub,
+    hookScript: hook,
+    node: process.execPath,
+    asNode: nodeEnv,
+    mcp: { socket: tools, script: path.join(dir, "mcp-server.js") },
+  },
   out: (m) => {
     process.stdout.write(`${JSON.stringify(m)}\n`);
   },
@@ -81,6 +120,7 @@ const lines = createInterface({ input: process.stdin });
 // Connect gone (quit, updated, or crashed): its agents go too, and so does this host.
 lines.on("close", () => {
   host.stopAll();
+  tools.close();
   // Folder locks are let go before exiting, so the Mac app can open them at once.
   void spaces.stopAll().finally(() => process.exit(0));
 });

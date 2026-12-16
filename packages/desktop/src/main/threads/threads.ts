@@ -99,7 +99,7 @@ import { IMAGE_TYPES, attachmentDir, attachmentFolder } from "../folder/images.t
 import { pageText, readLink } from "./read-link.ts";
 import type { AgentHub } from "./hub.ts";
 import { PreviewStore, previewIdOf } from "./previews.ts";
-import { hookCommand } from "../../agent/adapters.ts";
+import { ELECTRON_AS_NODE, hookCommand } from "../../agent/adapters.ts";
 import type { DenyRule } from "../../agent/deny-rules.ts";
 import { ownDenyRules } from "../../agent/guard-config.ts";
 import type { AnurSocket, ToolAnswer } from "./anur-socket.ts";
@@ -238,9 +238,11 @@ export type ThreadDeps = {
   /** Where past chats are written out to attach: kept local, never copied into the folder. */
   localChats?: string;
   hub: AgentHub;
-  /** The hook program, run as Node by Electron itself. */
+  /** The hook program, run as Node by the app's own program, `node`. */
   hookScript: string;
   node: string;
+  /** What makes `node` run a script as Node: Electron's setting unless given (Bun's in Anur Connect). */
+  asNode?: Record<string, string>;
   /** Section IDs for a doc's text, as the page's sections carry them. */
   locate: (rel: string, text: string) => Promise<Located | null>;
   emit: (event: EventPayload<"thread:event">) => void;
@@ -1811,7 +1813,10 @@ export class Threads {
               command: this.d.node,
               args: [mcp.script],
               env: [
-                { name: "ELECTRON_RUN_AS_NODE", value: "1" },
+                ...Object.entries(this.d.asNode ?? ELECTRON_AS_NODE).map(([name, value]) => ({
+                  name,
+                  value,
+                })),
                 { name: "ANUR_SOCKET", value: mcp.socket.path },
                 { name: "ANUR_TOKEN", value: token },
                 { name: "ANUR_PLUGINS", value: (this.d.plugins?.ids() ?? []).join(",") },
@@ -1829,7 +1834,13 @@ export class Threads {
       ...(purpose ? {} : { tools: THINKING_TOOLS }),
       // The agent's adapter puts this into that agent's own settings.
       guard: {
-        hook: hookCommand(this.d.node, this.d.hookScript, config),
+        hook: hookCommand(
+          this.d.node,
+          this.d.hookScript,
+          config,
+          process.platform,
+          this.d.asNode ?? ELECTRON_AS_NODE,
+        ),
         config,
         anurDir,
         anurDirs,

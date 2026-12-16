@@ -31,8 +31,11 @@ export type Guard = {
   copies: string;
 };
 
+/** What makes the app's own program run a script as Node: Electron's setting, or Bun's in Anur Connect. */
+export const ELECTRON_AS_NODE: Record<string, string> = { ELECTRON_RUN_AS_NODE: "1" };
+
 /**
- * How an agent starts Anur's hook: Electron itself, run as Node. On a Mac
+ * How an agent starts Anur's hook: the app's own program, run as Node. On a Mac
  * `env` sets that for the hook alone. Windows has no such program, and a hook
  * there must be a program with no shell around it: the hook inherits the
  * setting from the agent, which Anur started with it.
@@ -42,10 +45,14 @@ export function hookCommand(
   script: string,
   config: string,
   platform: NodeJS.Platform = process.platform,
+  asNode: Record<string, string> = ELECTRON_AS_NODE,
 ): Guard["hook"] {
   return platform === "win32"
     ? { command: node, args: [script, config] }
-    : { command: "/usr/bin/env", args: ["ELECTRON_RUN_AS_NODE=1", node, script, config] };
+    : {
+        command: "/usr/bin/env",
+        args: [...Object.entries(asNode).map(([k, v]) => `${k}=${v}`), node, script, config],
+      };
 }
 
 export type Launch = {

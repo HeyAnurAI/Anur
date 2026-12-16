@@ -5,7 +5,7 @@ import type { EventName, EventPayload, FolderState, Response } from "../shared/i
 import { loadDeviceId } from "../device/device-id.ts";
 import { HomeVersions } from "../main/folder/home-versions.ts";
 import { lastSavedIn } from "../main/folder/versions.ts";
-import { HOST_SPACE_CALLS } from "../shared/space-calls.ts";
+import { HOST_SPACE_CALLS, THREAD_CALLS, type ThreadCall } from "../shared/space-calls.ts";
 import { guarded, IpcRefused, type Handler } from "../main/ipc.ts";
 import { FolderService } from "../main/folder/folder-service.ts";
 import { inOrder } from "../main/folder/in-order.ts";
@@ -14,6 +14,22 @@ import { spaceAbove } from "../main/folder/spaces.ts";
 import { SpaceRequests } from "../main/folder/space-requests.ts";
 import { makeStartFolder } from "../main/folder/new-folder.ts";
 import { connectGuard } from "./guard-config.ts";
+import { trashTelling } from "../main/folder/system-trash.ts";
+import type { AgentHub } from "../main/threads/hub.ts";
+import type { AnurSocket } from "../main/threads/anur-socket.ts";
+import { Threads } from "../main/threads/threads.ts";
+import { threadRequests } from "../main/threads/thread-requests.ts";
+import { voiceTold } from "../shared/voice-ask.ts";
+
+/** What a folder's chats run with in Connect: its agent host, in this process, and Anur's tools. */
+export type SpaceChats = {
+  hub: AgentHub;
+  /** The hook program, and this program, which runs it and the tools' server as Node. */
+  hookScript: string;
+  node: string;
+  asNode: Record<string, string>;
+  mcp: { socket: AnurSocket; script: string } | null;
+};
 
 /**
  * A space's requests answered for Anur Connect's page (Design - Web Spaces §4),
@@ -63,6 +79,8 @@ export function spaceHost(options: {
   /** The person's home, for which folders count as synced. */
   home?: string;
   out: (m: FromSpaceHost) => void;
+  /** Chats in the page's folder, as the Mac app's; without, a page's chat requests are refused. */
+  chats?: SpaceChats;
 }) {
   const { dataDir, out } = options;
   const folders = new FolderService(dataDir, options.home ?? homedir(), options.lockDir);
@@ -95,6 +113,108 @@ export function spaceHost(options: {
     device: () => device,
   });
 
+  /** Each open folder's chats, as the Mac app keeps one Threads a folder (main's threadsFor). */
+  const threads = new Map<string, Threads>();
+  /** The page with this folder open: one at most, as a folder's lock allows. */
+  const pageOf = (folder: string) => folders.windowFor(folder);
+  const toPage = <E extends EventName>(folder: string, event: E, payload: EventPayload<E>) => {
+    const client = pageOf(folder);
+    if (client !== null) out({ type: "space-event", client, event, payload });
+  };
+  function threadsFor(folder: FolderState): Threads | null {
+    const chats = options.chats;
+    const ids = versionsFor(folder);
+    if (!chats || !device || !ids) return null;
+    let t = threads.get(folder.path);
+    if (t) return t;
+    const at = folder.path;
+    t = new Threads({
+      folder: at,
+      device,
+      appSupport: dataDir,
+      hub: chats.hub,
+      hookScript: chats.hookScript,
+      node: chats.node,
+      asNode: chats.asNode,
+      mcp: chats.mcp,
+      namesChats: true,
+      locate: (rel, text) => ids.locate(rel, text),
+      anurDirOf: (doc) => ids.anurDirOf(doc),
+      relOf: (doc) => ids.relOf(doc),
+      anurDirs: () => ids.anurDirs(),
+      // Claude Code: the agent the web offers (Design - Web Spaces).
+      defaultAgent: () => "claude-code",
+      emit: (event) => {
+        toPage(at, "thread:event", event);
+      },
+      previewsChanged: (rel) => {
+        toPage(at, "preview:changed", { path: rel });
+      },
+      draftChanged: (rel, thread, text) => {
+        toPage(at, "preview:draft", { path: rel, thread, text });
+      },
+      marksChanged: (rel, people) => {
+        toPage(at, "map:marks-changed", { path: rel });
+        if (people) toPage(at, "people:changed", {});
+      },
+      statusToPage: (rel, section, status) => {
+        const client = pageOf(at);
+        if (client === null || space.shown.get(client) !== rel) return false;
+        out({
+          type: "space-event",
+          client,
+          event: "map:set-status",
+          payload: { path: rel, section, status },
+        });
+        return true;
+      },
+      isOpen: (rel) => {
+        const client = pageOf(at);
+        return client !== null && space.shown.get(client) === rel;
+      },
+      applied: async (rel, text, section, applied, thread) => {
+        const located = await ids.locate(rel, text);
+        const i = located ? located.ids.indexOf(section) : -1;
+        if (!located || i < 0) return;
+        await ids.applied(
+          rel,
+          section,
+          applied,
+          located.tree.sections[i]?.path ?? [],
+          `p${thread}`,
+          thread,
+        );
+      },
+      trash: async (full) => {
+        if (!(await trashTelling(full))) throw new Error("It couldn't be moved to the Trash.");
+      },
+      filesChanged: () => {
+        const client = pageOf(at);
+        if (client === null) return;
+        void folders.refresh(client).then((now) => {
+          if (now) out({ type: "space-event", client, event: "folder:changed", payload: now });
+        });
+      },
+      folderState: () => {
+        const client = pageOf(at);
+        return client === null ? null : folders.current(client);
+      },
+    });
+    threads.set(at, t);
+    return t;
+  }
+  const chatRequests = threadRequests({
+    folderOf: (client) => folders.current(client),
+    threadsFor,
+    versionsFor,
+    // A doc in the folder: the folder's and the system map's own chats aren't on the web yet.
+    threadable: (folder, rel) => folder.docs.includes(rel),
+    permission: (request, option) => {
+      options.chats?.hub.send({ type: "permission", request, option });
+    },
+    told: voiceTold(),
+  });
+
   /** A folder only when the person chose it in Connect: on its list, by real path. */
   async function chosen(asked: string): Promise<string | null> {
     const real = await realpath(asked).catch(() => null);
@@ -124,7 +244,7 @@ export function spaceHost(options: {
     return r;
   }
 
-  const handlers: { [C in HostChannel]: Handler<C> } = {
+  const handlers: { [C in Exclude<HostChannel, ThreadCall>]: Handler<C> } = {
     "folder:current": (req, { webContentsId }) =>
       space.handlers["folder:current"](req, webContentsId),
     "doc:open": (req, { webContentsId }) => space.handlers["doc:open"](req, webContentsId),
@@ -155,10 +275,21 @@ export function spaceHost(options: {
       return { error: r.kind === "opened" ? null : "It couldn't be opened." };
     },
   };
+  // A chat's requests, by the page's folder, with the Mac app's own handlers.
+  const all = {
+    ...handlers,
+    ...Object.fromEntries(
+      THREAD_CALLS.map((c) => [
+        c,
+        (req: never, { webContentsId }: { webContentsId: number }) =>
+          (chatRequests[c] as (r: never, client: number) => unknown)(req, webContentsId),
+      ]),
+    ),
+  } as { [C in HostChannel]: Handler<C> };
   const served = new Map(
     HOST_SPACE_CALLS.map((c) => [
       c,
-      guarded(c, handlers[c] as Handler<typeof c>, () => true) as (
+      guarded(c, all[c] as Handler<typeof c>, () => true) as (
         sender: { webContentsId: number; frameUrl: string | null },
         raw: unknown,
       ) => Promise<unknown>,

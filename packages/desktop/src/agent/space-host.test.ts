@@ -10,10 +10,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lockFileFor } from "../main/folder/folder-lock.ts";
 import { markSpace } from "../main/folder/spaces.ts";
 import { spaceHost, type FromSpaceHost, type SpaceHost } from "./space-host.ts";
+import type { AgentHub } from "../main/threads/hub.ts";
+import type { ToHost, ToMain } from "./protocol.ts";
 
 let root: string;
 let trip: string;
@@ -138,6 +140,90 @@ describe("where a chat runs its agent (37.7)", () => {
   });
 });
 
+describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
+  /** The agent host, played by the test: what it is sent, and the thread's way back. */
+  function chatHost() {
+    const sent: ToHost[] = [];
+    const routes = new Map<string, (m: ToMain) => void>();
+    const hub = {
+      status: () => ({ id: "claude-code", connected: true, reason: null, agent: null }),
+      route: (t: string, fn: (m: ToMain) => void) => routes.set(t, fn),
+      drop: () => undefined,
+      connect: () => Promise.resolve(),
+      send: (m: ToHost) => sent.push(m),
+    } as unknown as AgentHub;
+    host = spaceHost({
+      dataDir: path.join(root, "connect-chats"),
+      lockDir: locks,
+      home: root,
+      out: (m) => got.push(m),
+      chats: {
+        hub,
+        hookScript: "/C/hook.js",
+        node: "/C/host",
+        asNode: { BUN_BE_BUN: "1" },
+        mcp: null,
+      },
+    });
+    return { sent, routes };
+  }
+
+  it("runs a chat in the page's folder and tells that page what the agent says", async () => {
+    await host.stopAll();
+    const { sent, routes } = chatHost();
+    // The device ID is read as the host starts.
+    await new Promise((r) => setTimeout(r, 50));
+    await choose(trip);
+    const started = await call("thread:start", {
+      path: "Plan.md",
+      text: "# Plan\n",
+      section: { index: 0, path: ["Plan"] },
+      message: "Is this a plan?",
+      agent: "claude-code",
+      options: [],
+    });
+    expect(started).toMatchObject({ response: { kind: "started" } });
+    await vi.waitFor(() => {
+      expect(sent.some((m) => m.type === "prompt")).toBe(true);
+    });
+    const prompt = sent.find((m) => m.type === "prompt");
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    expect(prompt.spec.cwd).toBe(trip);
+    // Anur's guard runs as this host runs it: Bun's setting, never Electron's.
+    expect(prompt.spec.guard.hook.args.slice(0, 2)).toEqual(["BUN_BE_BUN=1", "/C/host"]);
+    const thread = prompt.spec.thread;
+    routes.get(thread)?.({ type: "text", thread, turn: prompt.turn, text: "Yes." });
+    await vi.waitFor(() => {
+      expect(
+        got.some(
+          (m) =>
+            m.type === "space-event" &&
+            m.client === 1 &&
+            m.event === "thread:event" &&
+            JSON.stringify(m.payload).includes("Yes."),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("refuses a chat with no folder open, and without chats in Connect", async () => {
+    expect((await call("thread:list", { path: "Plan.md", text: "" })).response).toEqual({
+      threads: [],
+    });
+    await choose(trip);
+    expect(
+      (
+        await call("thread:start", {
+          path: "Plan.md",
+          text: "",
+          section: { index: 0, path: ["Plan"] },
+          message: "Hi",
+        })
+      ).response,
+    ).toMatchObject({ kind: "refused" });
+  });
+});
+
 describe("paths in the chosen folder", () => {
   it("refuses a doc outside it, by .. or by a symlink", async () => {
     symlinkSync(path.join(other, "Secret.md"), path.join(trip, "Link.md"));
@@ -157,8 +243,8 @@ describe("paths in the chosen folder", () => {
     expect(await call("doc:open", { path: 3 })).toMatchObject({
       error: "doc:open: refused, the request doesn't match its schema",
     });
-    expect(await call("thread:send", {})).toMatchObject({
-      error: "Anur Connect doesn't answer thread:send.",
+    expect(await call("tasks:list", {})).toMatchObject({
+      error: "Anur Connect doesn't answer tasks:list.",
     });
   });
 });
