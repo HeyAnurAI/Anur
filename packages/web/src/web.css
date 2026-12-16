@@ -685,23 +685,19 @@ a.settings-button {
   opacity: 0.75;
 }
 
-.web-start-step {
-  margin-top: 18px;
-  color: var(--ink2);
+.spaces-start-side .web-start-note {
+  margin: 14px 0 0;
+  color: var(--slate);
   font: 13px/1.5 var(--font-ui);
 }
 
-.web-start-step .web-steps {
-  margin: 12px 0;
+.spaces-start-side .web-start-note p {
+  margin: 0 0 6px;
+  font: inherit;
+  color: inherit;
 }
 
-.web-start-step .think-button {
-  display: inline-block;
-  text-decoration: none;
-}
-
-.spaces-start-side .web-start-have {
-  margin: 14px 0 0;
-  color: var(--slate);
-  font: 13px var(--font-ui);
+.spaces-start-side .web-start-note ol {
+  margin: 0 0 6px;
+  padding-left: 20px;
 }
