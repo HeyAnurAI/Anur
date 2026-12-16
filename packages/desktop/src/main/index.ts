@@ -2,7 +2,7 @@
 import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
 import { voiceTold } from "../shared/voice-ask.ts";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { MOONSHINE_DIR, moonshine } from "./voice/hear-moonshine.ts";
 import { preferApple } from "./voice/hear-apple.ts";
 import { parakeet } from "./voice/hear-parakeet.ts";
@@ -108,25 +108,20 @@ import {
 } from "../agent/find-claude.ts";
 import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
-import {
-  baseAsMarkdown,
-  buildSectionTree,
-  issueDescription,
-  opensOutside,
-  ownerWritable,
-  today,
-  type CreatedProperties,
-  type TrackerNew,
-} from "@anur/core";
+import { baseAsMarkdown, opensOutside, today, type CreatedProperties } from "@anur/core";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, readImage, saveImage, savePasted } from "./folder/images.ts";
 import { PAGE_POLICY, PAGE_SCHEME, WebPages, isWebPage } from "./folder/web-page.ts";
-import { writeIssueMarks } from "./folder/heading-marks.ts";
 import { copyInto } from "./folder/file-ops.ts";
 import { trashTelling } from "./folder/system-trash.ts";
 import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipboard.ts";
 import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { threadRequests as threadRequestsFor } from "./threads/thread-requests.ts";
+import {
+  folderTrackers,
+  newIssueFrom,
+  trackerRequests as trackerRequestsFor,
+} from "./trackers/folder-trackers.ts";
 import { FolderPlugins, pluginRequests as pluginRequestsFor } from "./plugins/folder-plugins.ts";
 import { folderRequests as folderRequestsFor } from "./folder/folder-requests.ts";
 import {
@@ -144,8 +139,7 @@ import { tidyGone } from "./folder/orphans.ts";
 import { notePerson, peopleIn, personName, setPerson } from "./folder/people.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { PluginSecrets } from "./plugins/secrets.ts";
-import { statusAt, Trackers } from "./trackers/trackers.ts";
-import { readLinked } from "./trackers/read-linked.ts";
+import type { Trackers } from "./trackers/trackers.ts";
 import { onSyncedHome } from "./folder/icloud.ts";
 import { inOrder } from "./folder/in-order.ts";
 import { CommittedDecisions, personIn } from "./committed-decisions.ts";
@@ -378,42 +372,6 @@ let endStartupProfile: () => void = () => undefined;
 const told = voiceTold();
 /** The folders' task trackers, such as Linear, and the headings kept in step with them. */
 let trackers: Trackers;
-/**
- * A new issue's description, from the box it's made from: where it sits, its
- * text and its parent's, and the https Anur link back to it (core's `issueDescription`).
- */
-async function describeIssue(
-  folder: string,
-  from: { doc: string; text: string; path: string[] },
-): Promise<string> {
-  const tree = buildSectionTree(from.text, { fileName: path.basename(from.doc) });
-  const index = tree.sections.findIndex(
-    (s) => s.path.length === from.path.length && s.path.every((p, i) => p === from.path[i]),
-  );
-  if (index <= 0) return "";
-  const link = await linkTo(folder, from.doc, from.path.at(-1) ?? null).catch(() => null);
-  return issueDescription(from.text, tree, index, link);
-}
-/** What a new issue starts with: the box's description and its status, so the sync doesn't take Linear's default back. */
-async function newIssueFrom(
-  folder: string,
-  from: { doc: string; text: string; path: string[] },
-): Promise<TrackerNew | undefined> {
-  const description = await describeIssue(folder, from).catch(() => "");
-  const status = statusAt(from.text, path.basename(from.doc), from.path);
-  const more: TrackerNew = {
-    ...(description ? { description } : {}),
-    ...(status ? { status } : {}),
-  };
-  return Object.keys(more).length ? more : undefined;
-}
-/** Where a folder's last agreed issue fields live, on this Mac: never in the folder. */
-const trackerAgreedFile = (folder: string) =>
-  path.join(
-    app.getPath("userData"),
-    "tracker-sync",
-    `${createHash("sha256").update(folder).digest("hex").slice(0, 32)}.json`,
-  );
 /** How often a folder's linked issues are read again while it's open. */
 const TRACKER_EVERY_MS = 5 * 60_000;
 /** With live notices coming, how long a folder's issues may go unread. */
@@ -1661,6 +1619,17 @@ const folderRequests = folderRequestsFor({
   recovery: () => recovery,
 });
 
+/** Trackers' requests, served the same way in Anur Connect (folder-trackers.ts). */
+const trackerRequests = trackerRequestsFor({
+  folderOf: (win) => folders.current(win),
+  trackers: () => trackers,
+  personName: (folder) => personName(folder.path, appSettings.get().name),
+  peopleChanged: (win) => {
+    const w = windows.get(win);
+    if (w) send(w, "people:changed", {});
+  },
+});
+
 /** A doc map's saves and reads, in the order asked. */
 const mapInOrder = inOrder();
 
@@ -2317,93 +2286,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "links:plan": (req, { webContentsId }) => folderRequests["links:plan"](req, webContentsId),
   "links:update": (req, { webContentsId }) =>
     spaceRequests.handlers["links:update"](req, webContentsId),
-  "tracker:view": async ({ urls }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { trackers: [], links: [] };
-    // The first map to ask starts the folder's read; later ones stand on it.
-    if (trackers.has(folder.path)) void trackers.sync(folder.path);
-    return trackers.view(folder.path, urls);
-  },
-  "tracker:connect": async ({ plugin }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { connected: false, error: "Open a folder first." };
-    try {
-      const by = await personName(folder.path, appSettings.get().name);
-      return {
-        connected: (await trackers.connect(folder.path, plugin, by)).connected,
-        error: null,
-      };
-    } catch (e) {
-      return { connected: false, error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "tracker:disconnect": async ({ plugin }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { ok: false };
-    return {
-      ok: await trackers.disconnect(folder.path, plugin).then(
-        () => true,
-        () => false,
-      ),
-    };
-  },
-  "tracker:create": async ({ plugin, title, place, from }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { issue: null, error: "Open a folder first." };
-    try {
-      return {
-        issue: await trackers.create(
-          folder.path,
-          plugin,
-          title,
-          place,
-          from ? await newIssueFrom(folder.path, from) : undefined,
-        ),
-        error: null,
-      };
-    } catch (e) {
-      return { issue: null, error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "tracker:set-status": async ({ url, status }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { ok: false, error: "Open a folder first." };
-    try {
-      await trackers.setStatus(folder.path, url, status);
-      return { ok: true, error: null };
-    } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "tracker:search": async ({ plugin, query }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder) return { issues: [], error: "Open a folder first." };
-    try {
-      return { issues: await trackers.search(folder.path, plugin, query), error: null };
-    } catch (e) {
-      return { issues: [], error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "tracker:set-home": async ({ plugin, place }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || folder.mode !== "writable")
-      return { error: "This space can't be changed here." };
-    try {
-      const by = await personName(folder.path, appSettings.get().name);
-      await trackers.setHome(folder.path, plugin, place, by);
-      const win = windows.get(webContentsId);
-      if (win) send(win, "people:changed", {});
-      return { error: null };
-    } catch (e) {
-      return { error: e instanceof Error ? e.message : String(e) };
-    }
-  },
-  "tracker:sync": async (_, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (!folder || !trackers.has(folder.path)) return { ok: false };
-    await trackers.sync(folder.path, true);
-    return { ok: true };
-  },
+  "tracker:view": (req, { webContentsId }) => trackerRequests["tracker:view"](req, webContentsId),
+  "tracker:connect": (req, { webContentsId }) =>
+    trackerRequests["tracker:connect"](req, webContentsId),
+  "tracker:disconnect": (req, { webContentsId }) =>
+    trackerRequests["tracker:disconnect"](req, webContentsId),
+  "tracker:create": (req, { webContentsId }) =>
+    trackerRequests["tracker:create"](req, webContentsId),
+  "tracker:set-status": (req, { webContentsId }) =>
+    trackerRequests["tracker:set-status"](req, webContentsId),
+  "tracker:search": (req, { webContentsId }) =>
+    trackerRequests["tracker:search"](req, webContentsId),
+  "tracker:set-home": (req, { webContentsId }) =>
+    trackerRequests["tracker:set-home"](req, webContentsId),
+  "tracker:sync": (req, { webContentsId }) => trackerRequests["tracker:sync"](req, webContentsId),
   "link:open-external": async ({ url }) => {
     // The web, mail, Claude and Obsidian: a link in a doc never runs anything on this Mac.
     if (!opensOutside(url)) return { ok: false };
@@ -3853,78 +3749,23 @@ void app.whenReady().then(async () => {
   const sendToFolder = (f: string, event: "tracker:changed", payload: Record<string, never>) => {
     for (const [id, win] of windows) if (folders.current(id)?.path === f) send(win, event, payload);
   };
-  trackers = new Trackers({
-    running: (f) => plugins.trackers(f),
-    docs: (f) => {
-      const at = folderAt(f);
-      return at?.mode === "writable" ? at.docs : [];
+  trackers = folderTrackers({
+    plugins: () => plugins,
+    folderAt,
+    device: () => device,
+    dataDir: app.getPath("userData"),
+    inOrder: mapInOrder,
+    wrote: (at, rel, text) => {
+      void versionsFor(at)?.saved(rel, text);
+      threadsFor(at)?.ownWrite(rel, text);
     },
-    read: readLinked,
-    write: (f, rel, statuses) =>
-      mapInOrder(`${f}\u0000${rel}`, async () => {
-        const at = folderAt(f);
-        if (at?.mode !== "writable" || !at.docs.includes(rel)) return false;
-        const r = await writeIssueMarks(f, rel, statuses);
-        if (r.text === null) return false;
-        // A page that has the doc open takes it as a change made outside it.
-        void versionsFor(at)?.saved(rel, r.text);
-        threadsFor(at)?.ownWrite(rel, r.text);
-        return true;
-      }),
     changed: (f) => {
       sendToFolder(f, "tracker:changed", {});
-    },
-    home: (f, plugin) => {
-      const id = plugins.kept(f, plugin, "home");
-      const name = plugins.kept(f, plugin, "homeName");
-      const by = plugins.kept(f, plugin, "homeBy");
-      return typeof id === "string" && id
-        ? { id, name: typeof name === "string" ? name : id, by: typeof by === "string" ? by : "" }
-        : null;
-    },
-    setHome: async (f, plugin, home) => {
-      await plugins.setValue(f, plugin, "home", home.id);
-      await plugins.setValue(f, plugin, "homeName", home.name);
-      await plugins.setValue(f, plugin, "homeBy", home.by);
-    },
-    ownerKey: async (f, person) => {
-      const name = person.name.trim().toLowerCase();
-      const hit = (await peopleIn(f)).find(
-        (p) => p.name.toLowerCase() === name || p.key.toLowerCase() === name,
-      );
-      if (hit) return hit.key;
-      // Someone not in the space yet comes in, as the team's people do.
-      if (!device || folderAt(f)?.mode !== "writable" || !ownerWritable(person.name)) return null;
-      await setPerson(f, device, person.name.trim(), null);
-      return person.name.trim();
-    },
-    ownerPerson: async (f, key) => {
-      const hit = (await peopleIn(f)).find((p) => p.key === key);
-      return { name: hit?.name ?? key, email: null };
-    },
-    loadAgreed: async (f) => {
-      const file = trackerAgreedFile(f);
-      return JSON.parse(await readFile(file, "utf8")) as Record<string, never>;
-    },
-    saveAgreed: async (f, agreed) => {
-      const file = trackerAgreedFile(f);
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, JSON.stringify(agreed));
     },
     told: (f, text) => {
       for (const [id, win] of windows)
         if (folders.current(id)?.path === f)
           send(win, "plugin:notify", { plugin: "", text, tone: "info" });
-    },
-    addPeople: async (f, names) => {
-      if (!device || folderAt(f)?.mode !== "writable") return;
-      const known = new Set(
-        (await peopleIn(f)).flatMap((p) => [p.name.toLowerCase(), p.key.toLowerCase()]),
-      );
-      // A name that can't be an owner mark (an email) isn't brought in: tasks couldn't be theirs.
-      for (const name of names)
-        if (!known.has(name.toLowerCase()) && ownerWritable(name))
-          await setPerson(f, device, name, null);
     },
   });
   // A folder's linked issues are read again every five minutes and when its window comes forward.

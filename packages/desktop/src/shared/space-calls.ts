@@ -82,6 +82,19 @@ export const FOLDER_CALLS = [
 ] as const satisfies readonly Channel[];
 export type FolderCall = (typeof FOLDER_CALLS)[number];
 
+/** Task trackers, such as Linear: headings linked to issues (folder-trackers.ts). */
+export const TRACKER_CALLS = [
+  "tracker:view",
+  "tracker:connect",
+  "tracker:disconnect",
+  "tracker:create",
+  "tracker:set-status",
+  "tracker:search",
+  "tracker:set-home",
+  "tracker:sync",
+] as const satisfies readonly Channel[];
+export type TrackerCall = (typeof TRACKER_CALLS)[number];
+
 /**
  * The Mac app's requests Anur Connect answers for the web map (Design - Web
  * Spaces), by their own names: its agent host answers these, and its own
@@ -114,6 +127,7 @@ export const HOST_SPACE_CALLS = [
   ...THREAD_CALLS,
   ...KEPT_CALLS,
   ...PLUGIN_CALLS,
+  ...TRACKER_CALLS,
   ...FOLDER_CALLS,
 ] as const satisfies readonly Channel[];
 

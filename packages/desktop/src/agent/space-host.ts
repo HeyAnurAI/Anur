@@ -10,11 +10,13 @@ import {
   FOLDER_CALLS,
   HOST_SPACE_CALLS,
   PLUGIN_CALLS,
+  TRACKER_CALLS,
   KEPT_CALLS,
   THREAD_CALLS,
   type FolderCall,
   type KeptCall,
   type PluginCall,
+  type TrackerCall,
   type ThreadCall,
 } from "../shared/space-calls.ts";
 import { guarded, IpcRefused, type Handler } from "../main/ipc.ts";
@@ -35,6 +37,7 @@ import { Journal } from "../main/folder/journal.ts";
 import { RecoveryStore } from "../main/folder/recovery.ts";
 import { FolderPlugins, pluginRequests } from "../main/plugins/folder-plugins.ts";
 import { Plugins } from "../main/plugins/plugins.ts";
+import { folderTrackers, newIssueFrom, trackerRequests } from "../main/trackers/folder-trackers.ts";
 import { PluginSecrets, type Lock } from "../main/plugins/secrets.ts";
 import { loginPath } from "./find-claude.ts";
 import {
@@ -148,6 +151,12 @@ export function spaceHost(options: {
     wrote: (folder, rel, text) => {
       threads.get(folder.path)?.ownWrite(rel, text);
     },
+    saved: (folder, request) => {
+      // Anur's own save: never flagged as a change made during a chat's turn.
+      threads.get(folder.path)?.ownWrite(request.path, request.text);
+      // A linked heading's marks or name may have changed: its issue hears in seconds.
+      if (request.text.includes("](https://")) trackers.soon(folder.path);
+    },
   });
 
   /** Each open folder's chats, as the Mac app keeps one Threads a folder (main's threadsFor). */
@@ -238,6 +247,18 @@ export function spaceHost(options: {
         return client === null ? null : folders.current(client);
       },
       committed: committedOf(at),
+      // An agent's marks on a linked task reach its tracker in seconds, as the page's do.
+      marksWritten: (_rel, text) => {
+        if (text.includes("](https://")) trackers.soon(at);
+      },
+      newIssue: async (rel, text, place) => {
+        const made = await trackers.createInHome(
+          at,
+          place.at(-1) ?? "Task",
+          await newIssueFrom(at, { doc: rel, text, path: [...place] }),
+        );
+        return made.url;
+      },
       plugins: folderPlugins.forThreads(at),
       people: async () => ({ me: await personName(at, null), byDevice: await namesOf(at) }),
     });
@@ -317,12 +338,45 @@ export function spaceHost(options: {
       });
     },
     secret: (plugin) => (secrets ?? noSecrets).of(plugin),
+    trackersChanged: (f) => {
+      void trackers.sync(f, true);
+      toPage(f, "tracker:changed", {});
+    },
     // A sign-in page on the web, never anything on this Mac.
     openExternal: async (url) => {
       if (/^https:\/\//.test(url)) await (options.openExternal ?? openOnMac)(url);
     },
   });
   const folderPlugins = new FolderPlugins(() => plugins);
+  /** Task trackers, such as Linear, as the Mac app keeps them (folder-trackers.ts). */
+  const trackers = folderTrackers({
+    plugins: () => plugins,
+    folderAt: (f) => {
+      const client = pageOf(f);
+      return client === null ? null : folders.current(client);
+    },
+    device: () => device,
+    dataDir,
+    inOrder: space.mapInOrder,
+    wrote: (at, rel, text) => {
+      void versionsFor(at)?.saved(rel, text);
+      threads.get(at.path)?.ownWrite(rel, text);
+    },
+    changed: (f) => {
+      toPage(f, "tracker:changed", {});
+    },
+    told: (f, text) => {
+      toPage(f, "plugin:notify", { plugin: "", text, tone: "info" });
+    },
+  });
+  const trackerCalls = trackerRequests({
+    folderOf: (client) => folders.current(client),
+    trackers: () => trackers,
+    personName: (folder) => personName(folder.path, null),
+    peopleChanged: (client) => {
+      out({ type: "space-event", client, event: "people:changed", payload: {} });
+    },
+  });
   const pluginCalls = pluginRequests({
     folderOf: (client) => folders.current(client),
     folderPlugins,
@@ -333,8 +387,10 @@ export function spaceHost(options: {
     const was = openPaths.get(client);
     if (now) openPaths.set(client, now.path);
     else openPaths.delete(client);
-    if (was && was !== now?.path && ![...openPaths.values()].includes(was))
+    if (was && was !== now?.path && ![...openPaths.values()].includes(was)) {
       void plugins.closeFolder(was).catch(() => undefined);
+      trackers.forget(was);
+    }
     if (now && now.path !== was && now.mode === "writable" && options.plugins)
       void plugins.startFolder(now.path).catch(() => undefined);
   }
@@ -345,6 +401,10 @@ export function spaceHost(options: {
     };
     setTimeout(update, 30_000).unref();
     setInterval(update, 6 * 60 * 60 * 1000).unref();
+    // A folder's linked issues are read again every five minutes while a page has it open.
+    setInterval(() => {
+      for (const f of new Set(openPaths.values())) if (trackers.has(f)) void trackers.sync(f);
+    }, 5 * 60_000).unref();
   }
   const keptRequests = {
     ...decisionRequests({
@@ -423,7 +483,9 @@ export function spaceHost(options: {
   }
 
   const handlers: {
-    [C in Exclude<HostChannel, ThreadCall | KeptCall | FolderCall | PluginCall>]: Handler<C>;
+    [
+      C in Exclude<HostChannel, ThreadCall | KeptCall | FolderCall | PluginCall | TrackerCall>
+    ]: Handler<C>;
   } = {
     "folder:current": (req, { webContentsId }) =>
       space.handlers["folder:current"](req, webContentsId),
@@ -477,6 +539,13 @@ export function spaceHost(options: {
         c,
         (req: never, { webContentsId }: { webContentsId: number }) =>
           (otherRequests[c] as (r: never, client: number) => unknown)(req, webContentsId),
+      ]),
+    ),
+    ...Object.fromEntries(
+      TRACKER_CALLS.map((c) => [
+        c,
+        (req: never, { webContentsId }: { webContentsId: number }) =>
+          (trackerCalls[c] as (r: never, client: number) => unknown)(req, webContentsId),
       ]),
     ),
     ...Object.fromEntries(

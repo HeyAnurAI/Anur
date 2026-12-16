@@ -398,6 +398,19 @@ describe("a doc's ink, widths, recovery and links, as the Mac app answers them",
   });
 });
 
+describe("task trackers, as the Mac app keeps them", () => {
+  it("answers a map's linked issues, and a tracker that isn't installed, as the Mac app does", async () => {
+    await choose(trip);
+    expect(
+      (await call("tracker:view", { urls: ["https://linear.app/acme/issue/ACM-1"] })).response,
+    ).toMatchObject({ trackers: [] });
+    expect((await call("tracker:sync", {})).response).toEqual({ ok: false });
+    expect((await call("tracker:search", { plugin: "linear", query: "x" })).response).toMatchObject(
+      { issues: [] },
+    );
+  });
+});
+
 describe("plugins, as the Mac app lists them", () => {
   it("lists the core plugins for the page's folder, and no statuses yet", async () => {
     await choose(trip);
