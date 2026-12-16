@@ -5,6 +5,7 @@ import { THREAD_SESSION_ENV } from "@anur/system";
 import { readFile } from "node:fs/promises";
 import {
   atLeast,
+  BARE_SYSTEM,
   claudeCode,
   grok,
   grokToolTitle,
@@ -95,6 +96,39 @@ describe("the Claude Code adapter", () => {
     expect(options(["Read", "Edit"]).tools).toEqual(["Read", "Edit"]);
     expect(options(null)).not.toHaveProperty("tools");
     expect(options()).not.toHaveProperty("tools");
+  });
+
+  it("runs a bare question on its own system prompt, without the person's settings or MCP servers, hook kept", () => {
+    const adapter = claudeCode({
+      node: "/x/node",
+      adapter: "/x/adapter.js",
+      adapterVersion: "0.0.0",
+      nodeEnv: {},
+      locate: () => Promise.resolve({ claude: "/x/claude", version: "2.1.0", path: "/usr/bin" }),
+    });
+    const guard = {
+      hook: { command: "/usr/bin/env", args: [] },
+      config: "/x/c.json",
+      anurDir: "/v/.anur",
+      copies: "/x/copies",
+    };
+    type Meta = {
+      systemPrompt?: unknown;
+      claudeCode: { options: Record<string, unknown> & { settings: { hooks: object } } };
+    };
+    const bare = adapter.sessionMeta(guard, [], { bare: true }) as Meta;
+    expect(bare.systemPrompt).toBe(BARE_SYSTEM);
+    expect(bare.claudeCode.options).toMatchObject({
+      tools: [],
+      settingSources: [],
+      strictMcpConfig: true,
+    });
+    expect(bare.claudeCode.options.settings.hooks).toHaveProperty("SessionStart");
+    const own = adapter.sessionMeta(guard, [], { bare: true, system: "Name it." }) as Meta;
+    expect(own.systemPrompt).toBe("Name it.");
+    const plain = adapter.sessionMeta(guard, null) as Meta;
+    expect(plain.claudeCode.options).not.toHaveProperty("settingSources");
+    expect(plain.claudeCode.options).not.toHaveProperty("strictMcpConfig");
   });
 
   it("appends a session's system prompt and lets its own tools run without asking (34.11)", () => {

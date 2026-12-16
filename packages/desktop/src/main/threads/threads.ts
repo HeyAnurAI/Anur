@@ -1877,8 +1877,9 @@ export class Threads {
     const thread = `ask-${randomBytes(6).toString("hex")}`;
     const turn = randomBytes(6).toString("hex");
     const full = await this.spec(thread, this.d.defaultAgent(), null);
-    // Bare: none of the agent's tools nor Anur's, so it answers from the prompt alone.
-    const spec = bare ? { ...full, tools: [], mcp: null } : full;
+    // Bare: no tools, no MCP servers, none of the person's settings or CLAUDE.md, and a
+    // one-line system prompt, so it answers from the prompt alone at a fraction of the tokens.
+    const spec = bare ? { ...full, tools: [], mcp: null, bare: true } : full;
     return new Promise((resolve, reject) => {
       let out = "";
       const finish = () => {

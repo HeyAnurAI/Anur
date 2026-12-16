@@ -35,6 +35,12 @@ export type SessionSpec = {
   system?: string | null;
   /** Tools that never ask the person first, such as the map's own, which ⌘Z takes back (34.11). */
   allow?: readonly string[] | null;
+  /**
+   * A one-off question Anur asks, such as a chat's name: answered from the prompt alone,
+   * without the person's settings, CLAUDE.md, plugins or MCP servers, and with `system`
+   * in place of the agent's own system prompt. Anur's hook still runs.
+   */
+  bare?: boolean;
 };
 
 /** A choice the agent offers for its session, such as its mode or its model (3.5). */
