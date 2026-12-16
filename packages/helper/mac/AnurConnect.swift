@@ -90,7 +90,7 @@ final class Connect: NSObject, NSApplicationDelegate {
         let x = sin(inc) * cos(golden * Double(i)), y = sin(inc) * sin(golden * Double(i)), z = cos(inc)
         let x1 = x * cos(ry) - z * sin(ry), z1 = x * sin(ry) + z * cos(ry)
         let y2 = y * cos(rx) - z1 * sin(rx), d = (y * sin(rx) + z1 * cos(rx) + 1) / 2
-        dots.append((8 + x1 * 6.4, 8 + y2 * 6.4, 0.3 + d * 0.6, 0.3 + d * 0.7))
+        dots.append((8 + x1 * 7.2, 8 + y2 * 7.2, 0.35 + d * 0.65, 0.45 + d * 0.55))
       }
       for dot in dots.sorted(by: { $0.o < $1.o }) {
         NSColor.black.withAlphaComponent(dot.o).setFill()

@@ -211,7 +211,7 @@ const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
     const z1 = x * Math.sin(ry) + z * Math.cos(ry);
     const y2 = y * Math.cos(rx) - z1 * Math.sin(rx);
     const d = (y * Math.sin(rx) + z1 * Math.cos(rx) + 1) / 2;
-    return [8 + x1 * 6.4, 8 + y2 * 6.4, 0.3 + d * 0.6, 0.3 + d * 0.7] as [
+    return [8 + x1 * 7.2, 8 + y2 * 7.2, 0.35 + d * 0.65, 0.45 + d * 0.55] as [
       number,
       number,
       number,
