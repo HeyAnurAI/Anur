@@ -173,102 +173,14 @@ export function installBridge(
       return { ok: true };
     },
     // The desktop's side chat, served here (32.3): the same requests, the same views.
-    "thread:list": () => ({ threads: session.views() }),
-    "thread:start": (r: {
-      text: string;
-      section: { index: number; path: string[] };
-      message: string;
-      purpose?: "build" | "check";
-      asked?: boolean;
-      plan?: boolean;
-      options?: { id: string; value: string }[];
-      agent?: string;
-      voice?: boolean;
-      seen?: string;
-      style?: string;
-    }) => {
-      const made = session.startThread({ ...r, ...r.section });
-      return typeof made === "string"
-        ? { kind: "refused", reason: made }
-        : { kind: "started", thread: made };
-    },
-    "thread:send": (r: {
-      thread: string;
-      message: string;
-      voice?: boolean;
-      seen?: string;
-      runs?: string;
-      style?: string;
-      agent?: string;
-      options?: { id: string; value: string }[];
-    }) => {
-      // Said aloud, as the Mac app sends it: the voice ask, and what changed on the map.
-      const why = r.voice
-        ? session.replyByVoice(r.thread, r.message, r)
-        : session.reply(r.thread, r.message);
-      return why ? { kind: "refused", reason: why } : { kind: "sent" };
-    },
-    "thread:stop": ({ thread }: { thread: string }) => {
-      session.stop(thread);
-      return {};
-    },
-    "thread:close": ({ thread, closed }: { thread: string; closed: boolean }) => {
-      session.close(thread, closed);
-      return { ok: true };
-    },
     "thread:open-in-claude": () => ({ ok: false }),
-    "thread:rename": ({ thread, title }: { thread: string; title: string }) => {
-      session.rename(thread, title);
-      return { ok: true };
-    },
-    "thread:delete": ({ thread }: { thread: string }) => {
-      session.deleteThread(thread);
-      return { kind: "deleted" };
-    },
-    "thread:use-option": ({ thread, option }: { thread: string; option: string }) => {
-      session.used(thread, option, true);
-      return { ok: true };
-    },
-    "thread:unuse-option": ({ thread, option }: { thread: string; option: string }) => {
-      session.used(thread, option, false);
-      return { ok: true };
-    },
-    "thread:skip-option": (r: { thread: string; option: string; skip: boolean }) => {
-      session.skipped(r.thread, r.option, r.skip);
-      return { ok: true };
-    },
-    "thread:explore-option": (r: {
-      thread: string;
-      option: string;
-      ask?: string;
-      options?: { id: string; value: string }[];
-    }) => {
-      const made = session.explore(r.thread, r.option, r.ask?.trim() || null, r.options);
-      return typeof made === "string"
-        ? { kind: "refused", reason: made }
-        : { kind: "started", thread: made };
-    },
-    "thread:option": ({ thread, id, value }: { thread: string; id: string; value: string }) => {
-      session.pick(thread, id, value);
-      return {};
-    },
-    "thread:agent": ({ thread, agent }: { thread: string; agent: string }) => {
-      session.threadAgent(thread, agent);
-      return {};
-    },
-    "thread:permission": ({ request, option }: { request: string; option: string | null }) => {
-      session.answer(request, option);
-      return {};
-    },
     // What the Mac keeps on disk, which the web map has none of: answered as nothing, and hidden.
-    "thread:recent": () => ({ threads: [] }),
     "thread:undo-all": () => ({ kind: "failed", reason: "The web map can't do that." }),
     "thread:undo-created": () => ({ ok: false }),
     "thread:page-back": () => ({ ok: false }),
     "thread:auto-undo": () => ({ ok: false }),
     "thread:auto-used": () => ({ ok: false }),
     "thread:auto-taken-back": () => ({ ok: false }),
-    "thread:lands": () => ({ lands: [] }),
     "findings:list": () => ({ findings: [] }),
     "finding:decide": () => ({ ok: false }),
     "decision:revise": () => ({ ok: false }),
@@ -280,7 +192,6 @@ export function installBridge(
     "links:of": () => ({ out: [], into: [] }),
     "history:list": () => ({ entries: [] }),
     // The agent's edits land, or wait as options: nothing previews.
-    "preview:list": () => ({ previews: [] }),
     "features:get": () => ({ links: false, history: false, actions: true }),
     // Linear signs in and syncs on the Mac: here a linked task shows its number and opens it.
     // The agents Anur Connect can run on this Mac, each switched on or off there (34.5).

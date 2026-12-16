@@ -1,7 +1,7 @@
 // First of all: a check run's home folder is a stand-in before any module reads it.
 import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
-import { voiceMessage, voiceTold } from "../shared/voice-ask.ts";
+import { voiceTold } from "../shared/voice-ask.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { MOONSHINE_DIR, moonshine } from "./voice/hear-moonshine.ts";
 import { preferApple } from "./voice/hear-apple.ts";
@@ -39,14 +39,7 @@ import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  FORMAT_VERSION,
-  PreviewPart,
-  docsBefore,
-  isWorkRule,
-  readAnurLink,
-  teamEntries,
-} from "@anur/core";
+import { FORMAT_VERSION, docsBefore, isWorkRule, readAnurLink, teamEntries } from "@anur/core";
 import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
 import { TEMPLATE_FOLDER, TEMPLATES_MAX } from "../shared/templates.ts";
 import type { SessionOption } from "../agent/protocol.ts";
@@ -145,7 +138,7 @@ import { FILES_TYPE, filePathsPlist, readFilePaths } from "./folder/finder-clipb
 import { agentMemoryMb } from "./threads/agent-memory.ts";
 import { docFromText, obsidianVaults, resolveIncoming } from "./folder/incoming.ts";
 import { planLinkUpdates } from "./folder/link-updates.ts";
-import { openDoc } from "./folder/open-doc.ts";
+import { threadRequests as threadRequestsFor } from "./threads/thread-requests.ts";
 import { movedScope, type Move } from "./folder/outside-moves.ts";
 import { SpaceRequests } from "./folder/space-requests.ts";
 import { Journal } from "./folder/journal.ts";
@@ -222,6 +215,7 @@ import { folderFor } from "./open-file.ts";
 import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
 import { AgentHub, hookEntry, hostEntry } from "./threads/hub.ts";
+import { electronHost } from "./threads/hub-electron.ts";
 import { IndexProcess, indexEntry } from "./index-process/client.ts";
 import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
@@ -402,7 +396,6 @@ const voiceOf = voiceCalls(() => voice);
 let endStartupProfile: () => void = () => undefined;
 /** What each voice chat was last told of the map: told again only when it changes (shared/voice-ask.ts). */
 const told = voiceTold();
-const newly = told.newly;
 /** The folders' task trackers, such as Linear, and the headings kept in step with them. */
 let trackers: Trackers;
 /**
@@ -640,7 +633,7 @@ onSyncedHome((synced) => {
 /** The agent host, shared by every window; started when a thread first needs it (3.1). */
 let choices: AgentChoices;
 const hub = new AgentHub(
-  hostEntry(here),
+  electronHost(hostEntry(here)),
   (status) => {
     for (const win of windows.values()) send(win, "agent:status", status);
   },
@@ -1711,6 +1704,18 @@ async function newFolder(win: BrowserWindow): Promise<OpenOutcome | { kind: "can
   return outcome;
 }
 
+/** A chat's requests, served the same way in Anur Connect (thread-requests.ts). */
+const threadRequests = threadRequestsFor({
+  folderOf: (win) => folders.current(win),
+  threadsFor,
+  versionsFor,
+  threadable,
+  permission: (request, option) => {
+    hub.send({ type: "permission", request, option });
+  },
+  told,
+});
+
 /** A doc map's saves and reads, in the order asked. */
 const mapInOrder = inOrder();
 
@@ -2067,28 +2072,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     await shell.openExternal(claudeAppLink(at.cwd, at.session));
     return { ok: true };
   },
-  "thread:rename": async ({ thread, path: rel, text, title }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return { ok: t ? await t.rename(rel, text, thread, title) : false };
-  },
-  "thread:close": async ({ thread, path: rel, text, closed }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return { ok: t ? await t.setClosed(rel, text, thread, closed) : false };
-  },
-  "thread:private": async ({ thread, path: rel, text, private: on }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return t
-      ? t.setPrivate(rel, text, thread, on)
-      : { kind: "refused", reason: "No folder is open." };
-  },
-  "thread:delete": async ({ thread }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return t ? t.deleteThread(thread) : { kind: "refused", reason: "No folder is open." };
-  },
+  "thread:rename": (req, { webContentsId }) => threadRequests["thread:rename"](req, webContentsId),
+  "thread:close": (req, { webContentsId }) => threadRequests["thread:close"](req, webContentsId),
+  "thread:private": (req, { webContentsId }) =>
+    threadRequests["thread:private"](req, webContentsId),
+  "thread:delete": (req, { webContentsId }) => threadRequests["thread:delete"](req, webContentsId),
   "storage:read": async (_, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder || !device || folder.mode !== "writable")
@@ -2993,18 +2981,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const id = agent ?? appSettings.get().defaultAgent;
     return connect ? hub.connect(id) : hub.status(id);
   },
-  "thread:list": async ({ path: doc, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return { threads: t ? await t.list(doc, text) : [] };
-  },
-  "thread:recent": async ({ all }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return {
-      threads: t ? await (all ? t.recent(Number.POSITIVE_INFINITY, true) : t.recent()) : [],
-    };
-  },
+  "thread:list": (req, { webContentsId }) => threadRequests["thread:list"](req, webContentsId),
+  "thread:recent": (req, { webContentsId }) => threadRequests["thread:recent"](req, webContentsId),
   "tasks:mine": async (_, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { tasks: [], closed: [] };
@@ -3137,151 +3115,16 @@ const handlers: { [C in Channel]: Handler<C> } = {
     const cwd = folders.current(webContentsId)?.path ?? probeFolder();
     return { options: await hub.choicesWith(agent, cwd, picks) };
   },
-  "thread:start": async (
-    {
-      path: doc,
-      text,
-      section,
-      message,
-      agent,
-      options,
-      purpose,
-      branch,
-      files,
-      fromAction,
-      asked,
-      plan,
-      earlier,
-      voice: byVoice,
-      page: onPage,
-      seen,
-      style,
-      private: privately,
-      privateLocked,
-      about,
-    },
-    { webContentsId },
-  ) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !threadable(folder, doc))
-      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
-    const r = await t.start(
-      doc,
-      text,
-      section,
-      message,
-      agent,
-      options,
-      purpose,
-      branch,
-      files ?? [],
-      undefined,
-      asked ?? false,
-      plan ?? false,
-      earlier ?? [],
-      byVoice ? { seen: seen ?? "", style, page: onPage ?? false } : false,
-      privateLocked ? "locked" : (privately ?? false),
-      about,
-    );
-    if (byVoice && r.kind === "started") told.started(r.thread.id, seen ?? "");
-    // A proposed action run from the map: its box points at the Build now.
-    if (fromAction && r.kind === "started")
-      await t.actionRun(doc, text, fromAction.thread, fromAction.action, r.thread.id);
-    return r;
-  },
-  "thread:send": async (
-    {
-      thread,
-      path: doc,
-      text,
-      message,
-      files,
-      voice: byVoice,
-      page: onPage,
-      agent,
-      options,
-      seen,
-      runs,
-      style,
-    },
-    { webContentsId },
-  ) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !threadable(folder, doc))
-      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
-    // Sent with no page in front (a queued message): the doc as saved, which the page saved first.
-    const saved = text === undefined ? await openDoc(folder, doc) : null;
-    if (saved && saved.kind !== "doc") return { kind: "refused", reason: saved.reason };
-    const docNow = saved?.text ?? text ?? "";
-    if (files?.length) await t.attach(doc, docNow, thread, files);
-    if (byVoice && agent) t.voiceTakes(thread, agent, options ?? []);
-    // Said aloud: the agent is reminded its answer is heard, and the chat shows only the words said.
-    return byVoice
-      ? t.send(
-          thread,
-          doc,
-          docNow,
-          voiceMessage(
-            message,
-            newly(thread, "seen", seen),
-            newly(thread, "runs", runs),
-            style,
-            onPage ?? false,
-          ),
-          undefined,
-          undefined,
-          message,
-        )
-      : t.send(thread, doc, docNow, message);
-  },
-  "preview:list": async ({ path: doc, text }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return { previews: t ? await t.listPreviews(doc, text) : [] };
-  },
-  "preview:update": async ({ path: doc, text, thread, parts }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (t && folder?.docs.includes(doc))
-      await t.updatePreview(doc, text, thread, PreviewPart.array().parse(parts));
-    return {};
-  },
-  "preview:unsaved": async ({ path: doc, text, proposed }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !folder.docs.includes(doc)) return { ok: false };
-    return { ok: await t.keepUnsaved(doc, text, proposed) };
-  },
-  "preview:apply": async ({ path: doc, text, thread, section, applied }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const ids = folder ? versionsFor(folder) : null;
-    if (!folder || !ids || !folder.docs.includes(doc))
-      return { kind: "refused", reason: "This folder is read-only." };
-    const at = await ids.locate(doc, text);
-    const i = at ? at.ids.indexOf(section as never) : -1;
-    if (!at || i < 0) return { kind: "refused", reason: "That section is gone." };
-    await ids.applied(
-      doc,
-      at.ids[i] as never,
-      applied,
-      at.tree.sections[i]?.path ?? [],
-      `p${thread}`,
-      thread,
-    );
-    return { kind: "ok" };
-  },
-  "thread:agent": ({ thread, agent }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) threadsFor(folder)?.setAgent(thread, agent);
-    return {};
-  },
-  "thread:option": ({ thread, id, value }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) threadsFor(folder)?.setOption(thread, id, value);
-    return {};
-  },
+  "thread:start": (req, { webContentsId }) => threadRequests["thread:start"](req, webContentsId),
+  "thread:send": (req, { webContentsId }) => threadRequests["thread:send"](req, webContentsId),
+  "preview:list": (req, { webContentsId }) => threadRequests["preview:list"](req, webContentsId),
+  "preview:update": (req, { webContentsId }) =>
+    threadRequests["preview:update"](req, webContentsId),
+  "preview:unsaved": (req, { webContentsId }) =>
+    threadRequests["preview:unsaved"](req, webContentsId),
+  "preview:apply": (req, { webContentsId }) => threadRequests["preview:apply"](req, webContentsId),
+  "thread:agent": (req, { webContentsId }) => threadRequests["thread:agent"](req, webContentsId),
+  "thread:option": (req, { webContentsId }) => threadRequests["thread:option"](req, webContentsId),
   "history:list": async ({ path: rel, text, section }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const v = folder ? versionsFor(folder) : null;
@@ -3718,48 +3561,18 @@ const handlers: { [C in Channel]: Handler<C> } = {
       return { kind: "failed", reason: e instanceof Error ? e.message : String(e) };
     }
   },
-  "thread:skip-option": async ({ thread, path: rel, text, option, skip }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !threadable(folder, rel)) return { ok: false };
-    return { ok: await t.skipOption(rel, text, thread, option, skip) };
-  },
-  "thread:explore-option": async (
-    { thread, path: rel, text, option, ask, agent, options, files },
-    { webContentsId },
-  ) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!folder || !t || !threadable(folder, rel))
-      return { kind: "refused", reason: "Chats need a doc in a folder Anur can write to." };
-    return t.exploreOption(rel, text, thread, option, ask, { agent, options, files });
-  },
-  "thread:unuse-option": async ({ thread, path: rel, text, option }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    return { ok: t ? await t.unuseOption(rel, text, thread, option) : false };
-  },
-  "thread:use-option": async ({ thread, path: rel, text, option, how }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    const t = folder ? threadsFor(folder) : null;
-    if (!t) return { ok: false };
-    return { ok: await t.useOption(rel, text, thread, option, how) };
-  },
-  "thread:lands": ({ threads }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    return { lands: folder ? (threadsFor(folder)?.landing(threads) ?? []) : [] };
-  },
-  "thread:stop": ({ thread }, { webContentsId }) => {
-    const folder = folders.current(webContentsId);
-    if (folder) threadsFor(folder)?.stop(thread);
-    return {};
-  },
-  "thread:permission": ({ request, option }, { webContentsId }) => {
-    hub.send({ type: "permission", request, option });
-    const folder = folders.current(webContentsId);
-    if (folder) threadsFor(folder)?.answered(request);
-    return {};
-  },
+  "thread:skip-option": (req, { webContentsId }) =>
+    threadRequests["thread:skip-option"](req, webContentsId),
+  "thread:explore-option": (req, { webContentsId }) =>
+    threadRequests["thread:explore-option"](req, webContentsId),
+  "thread:unuse-option": (req, { webContentsId }) =>
+    threadRequests["thread:unuse-option"](req, webContentsId),
+  "thread:use-option": (req, { webContentsId }) =>
+    threadRequests["thread:use-option"](req, webContentsId),
+  "thread:lands": (req, { webContentsId }) => threadRequests["thread:lands"](req, webContentsId),
+  "thread:stop": (req, { webContentsId }) => threadRequests["thread:stop"](req, webContentsId),
+  "thread:permission": (req, { webContentsId }) =>
+    threadRequests["thread:permission"](req, webContentsId),
 };
 
 /** What's slow after launch, all session, as `[slow]` lines (session-watch.ts). */

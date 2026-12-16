@@ -232,5 +232,10 @@ describe("how an agent starts Anur's hook", () => {
       command: "C:\\A\\Anur.exe",
       args: ["C:\\A\\hook.js", "C:\\c.json"],
     });
+    // Anur Connect's host is a Bun program: Bun's own setting runs it as Node.
+    expect(hookCommand("/C/host", "/C/hook.js", "/c.json", "darwin", { BUN_BE_BUN: "1" })).toEqual({
+      command: "/usr/bin/env",
+      args: ["BUN_BE_BUN=1", "/C/host", "/C/hook.js", "/c.json"],
+    });
   });
 });

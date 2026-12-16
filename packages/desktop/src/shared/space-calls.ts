@@ -1,5 +1,31 @@
 import type { Channel } from "./ipc-contract.ts";
 
+/** A chat's requests: Connect runs the folder's chats as the Mac app does (threads/thread-requests.ts). */
+export const THREAD_CALLS = [
+  "thread:list",
+  "thread:recent",
+  "thread:start",
+  "thread:send",
+  "thread:stop",
+  "thread:permission",
+  "thread:agent",
+  "thread:option",
+  "thread:rename",
+  "thread:close",
+  "thread:private",
+  "thread:delete",
+  "thread:lands",
+  "thread:skip-option",
+  "thread:explore-option",
+  "thread:unuse-option",
+  "thread:use-option",
+  "preview:list",
+  "preview:update",
+  "preview:unsaved",
+  "preview:apply",
+] as const satisfies readonly Channel[];
+export type ThreadCall = (typeof THREAD_CALLS)[number];
+
 /**
  * The Mac app's requests Anur Connect answers for the web map (Design - Web
  * Spaces), by their own names: its agent host answers these, and its own
@@ -24,6 +50,7 @@ export const HOST_SPACE_CALLS = [
   "map:read",
   "map:mark",
   "map:save",
+  ...THREAD_CALLS,
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */

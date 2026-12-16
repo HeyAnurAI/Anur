@@ -11,7 +11,8 @@ page (static) ── WebSocket on 127.0.0.1 ── Anur Connect ── agent hos
 - `src/main.tsx` starts it as the Mac app's window starts, with the web's bridge (`bridge.ts`) as its `window.anur`: the Mac app's requests go to Connect by their own names, and the web answers the rest it can.
 - Until Connect answers, the page shows the Connect screen (`Connect.tsx`): Download for Mac, Open Anur Connect. The web maps only through Connect.
 - `app:info` says `platform: "web"`, and `renderer/src/web-host.ts` is where the interface differs on the web: its Settings, private chats, no Finder.
-- Requests that belong to one doc on the Mac and aren't served through Connect yet (people, previews, chats) answer as the Mac app does with nothing kept; chats say they come in a later step.
+- A doc's chats run in Connect's agent host as the Mac app's main runs them: one `Threads` a folder (`agent/space-host.ts`), the same request handlers (`main/threads/thread-requests.ts`), and the hub linked to the host in the same process (`HostLink`, `threads/hub.ts`). Chats are private on the web, kept in Connect's data folder.
+- Requests that belong to one doc on the Mac and aren't served through Connect yet (people, ink, tasks, decisions, undo) answer as the Mac app does with nothing kept.
 - `window.anurUnserved()` in the console lists what the interface asked that the web doesn't answer yet.
 
 ## Run it

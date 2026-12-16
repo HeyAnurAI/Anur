@@ -1,6 +1,4 @@
 import path from "node:path";
-import { realEnv } from "../check-home.ts";
-import { app, utilityProcess, type UtilityProcess } from "electron";
 import type { AgentId } from "../../shared/agents.ts";
 import type { AgentStatus } from "../../shared/ipc-contract.ts";
 import type { AgentAuth, SessionOption, ToHost, ToMain } from "../../agent/protocol.ts";
@@ -9,14 +7,26 @@ export type SignIn = { phase: "waiting" | "failed"; url: string | null; message:
 export type AuthEvent = { agent: AgentId; auth: AgentAuth; signIn: SignIn | null };
 
 /**
- * Main's link to the agent host (Architecture, "Processes"). The host runs
- * in its own utilityProcess, started the first time a thread needs it and
- * again after it stops; main only routes its messages to the thread's folder.
+ * The way to the agent host: a message each way, and its end. In the Mac app, an
+ * Electron utilityProcess (hub-electron.ts); in Anur Connect, the host itself, in
+ * the same process (Design - Web Spaces).
+ */
+export type HostLink = {
+  post: (m: ToHost) => void;
+  onMessage: (listen: (m: ToMain) => void) => void;
+  onExit: (listen: (code: number | null) => void) => void;
+  kill: () => void;
+  pid: number | null;
+};
+
+/**
+ * The link to the agent host (Architecture, "Processes"), started the first time a
+ * thread needs it and again after it stops; it routes the host's messages to each thread.
  */
 export class AgentHub {
   /** Each agent's status, once Anur has tried to connect it. */
   private readonly statuses = new Map<AgentId, AgentStatus>();
-  private proc: UtilityProcess | null = null;
+  private proc: HostLink | null = null;
   private readonly routes = new Map<string, (m: ToMain) => void>();
   private readonly waiting = new Map<AgentId, ((s: AgentStatus) => void)[]>();
 
@@ -25,7 +35,8 @@ export class AgentHub {
   }
 
   constructor(
-    private readonly entry: string,
+    /** Starts the agent host and links to it. */
+    private readonly start: () => HostLink,
     private readonly onStatus: (s: AgentStatus) => void,
     /** An agent's choices, read before any thread of it had a session. */
     private readonly onChoices: (agent: AgentId, options: SessionOption[]) => void = () =>
@@ -50,7 +61,7 @@ export class AgentHub {
 
   setLimit(max: number): void {
     this.limit = max;
-    this.proc?.postMessage({ type: "limit", max } satisfies ToHost);
+    this.proc?.post({ type: "limit", max } satisfies ToHost);
   }
 
   private readonly auths = new Map<AgentId, AgentAuth>();
@@ -108,7 +119,7 @@ export class AgentHub {
   }
 
   send(m: ToHost): void {
-    this.process().postMessage(m);
+    this.process().post(m);
   }
 
   /** Connect the agent once; resolves with the status that follows. */
@@ -126,36 +137,13 @@ export class AgentHub {
     this.proc = null;
   }
 
-  private process(): UtilityProcess {
+  private process(): HostLink {
     if (this.proc) return this.proc;
-    const proc = utilityProcess.fork(this.entry, [], {
-      serviceName: "Anur agent host",
-      stdio: "pipe",
-      // Where agents' own files live, such as Kiro's session bindings.
-      // The app itself, not the host's helper: hooks installed in agents name main's.
-      env: {
-        // A check run's real agent turn (ANUR_SCREENSHOT_SAY, or an app eval's ANUR_CHECK_REAL_AGENT)
-        // runs as the person, signed in; everything else keeps its stand-in home (main/check-home.ts).
-        ...(process.env.ANUR_SCREENSHOT &&
-        (process.env.ANUR_SCREENSHOT_SAY || process.env.ANUR_CHECK_REAL_AGENT)
-          ? realEnv
-          : process.env),
-        ANUR_USER_DATA: app.getPath("userData"),
-        ANUR_APP_EXEC: process.execPath,
-        // Named "Anur" only when it's the released app (main's isRelease).
-        ANUR_RELEASE: app.getName() === "Anur" ? "1" : "",
-      },
-    });
-    proc.stdout?.on("data", (d: Buffer) => {
-      process.stdout.write(`[agent host] ${d.toString()}`);
-    });
-    proc.stderr?.on("data", (d: Buffer) => {
-      process.stderr.write(`[agent host] ${d.toString()}`);
-    });
-    proc.on("message", (m: ToMain) => {
+    const proc = this.start();
+    proc.onMessage((m) => {
       this.receive(m);
     });
-    proc.on("exit", (code) => {
+    proc.onExit((code) => {
       if (this.proc !== proc) return;
       this.proc = null;
       this.live = 0;
@@ -168,7 +156,7 @@ export class AgentHub {
         });
     });
     this.proc = proc;
-    proc.postMessage({ type: "limit", max: this.limit } satisfies ToHost);
+    proc.post({ type: "limit", max: this.limit } satisfies ToHost);
     return proc;
   }
 

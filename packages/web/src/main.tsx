@@ -45,19 +45,13 @@ const web = window.anur;
 /**
  * Requests that belong to one doc on the Mac, which the web map's bridge answers from its
  * one browser map. Until Connect serves them per doc, they answer as the Mac app does with
- * nothing kept: no people, no previews; chats say when they come.
+ * nothing kept: no people, no ink.
  */
-const CHATS_LATER = "Chats in a folder on the web come in the next step.";
 const PER_DOC: Record<string, () => unknown> = {
   "map:ink": () => ({ strokes: [] }),
   "map:ink-change": () => ({ ok: false }),
   "people:list": () => ({ people: [] }),
   "people:set": () => ({ ok: false }),
-  "preview:list": () => ({ previews: [] }),
-  "thread:list": () => ({ threads: [] }),
-  "thread:recent": () => ({ threads: [] }),
-  "thread:start": () => ({ kind: "refused", reason: CHATS_LATER }),
-  "thread:send": () => ({ kind: "refused", reason: CHATS_LATER }),
 };
 /** What the Mac interface asked that the web doesn't answer yet, once each, for the console. */
 const unserved = new Set<string>();
@@ -73,7 +67,6 @@ window.anur = {
       return session.call(channel as never, request as Record<string, unknown>);
     const perDoc = PER_DOC[channel];
     if (perDoc) return Promise.resolve(perDoc());
-    if (channel.startsWith("thread:")) return Promise.reject(new Error(CHATS_LATER));
     return web.call(channel as never, request as never).catch((e: unknown) => {
       if (String(e).includes("has no ") && !unserved.has(channel)) {
         unserved.add(channel);
