@@ -18,6 +18,7 @@ import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceSwitcher } from "./Spaces.tsx";
 import { SpacesStart } from "./SpacesStart.tsx";
+import { SpaceOpening } from "./SpaceOpening.tsx";
 import { NoticeBar } from "./NoticeBar.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
 import { SORTS, type Sort } from "../layout/file-tree.ts";
@@ -857,19 +858,8 @@ export function Center({
             {`${String(folder.docs.length)} Markdown files in ${folder.name}. Pick one on the left.`}
           </p>
         </div>
-      ) : spaceOpening && openOnMap ? (
-        // Map first, the space opens on the map's canvas, so no page shows before it.
-        <div className="map blank-map">
-          <div className="space-opening" role="status">
-            <h1>{`Opening ${spaceOpening}…`}</h1>
-            <div className="space-opening-bar" aria-hidden="true" />
-          </div>
-        </div>
-      ) : spaceOpening ? (
-        <div className="page-empty space-opening" role="status">
-          <h1>{`Opening ${spaceOpening}…`}</h1>
-          <div className="space-opening-bar" aria-hidden="true" />
-        </div>
+      ) : spaceOpening !== null ? (
+        <SpaceOpening name={spaceOpening} onMap={openOnMap} />
       ) : (
         <SpacesStart onNewFolder={onNewFolder} onOpenFolder={onOpenFolder} />
       )}

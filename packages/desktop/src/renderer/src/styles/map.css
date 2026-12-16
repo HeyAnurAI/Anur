@@ -1691,12 +1691,6 @@
   color: var(--slate);
 }
 
-.blank-map .space-opening h1 {
-  margin: 0;
-  font-family: var(--font-doc);
-  font-size: 22px;
-}
-
 /*
  * Use and Explore on a choice, Execute and Skip on a step (30.32): a toolbar
  * on its top edge, shown while it is hovered or picked. A section has none:

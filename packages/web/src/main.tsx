@@ -153,6 +153,11 @@ const lastSpace = {
   },
 };
 let deciding: Promise<void> | null = null;
+/** What the page says it's opening until the space in front is known: the last one's name, or "" for none. */
+const openingName = () => {
+  const last = lastSpace.get();
+  return last === BROWSER_SPACE ? BROWSER_SPACE_NAME : (last?.split("/").pop() ?? "");
+};
 /** Which space is in front on load: the last one, if it still opens, or none. */
 const decide = () =>
   (deciding ??= (async () => {
@@ -169,7 +174,10 @@ const decide = () =>
     }
     front = "mac";
     if (last) await web.call("spaces:open", { path: last }).catch(() => undefined);
-  })());
+  })().finally(() => {
+    // The loading map goes once the space in front, or the first screen, is known.
+    emit("folder:opening", { name: null });
+  }));
 /** A request, by the space in front: the browser's, or the folder's through Connect. */
 async function bySpace(channel: string, request: never, ask: () => Promise<unknown>) {
   if (front === null) await decide();
@@ -233,6 +241,8 @@ window.anur = {
   on: web.on.bind(web),
   pathOf: web.pathOf.bind(web),
   call: ((channel: string, request: unknown) => {
+    if (channel === "folder:opening")
+      return Promise.resolve({ name: front === null ? openingName() : null });
     if (channel === "app:info")
       return Promise.resolve({ name: "Anur", version: "web", formatVersion: 1, platform: "web" });
     // The doc's map IDs, layout and marks, from the folder through Connect, as on the Mac.

@@ -324,45 +324,105 @@
   border-top: 1px solid var(--rule);
 }
 
-/* A space opening, as at launch: its name and a thin moving bar, never the start page. */
-.space-opening h1 {
+/* A space opening, as at launch: a map drawing itself, never the start page. */
+.space-opening {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto;
+}
+
+.space-opening p {
+  margin: 18px 0 0;
   color: var(--slate);
-  font-weight: 500;
+  font: 14px var(--font-ui);
 }
 
-.space-opening-bar {
-  position: relative;
-  width: 220px;
-  height: 3px;
-  margin-top: 14px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--rule);
+.space-opening-map {
+  display: flex;
+  align-items: center;
 }
 
-.space-opening-bar::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -40%;
-  width: 40%;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--accent);
-  animation: space-opening 1.1s ease-in-out infinite;
+.space-opening-root {
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--sheet);
+  font: 500 15px var(--font-ui);
+  white-space: nowrap;
 }
 
-@keyframes space-opening {
-  to {
-    left: 100%;
+.space-opening-lines path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--slate) 55%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: space-opening-line 2.4s ease-out infinite;
+}
+
+.space-opening-pills {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 120px;
+  padding: 9px 0;
+}
+
+.space-opening-pills i {
+  display: block;
+  width: 92px;
+  height: 24px;
+  border: 1.5px solid color-mix(in srgb, var(--slate) 40%, transparent);
+  border-radius: 999px;
+  background: var(--hover);
+  opacity: 0;
+  animation: space-opening-pill 2.4s ease-out infinite;
+}
+
+.space-opening-pills i:nth-child(2) {
+  width: 120px;
+}
+
+.space-opening-pills i:nth-child(3) {
+  width: 76px;
+}
+
+@keyframes space-opening-line {
+  40%,
+  85% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes space-opening-pill {
+  30% {
+    opacity: 0;
+  }
+
+  50%,
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .space-opening-bar::after {
-    left: 0;
-    width: 100%;
-    opacity: 0.4;
+  .space-opening-lines path {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+
+  .space-opening-pills i {
+    opacity: 0.6;
     animation: none;
   }
 }
