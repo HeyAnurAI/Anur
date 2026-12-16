@@ -1,7 +1,8 @@
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import type { Channel, EventName, EventPayload, Response } from "../shared/ipc-contract.ts";
+import type { EventName, EventPayload, Response } from "../shared/ipc-contract.ts";
+import { HOST_SPACE_CALLS } from "../shared/space-calls.ts";
 import { guarded, IpcRefused, type Handler } from "../main/ipc.ts";
 import { FolderService } from "../main/folder/folder-service.ts";
 import { inOrder } from "../main/folder/in-order.ts";
@@ -16,18 +17,7 @@ import { SpaceRequests } from "../main/folder/space-requests.ts";
  * folders opened before, in its data folder, and the page can't add one.
  */
 
-/** The requests Connect answers for its page, by the Mac app's names. */
-export const HOST_SPACE_CHANNELS = [
-  "folder:current",
-  "doc:open",
-  "doc:shown",
-  "doc:kept",
-  "doc:save",
-  "spaces:list",
-  "spaces:forget",
-  "spaces:open",
-] as const satisfies readonly Channel[];
-type HostChannel = (typeof HOST_SPACE_CHANNELS)[number];
+type HostChannel = (typeof HOST_SPACE_CALLS)[number];
 
 /** From Connect: a page's request, a folder its picker chose, or a page gone. */
 export type ToSpaceHost =
@@ -115,7 +105,7 @@ export function spaceHost(options: {
     },
   };
   const served = new Map(
-    HOST_SPACE_CHANNELS.map((c) => [
+    HOST_SPACE_CALLS.map((c) => [
       c,
       guarded(c, handlers[c] as Handler<typeof c>, () => true) as (
         sender: { webContentsId: number; frameUrl: string | null },

@@ -730,6 +730,8 @@ export function createSession(
       return;
     }
     if (message.type === "ready" || message.type === "agent" || message.type === "update") return;
+    // A space's answers and events: the web map asks none yet (37.5).
+    if (message.type === "reply" || message.type === "event") return;
     if (message.type === "usage" || message.type === "context") {
       const turn = shown.turns.find((t) => t.id === message.turn);
       if (!turn) return;
