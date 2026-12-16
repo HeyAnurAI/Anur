@@ -565,7 +565,7 @@ export function Center({
   } | null;
   /** A breadcrumb was pressed: show a menu of what the folder it names holds. */
   onCrumb: (folder: string) => void;
-  /** Copy an Anur app link to the section at the cursor; resolves with what to say was copied, or null. */
+  /** Copy an Anur link to the section at the cursor; resolves with what to say was copied, or null. */
   onCopyLink: () => Promise<string | null>;
   onMore: () => void;
   /** A right-click on the doc's path: where the doc is and links to it. */
