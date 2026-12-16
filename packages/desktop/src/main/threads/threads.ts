@@ -25,7 +25,6 @@ import { staleFor } from "./stale-page.ts";
 import { writeFileAtomic } from "../../vault/anur-folder.ts";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { cp, lstat, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import {
   chatTitle,
@@ -101,7 +100,8 @@ import { pageText, readLink } from "./read-link.ts";
 import type { AgentHub } from "./hub.ts";
 import { PreviewStore, previewIdOf } from "./previews.ts";
 import { hookCommand } from "../../agent/adapters.ts";
-import { denyRulesOf, type DenyRule } from "../../agent/deny-rules.ts";
+import type { DenyRule } from "../../agent/deny-rules.ts";
+import { ownDenyRules } from "../../agent/guard-config.ts";
 import type { AnurSocket, ToolAnswer } from "./anur-socket.ts";
 import { TurnWatch, type DocChange } from "./turn-watch.ts";
 import {
@@ -2636,24 +2636,8 @@ export class Threads {
    * The person's own deny rules for Read and Edit, from their Claude Code
    * settings and the folder's, read fresh each turn (3.3).
    */
-  private async ownDenyRules(): Promise<DenyRule[]> {
-    const home = os.homedir();
-    const files = [
-      { file: path.join(home, ".claude", "settings.json"), project: home },
-      { file: path.join(this.d.folder, ".claude", "settings.json"), project: this.d.folder },
-      { file: path.join(this.d.folder, ".claude", "settings.local.json"), project: this.d.folder },
-    ];
-    const rules = await Promise.all(
-      files.map(async ({ file, project }) => {
-        try {
-          const settings: unknown = JSON.parse(await readFile(file, "utf8"));
-          return denyRulesOf(settings, { project, cwd: this.d.folder, home });
-        } catch {
-          return [];
-        }
-      }),
-    );
-    return rules.flat();
+  private ownDenyRules(): Promise<DenyRule[]> {
+    return ownDenyRules(this.d.folder);
   }
 
   /**

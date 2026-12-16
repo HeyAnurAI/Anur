@@ -136,6 +136,29 @@ final class HostAgent {
     send(["type": "space-chosen", "client": client, "id": id, "path": path ?? NSNull()])
   }
 
+  /// Where page `client`'s chat on `thread` runs its agent, as the host decides it (Design - Web
+  /// Spaces): the folder the page has open, with its guard built the Mac app's way. `done` gets
+  /// `folder`, `config`, `log`, `anurDir` and `copies`, or `error`, on the main queue.
+  func spaceTurn(_ client: Int, thread: String, _ done: @escaping ([String: Any]) -> Void) {
+    guard started() else { return done(["error": "Anur's agent host couldn't start."]) }
+    let id = UUID().uuidString.lowercased()
+    spaceReplies[id] = { m in
+      done(m["response"] as? [String: Any] ?? ["error": m["error"] as? String ?? "No answer."])
+    }
+    send(["type": "space-turn", "client": client, "id": id, "thread": thread])
+  }
+
+  /// The folder each session Connect made ran in, so one is resumed only there.
+  private lazy var places: [String: String] = {
+    let file = dir.appendingPathComponent("session-places.json")
+    return (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+  }()
+  private func place(_ session: String, _ folder: String) {
+    places[session] = folder
+    if places.count > 1000 { places = places.filter { $0.key == session } }
+    try? writePrivate(dir.appendingPathComponent("session-places.json"), Data(jsonText(places).utf8))
+  }
+
   /// Where page `client`'s space events go: `folder:changed`, `doc:changed`.
   func onSpaceEvent(_ client: Int, _ on: @escaping (String, Any) -> Void) { spaceEvents[client] = on }
 
@@ -197,11 +220,16 @@ final class HostAgent {
       "copies": copies.path, "copiesRoot": anur.appendingPathComponent("copies").path,
     ]
     try writePrivate(config, Data(jsonText(hookConfig).utf8))
+    return (hookOf(config.path, anurDir: anur.path, copies: copies.path), log)
+  }
+
+  /// The guard a session spec carries: Anur's hook, run by this host, reading `config`.
+  private func hookOf(_ config: String, anurDir: String, copies: String) -> [String: Any] {
     let hook: [String: Any] = [
       "command": "/usr/bin/env",
-      "args": ["BUN_BE_BUN=1", executable.path, hostDir.appendingPathComponent("hook.js").path, config.path],
+      "args": ["BUN_BE_BUN=1", executable.path, hostDir.appendingPathComponent("hook.js").path, config],
     ]
-    return (["hook": hook, "config": config.path, "anurDir": anur.path, "copies": copies.path], log)
+    return ["hook": hook, "config": config, "anurDir": anurDir, "copies": copies]
   }
 
   /// One turn on `thread`: the session resumed when there is one, the map's tools by URL.
@@ -209,6 +237,10 @@ final class HostAgent {
   func turn(
     agent: String, thread: String, prompt: String, resume: String?, options: [[String: String]],
     limit: [String]? = nil,
+    /// The folder on this Mac it runs in (Design - Web Spaces); the host refuses one not chosen in Connect.
+    space: String? = nil,
+    /// The page asking, whose open folder the host runs a chat in `space` in.
+    client: Int = 0,
     mcpURL: String, token: String, running: Running,
     ask: @escaping (String, [String: Any], @escaping (Bool, String) -> Void) -> Void,
     onSession: @escaping (String, Bool) -> Void,
@@ -221,13 +253,30 @@ final class HostAgent {
       self?.threads[thread] = nil
       end(result)
     }
+    // In a folder: the one the page has open, as the host says, never a path the page names.
+    guard let space else { return start(nil) }
+    spaceTurn(client, thread: thread) { [weak self] r in
+      guard let self else { return }
+      if let error = r["error"] as? String { return finish(.error(error)) }
+      guard let folder = r["folder"] as? String, folder == space, let config = r["config"] as? String,
+        let log = r["log"] as? String, let anur = r["anurDir"] as? String, let copies = r["copies"] as? String
+      else { return finish(.error("This doc's folder isn't open in this tab. Open it again from Folders.")) }
+      start((cwd: URL(fileURLWithPath: folder), made: (guard: self.hookOf(config, anurDir: anur, copies: copies), log: log)))
+    }
+    func start(_ inFolder: (cwd: URL, made: (guard: [String: Any], log: String))?) {
     connect(agent) { [weak self] ok, reason in
       guard let self else { return }
       if running.stopped { return finish(.stopped) }
       guard ok else { return finish(.error(reason ?? "\(agent) couldn't start.")) }
-      let cwd = self.dir.appendingPathComponent("map")
+      let cwd = inFolder?.cwd ?? self.dir.appendingPathComponent("map")
+      // A session resumes only in the folder it ran in: else the chat starts afresh from what was said.
+      if let resume, self.places[resume] ?? self.dir.appendingPathComponent("map").path != cwd.path {
+        return finish(.noSession)
+      }
       let made: (guard: [String: Any], log: String)
-      do { made = try self.guardFor(thread, cwd: cwd) } catch { return finish(.error("Couldn't set up the turn: \(error)")) }
+      if let given = inFolder?.made { made = given } else {
+        do { made = try self.guardFor(thread, cwd: cwd) } catch { return finish(.error("Couldn't set up the turn: \(error)")) }
+      }
       // The agent's own choices picked, by their IDs, as the Mac app sends them: set before
       // the prompt, applied as the session opens.
       for pick in options {
@@ -244,7 +293,10 @@ final class HostAgent {
       self.threads[thread] = { m in
         switch m["type"] as? String {
         case "session":
-          if let session = m["session"] as? String { onSession(session, m["event"] as? String == "resumed") }
+          if let session = m["session"] as? String {
+            self.place(session, cwd.path)
+            onSession(session, m["event"] as? String == "resumed")
+          }
         case "text":
           if let text = m["text"] as? String, !text.isEmpty {
             // A new message after a step, as Claude Code's own stream starts one.
@@ -310,6 +362,7 @@ final class HostAgent {
       let spec = self.specFor(
         thread: thread, agent: agent, cwd: cwd, made: made, resume: resume, mcpURL: mcpURL, token: token, limit: limit)
       self.send(["type": "prompt", "turn": turn, "text": prompt, "spec": spec])
+    }
     }
   }
 

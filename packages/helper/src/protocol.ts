@@ -213,6 +213,12 @@ export const ToHelper = z.discriminatedUnion("type", [
     thinking: z.boolean().optional(),
     /** What the agent used in this thread, for a session started fresh (core's usedText). */
     used: z.string().max(USED_TEXT_MAX).optional(),
+    /**
+     * The folder on this Mac the map's doc is in, and the doc's path in it (Design - Web
+     * Spaces): the agent runs there, if it's one the person chose in Connect.
+     */
+    space: z.string().min(1).max(4096).optional(),
+    doc: z.string().min(1).max(1024).optional(),
     /** Inputs earlier threads on this box or above picked up (core's inputsBlock). */
     inputs: z.string().max(INPUTS_TEXT_MAX).optional(),
     /** Whether `inputs` changed since this thread's agent was last sent them. */

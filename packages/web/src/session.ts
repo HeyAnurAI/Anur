@@ -1027,6 +1027,10 @@ export function createSession(
       effort: picks.effort ?? null,
       // The chat's own agent, once there's a choice of them (34.5).
       ...(thread.agent ? { agent: thread.agent } : {}),
+      // A doc in a folder on the Mac: the agent runs there, as on the Mac (Design - Web Spaces).
+      ...(doc && shown.link.kind === "on" && shown.link.calls.includes("doc:open")
+        ? { space: doc.space, doc: doc.path }
+        : {}),
       // The agent's own choices picked, as the Mac app sends them, to a Connect that reads them.
       ...(shown.link.kind === "on" && shown.link.probes && thread.chosen?.length
         ? { options: thread.chosen }

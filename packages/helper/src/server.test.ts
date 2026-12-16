@@ -932,6 +932,68 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     }, 10_000);
   });
 
+  it("runs a doc's chat in the folder its page has open, and nowhere else (37.7)", async () => {
+    const picked = mkdtempSync(path.join(os.tmpdir(), "anur-connect-space-"));
+    const other = mkdtempSync(path.join(os.tmpdir(), "anur-connect-other-"));
+    undo.push(() => {
+      rmSync(picked, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
+    });
+    writeFileSync(path.join(picked, "Plan.md"), "# Plan\n");
+    const { paired, dir } = await setup("done", { ANUR_PICK_FOLDER: picked });
+    const page = await paired();
+    const real = realpathSync(picked);
+    page.socket.send(
+      JSON.stringify({ type: "call", id: "c1", channel: "folder:choose", request: {} }),
+    );
+    await vi.waitFor(() => {
+      expect(page.got.find((m) => m.type === "reply" && m.id === "c1")).toBeTruthy();
+    }, 10_000);
+    const sessions = () =>
+      existsSync(path.join(dir, "sessions.jsonl"))
+        ? readFileSync(path.join(dir, "sessions.jsonl"), "utf8")
+            .trim()
+            .split("\n")
+            .map((l) => JSON.parse(l) as { cwd?: string })
+        : [];
+    const inFolder = ask({ space: real, doc: "Plan.md", thinking: true });
+    page.socket.send(JSON.stringify(inFolder));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got).find((d) => d.turn === inFolder.turn)).toMatchObject({ error: null });
+    }, 10_000);
+    expect(sessions().some((s) => s.cwd === real)).toBe(true);
+    // The thread's guard and copies stay in Connect's own folder, never the person's.
+    expect(existsSync(path.join(real, ".anur", "copies"))).toBe(false);
+    // Any folder but the one this page has open: refused, and nothing is written there.
+    const before = sessions().length;
+    const elsewhere = ask({ space: realpathSync(other), doc: "Plan.md" });
+    page.socket.send(JSON.stringify(elsewhere));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got).find((d) => d.turn === elsewhere.turn)).toMatchObject({
+        error: "This doc's folder isn't open in this tab. Open it again from Folders.",
+      });
+    }, 10_000);
+    expect(sessions().length).toBe(before);
+    expect(existsSync(path.join(other, ".anur"))).toBe(false);
+    // A session made in Connect's own folder never resumes in this one: it starts afresh.
+    const inMap = ask();
+    page.socket.send(JSON.stringify(inMap));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got).find((d) => d.turn === inMap.turn)).toBeTruthy();
+    }, 10_000);
+    const made = page.got.find((m) => m.type === "session" && m.turn === inMap.turn);
+    if (made?.type !== "session") throw new Error("no session");
+    const moved = ask({ space: real, doc: "Plan.md", session: made.session });
+    page.socket.send(JSON.stringify(moved));
+    await vi.waitFor(() => {
+      expect(doneOf(page.got).find((d) => d.turn === moved.turn)).toMatchObject({ error: null });
+    }, 10_000);
+    expect(page.got.find((m) => m.type === "session" && m.turn === moved.turn)).toMatchObject({
+      resumed: false,
+    });
+    expect(sessions().at(-1)?.cwd).toBe(real);
+  });
+
   it("closes on a message it can't read", async () => {
     const { paired } = await setup("done");
     const page = await paired();
