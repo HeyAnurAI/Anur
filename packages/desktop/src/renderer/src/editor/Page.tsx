@@ -38,7 +38,7 @@ export async function saveOpenDocs(): Promise<void> {
 }
 import { pagePath } from "./bases/base-widget.ts";
 import { pageUpdates } from "./page-updates.ts";
-import { landedUndo } from "./landed-undo.ts";
+import { landedUndo, spanOf, trackSpan } from "./landed-undo.ts";
 import { markdownEditing } from "./editing.ts";
 import type { ClickedLink } from "./link-click.ts";
 import { knownDocs, livePreview } from "./live-preview/live-preview.ts";
@@ -468,33 +468,43 @@ export function Page({
       }
       const before = editor.state.field(previewState).previews.find((p) => p.thread === thread);
       const remaining = withPart(thread, sectionKey(part.path), leave);
+      // The text the edit writes, wherever typing moves it: a new section after this one too.
+      const spanId = `${thread}\u0000${part.path.join("\u0000")}\u0000${String(Date.now())}`;
+      const from = s2.subtreeRange.from;
       editor.dispatch({
-        changes: changeWithin(s2.subtreeRange.from, now, again.text) ?? [],
+        changes: changeWithin(from, now, again.text) ?? [],
         userEvent: "apply",
-        // ⌘Z on it puts the thread back as it was: the proposal open, or the edit not landed.
-        effects: auto
-          ? chatDid({ type: "landed", thread, path: doc.path, section: [...part.path] })
-          : chatDid({
-              type: "preview",
-              thread,
-              path: doc.path,
-              before: before?.parts ?? [],
-              after: remaining,
-            }),
+        effects: [
+          // ⌘Z on it puts the thread back as it was: the proposal open, or the edit not landed.
+          auto
+            ? chatDid({ type: "landed", thread, path: doc.path, section: [...part.path] })
+            : chatDid({
+                type: "preview",
+                thread,
+                path: doc.path,
+                before: before?.parts ?? [],
+                after: remaining,
+              }),
+          trackSpan.of({ id: spanId, span: { from, to: from + again.text.length } }),
+        ],
       });
       const after = editor.state.doc;
       await savePreview(thread, remaining);
       if (quiet) return true;
       // Back to the text before Apply, keeping any typing since in the section.
       const takeBack = () => {
-        const s3 = sectionFor(editor.state, part.path);
-        if (!s3) return;
-        const nowText = editor.state.sliceDoc(s3.subtreeRange.from, s3.subtreeRange.to);
+        // The span the edit wrote, which may run past its section's end; else the section.
+        const span = spanOf(editor.state, spanId);
+        const s3 = span ? null : sectionFor(editor.state, part.path);
+        const at = span ?? (s3 ? { from: s3.subtreeRange.from, to: s3.subtreeRange.to } : null);
+        if (!at) return;
+        const nowText = editor.state.sliceDoc(at.from, at.to);
         const back =
           editor.state.doc === after ? now : merge3(again.text, nowText, now, "ours").text;
         editor.dispatch({
-          changes: changeWithin(s3.subtreeRange.from, nowText, back) ?? [],
+          changes: changeWithin(at.from, nowText, back) ?? [],
           userEvent: "apply.undo",
+          effects: trackSpan.of({ id: spanId, span: null }),
         });
       };
       // Landed on its own: no toast; its row in the thread has the Undo.
