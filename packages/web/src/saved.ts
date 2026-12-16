@@ -81,10 +81,11 @@ export type Saved = {
   open?: string | null;
   /**
    * A doc in a folder on the Mac, opened through Anur Connect (Design - Web Spaces): its
-   * text is the file's, saved back there. `hash` is the file's as last read or written;
-   * `dirty` while the map has text the file doesn't. None for a map kept in this browser.
+   * text is the file's, saved back there. `saved` is the text as last read from or written
+   * to the file, what the page's autosave merges from (editor/autosave.ts); null before the
+   * first read. None for a map kept in this browser.
    */
-  doc?: DocRef & { hash: string | null; dirty: boolean };
+  doc?: DocRef & { saved: string | null };
   /** Each heading's status and owner, by box ID, from before they were kept in the headings. */
   marks?: Record<
     string,

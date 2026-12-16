@@ -83,7 +83,7 @@ export function createHistory(
             positions: {},
             ink: [],
             threads: [],
-            doc: { ...d, hash: null, dirty: false },
+            doc: { ...d, saved: null },
           };
       io.release();
       await io.writeNow(map);
