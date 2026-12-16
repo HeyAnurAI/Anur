@@ -1,4 +1,4 @@
-// Renders the sphere logo: 400 paper-white dots on a sphere, held still.
+// Renders the sphere logo: 200 paper-white dots on a sphere, held still.
 // Lifted from the old app's scripts/icon.swift (HeyAnurAI/AnurOld), recoloured
 // from purple to the icon's paper white (#F8F6F1).
 //
@@ -24,8 +24,8 @@ let rotationY = 0.62, rotationX = 0.45
 let radius = size / 2.7          // sphere spans ~74% of the canvas: big enough to own the tile, enough margin to breathe
 let center = CGPoint(x: canvas / 2, y: canvas / 2)
 
-// 400, not the old app's 520: a little sharper in the Dock, the same look up close.
-let DOTS = 400
+// 200, not the old app's 520: bold enough to read in the Dock, still a sphere of points up close.
+let DOTS = 200
 struct P { let x, y, z: Double }
 let goldenAngle = Double.pi * (3 - 5.0.squareRoot())
 let points: [P] = (0..<DOTS).map { i in
