@@ -2928,6 +2928,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       await systemClipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
     return { ok: true };
   },
+  "link:text": (req, { webContentsId }) => spaceRequests.handlers["link:text"](req, webContentsId),
   "link:copy": async ({ path: rel, heading, form }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     if (!folder) return { ok: false };

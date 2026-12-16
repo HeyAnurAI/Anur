@@ -53,6 +53,7 @@ import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree
 import { DrawingView } from "./regions/DrawingView.tsx";
 import { KeepsScroll } from "./regions/KeepsScroll.tsx";
 import { useFileActions } from "./layout/file-actions.ts";
+import { onMac, webHost } from "./web-host.ts";
 import { WebPageView } from "./regions/WebPageView.tsx";
 import type { Move } from "./layout/file-history.ts";
 import { ImageView } from "./regions/ImageView.tsx";
@@ -190,6 +191,8 @@ export function App() {
   const [recentDocs, setRecentDocs] = useState<string[]>([]);
   /** The settings section shown, or null when settings are closed (2.25). */
   const [settings, setSettings] = useState<SettingsSection | null>(null);
+  /** On the web map, what Settings shows there in place of the Mac's own (web-host.ts). */
+  const webSettings = webHost()?.settings;
   const closeSettings = useCallback(() => {
     setSettings(null);
   }, []);
@@ -1148,8 +1151,10 @@ export function App() {
     (short = false) => {
       if (!folder || !selected) return;
       const where = [
-        { id: "finder", label: "Reveal in Finder" },
-        { separator: true as const },
+        // Finder is the Mac's; the web map has none.
+        ...(onMac()
+          ? [{ id: "finder", label: "Reveal in Finder" }, { separator: true as const }]
+          : []),
         { id: "copy-path", label: "Copy Path" },
         { id: "copy-full-path", label: "Copy Full Path" },
         { id: "copy-anur-link", label: "Copy Anur Link" },
@@ -2991,6 +2996,7 @@ export function App() {
           onClose={closeSettings}
           folder={folder}
           onOpenFolder={openFolder}
+          {...(webSettings ? { web: webSettings } : {})}
         />
       ) : null}
       {connect ? <ConnectWindow onClose={closeConnect} /> : null}

@@ -123,6 +123,7 @@ import { landedUnchanged, setsToLand } from "../layout/land-tasks.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
 import { withSent } from "./thread-events.ts";
 import { useNewChatPrivacy } from "./new-chat-privacy-pref.ts";
+import { chatsAlwaysPrivate } from "../web-host.ts";
 import { Disagreements } from "./Disagreements.tsx";
 import { EditCard, ChangeRow } from "./OfferRows.tsx";
 import { openConnect } from "./ConnectWindow.tsx";
@@ -507,7 +508,9 @@ export function Think({
   }, []);
   /** The next new chat starts private (kept on this Mac only), as Settings says until its lock is clicked. */
   // Only a shared folder has public chats: the web map's are never private.
-  const startPrivate = useNewChatPrivacy() === "private" && shared;
+  // On the web every chat is private, with no lock to change it (web-host.ts).
+  const webPrivate = chatsAlwaysPrivate();
+  const startPrivate = webPrivate || (useNewChatPrivacy() === "private" && shared);
   const [privateNext, setPrivateNext] = useState(startPrivate);
   useEffect(() => {
     setPrivateNext(startPrivate);
@@ -2031,7 +2034,7 @@ export function Think({
                 {...composerAttach}
                 pickers={newPickers}
                 lock={
-                  !shared ? null : (
+                  !shared || webPrivate ? null : (
                     <PrivacyLock
                       on={privateNext || alwaysPrivate}
                       disabled={alwaysPrivate}
@@ -2760,7 +2763,7 @@ export function Think({
                     noVoice={noun === "space"}
                     {...composerAttach}
                     lock={
-                      isDraft || thread.owner || !shared ? null : (
+                      isDraft || thread.owner || !shared || webPrivate ? null : (
                         <PrivacyLock
                           on={Boolean(thread.private)}
                           disabled={thread.busy || Boolean(thread.privateLocked)}

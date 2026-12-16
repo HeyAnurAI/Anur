@@ -4,14 +4,21 @@
  * with the web map's bridge in place of Electron's preload: what the web answers,
  * and the Mac app's folder requests through Connect.
  */
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { installBridge } from "./bridge.ts";
+import { ConnectScreen, useConnect } from "./Connect.tsx";
+import { useConnectRelease } from "./connect-release.ts";
+import mark from "../../../brand/favicon.svg";
 import { createSession } from "./session.ts";
+import { webSettingsOf } from "./web-settings.tsx";
+import { setWebHost } from "../../desktop/src/renderer/src/web-host.ts";
 import { startWebUsage } from "./usage.ts";
 import "@fontsource-variable/source-serif-4/opsz.css";
 import "@fontsource-variable/source-serif-4/opsz-italic.css";
 import "../../desktop/src/renderer/src/app.css";
+// The web's own parts it borrows (menus, notices, agents): their styles are all `web-` classes.
+import "./web.css";
 import { App } from "../../desktop/src/renderer/src/App.tsx";
 import {
   applyTheme,
@@ -27,6 +34,13 @@ import {
 // No map kept in this browser: the folder's docs are the maps here.
 const session = createSession(null, () => undefined);
 installBridge(session, startWebUsage());
+// Where the interface differs on the web (web-host.ts): Settings shows only what means
+// something here, read afresh each time it draws, and every chat is private.
+setWebHost({
+  get settings() {
+    return webSettingsOf(session, session.get().link);
+  },
+});
 const web = window.anur;
 /**
  * Requests that belong to one doc on the Mac, which the web map's bridge answers from its
@@ -75,10 +89,52 @@ followTheme();
 applyPageFont(loadPageFont(window.localStorage));
 followPageFont();
 
+// Anur's mark on the browser's tab, as the build and the dev server both serve it.
+const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+if (icon) {
+  icon.type = "image/svg+xml";
+  icon.href = mark;
+}
+
 const root = document.getElementById("root");
 if (!root) throw new Error("no #root element");
+/**
+ * The web's own Connect screen (pairing, download, update) until Anur Connect has
+ * answered once; then the Mac app's interface, kept through a short drop, such as
+ * Connect restarting into its update, so open docs and typing stay.
+ */
+function SpaceGate() {
+  const shown = useSyncExternalStore(session.subscribe, session.get);
+  const link = useConnectRelease(shown.link);
+  const step = useConnect(link, {
+    signIn: () => {
+      session.signIn();
+    },
+    update: () => {
+      session.updateConnect();
+    },
+  });
+  const [connected, setConnected] = useState(false);
+  useEffect(() => {
+    if (link.kind === "on") setConnected(true);
+  }, [link.kind]);
+  if (!connected && step)
+    return (
+      <div className="web-shell">
+        <ConnectScreen
+          step={step}
+          // Mapping without Connect is the web map's: back to it.
+          byHand={() => {
+            location.href = "./";
+          }}
+        />
+      </div>
+    );
+  return <App />;
+}
+
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <SpaceGate />
   </StrictMode>,
 );

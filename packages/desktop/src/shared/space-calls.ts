@@ -20,6 +20,7 @@ export const HOST_SPACE_CALLS = [
   "file:duplicate",
   "file:trash",
   "file:restore",
+  "link:text",
 ] as const satisfies readonly Channel[];
 
 /** Everything a page may ask Connect by the Mac app's names. */

@@ -4,6 +4,7 @@
  * Mac app's Settings → Agents, the one new chats start on, Connect's own
  * version, and Anur for Mac in one line (34.7).
  */
+import "./agents.css";
 import { isAgentId } from "../../desktop/src/shared/agents.ts";
 import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { agentDetail, canSwitch } from "./agents-list.ts";

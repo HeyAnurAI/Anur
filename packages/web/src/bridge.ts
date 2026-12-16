@@ -7,9 +7,9 @@ import { agentRows, defaultAgentOf } from "./agents-list.ts";
 import { FILE } from "./agent-changes.ts";
 import { SPACE_CALLS } from "../../desktop/src/shared/space-calls.ts";
 import type { AnurBridge } from "./shared.ts";
-import { readyAgent } from "./connection.ts";
+import { readyAgent, type Link } from "./connection.ts";
 import { popupMenu } from "./menu.ts";
-import type { MenuEntry } from "../../desktop/src/shared/ipc-contract.ts";
+import type { MenuEntry, UpdateState } from "../../desktop/src/shared/ipc-contract.ts";
 import type { Reports } from "@anur/services";
 import { recentLog } from "./recent-log.ts";
 import { setShareUsage, shareUsage } from "./usage.ts";
@@ -63,6 +63,24 @@ function voiceNow(got: unknown) {
     on: g.on === true,
     progress: typeof g.progress === "number" ? g.progress : null,
   };
+}
+
+/**
+ * Anur Connect's own update, as the Mac app's update pill reads Anur's (UpdatePill.tsx):
+ * a newer Connect it can install, then each step of installing it (34.2).
+ */
+export function connectUpdate(link: Link): UpdateState {
+  const as = (v: string | undefined) => `Connect ${v ?? ""}`.trim();
+  if (link.kind === "updating") {
+    const version = as(link.version);
+    if (link.phase === "checking") return { kind: "checking" };
+    if (link.phase === "downloading") return { kind: "downloading", version, percent: 0 };
+    if (link.phase === "waiting") return { kind: "confirming", version };
+    return { kind: "restarting", version };
+  }
+  if (link.kind === "on" && link.newer && link.updates)
+    return { kind: "available", version: as(link.newer) };
+  return { kind: "idle", checkedAt: null };
 }
 
 /** How often a changed thread goes to the page as a whole view, at most. */
@@ -315,6 +333,13 @@ export function installBridge(
       auth: { state: "authenticated", account: null, methods: [] },
       signIn: null,
     }),
+    // Copy Anur link: Connect makes the link as the Mac app does; the browser writes the clipboard.
+    "link:copy": async (r: { path: string; heading: string | null; form?: "web" | "app" }) => {
+      const { link } = (await session.call("link:text", r)) as { link: string | null };
+      if (link === null) return { ok: false };
+      await navigator.clipboard.writeText(link);
+      return { ok: true };
+    },
     "clipboard:write": async ({ text, html }: { text: string; html?: string }) => {
       // With html, a rich copy too, as the Mac app's: it pastes into Docs or Notion as written.
       if (html === undefined) await navigator.clipboard.writeText(text);
@@ -374,6 +399,31 @@ export function installBridge(
     "menu:popup": ({ items, at }: { items: MenuEntry[]; at?: { x: number; y: number } }) =>
       popupMenu(items, at),
     // A bug report: the browser has no screenshot without asking, so it sends the rest.
+    // Anur Connect's update in the Mac app's update pill: the same slot, the same steps.
+    "update:status": () => {
+      const { link } = session.get();
+      return { state: connectUpdate(link), version: link.kind === "on" ? (link.app ?? "") : "" };
+    },
+    "update:check": () => {
+      session.checkAgent();
+      return { ok: true };
+    },
+    "update:download": () => {
+      session.updateConnect();
+      return { ok: true };
+    },
+    "update:restart": () => {
+      usage.track("helper.update_clicked", {});
+      session.updateConnect();
+      return { ok: true };
+    },
+    // Report a Bug, as the Mac app's main opens it (with no screenshot: a browser asks first).
+    "report:open": () => {
+      queueMicrotask(() => {
+        emit("app:command", { command: "report-bug" });
+      });
+      return { ok: true };
+    },
     "report:prepare": () => ({
       screenshot: null,
       log: recentLog(),
@@ -472,6 +522,15 @@ export function installBridge(
       textWas = session.get().text;
       trackers.soon();
     }
+  });
+  // Connect's update as it moves, for the update pill (app:update-state, as main sends Anur's).
+  let updateWas = JSON.stringify(connectUpdate(session.get().link));
+  session.subscribe(() => {
+    const now = connectUpdate(session.get().link);
+    const key = JSON.stringify(now);
+    if (key === updateWas) return;
+    updateWas = key;
+    emit("app:update-state", now);
   });
   // Voice is Anur Connect's: the map's voice button asks again once Connect is there (or gone),
   // since it first asks at page load, before the connection is made.
