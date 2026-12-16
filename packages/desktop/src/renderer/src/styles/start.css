@@ -384,7 +384,7 @@
   overflow: hidden;
   opacity: 0.22;
   pointer-events: none;
-  mask-image: radial-gradient(ellipse 58% 52% at 50% 45%, rgb(0 0 0 / 0.4) 35%, black 90%);
+  mask-image: radial-gradient(ellipse 58% 52% at 50% 45%, rgb(0 0 0 / 0.12) 35%, black 90%);
 }
 
 .new-tab-backdrop-stage {

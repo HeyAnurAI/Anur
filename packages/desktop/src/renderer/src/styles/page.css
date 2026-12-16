@@ -73,6 +73,28 @@
   position: relative;
 }
 
+/* Centred like the first screen: heading, line and buttons, then the list. */
+.page-empty.spaces-start {
+  align-items: center;
+}
+
+.page-empty.spaces-start > :not(.new-tab-backdrop) {
+  text-align: center;
+}
+
+.page-empty.spaces-start .page-empty-buttons {
+  justify-content: center;
+}
+
+.page-empty.spaces-start .space-list {
+  width: min(520px, 100%);
+}
+
+/* With spaces listed, the backdrop all but goes, so no box shows under a row. */
+.page-empty.spaces-start:has(.space-list) .new-tab-backdrop {
+  opacity: 0.06;
+}
+
 /* The page: CodeMirror fills the center under the path row. */
 .page {
   flex: 1;

@@ -874,14 +874,7 @@ export function Center({
           {/* The new tab's map at work, faded back behind it, as on the first screen. */}
           <NewTabBackdrop />
           <h1>Open a space</h1>
-          <p>
-            Think on maps with your own agent. Ask about any box and the chat starts from it, what
-            it links to and what earlier chats settled.
-          </p>
-          <p>
-            A space is a folder you work in and share. Every map is also a Markdown file in it, so
-            it opens in any editor.
-          </p>
+          <p>Plan on a map, and let your own agent get it done.</p>
           <div className="page-empty-buttons">
             <button className="primary-button" type="button" onClick={onNewFolder}>
               New space

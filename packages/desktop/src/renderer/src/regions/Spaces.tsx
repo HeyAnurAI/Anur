@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { anur } from "../bridge.ts";
+import { shortSpacePath } from "../layout/space-path.ts";
 import { OpenFromButtons } from "./PluginUI.tsx";
 
 /**
@@ -49,7 +50,6 @@ function ForgetButton({ space, onForget }: { space: Space; onForget: (path: stri
 }
 
 const initial = (name: string) => (name.trim()[0] ?? "?").toUpperCase();
-const home = (p: string) => p.replace(/^\/Users\/[^/]+/, "~");
 
 /** Open a space; resolves with why it didn't open, or null. */
 function openSpace(path: string): Promise<string | null> {
@@ -83,7 +83,9 @@ export function SpaceList() {
               </span>
               <span className="space-name">{v.name}</span>
               {v.github ? <span className="space-github">● GitHub</span> : null}
-              <span className="space-path">{home(v.path)}</span>
+              <span className="space-path" title={v.path}>
+                {shortSpacePath(v.path)}
+              </span>
             </button>
             <ForgetButton space={v} onForget={forget} />
           </li>
