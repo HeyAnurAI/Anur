@@ -4907,7 +4907,7 @@ void app.whenReady().then(async () => {
       for (const win of windows.values()) send(win, "app:update-state", state);
     });
   if (isRelease || (isCheck && process.env.ANUR_CHECK_UPDATE)) watchForQuietRestart();
-  // A built app takes its icon from its bundle; in dev, show the diamond in the Dock too.
+  // A built app takes its icon from its bundle; in dev, show the sphere in the Dock too.
   if (!app.isPackaged && process.platform === "darwin") {
     app.dock?.setIcon(path.join(here, "..", "..", "build", "icon.png"));
   }

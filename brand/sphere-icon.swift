@@ -2,17 +2,27 @@
 // Lifted from the old app's scripts/icon.swift (HeyAnurAI/AnurOld), recoloured
 // from purple to the icon's paper white (#F8F6F1).
 //
-//   swift brand/sphere-icon.swift out.png [size] [tile|transparent]
-//   tile: black rounded square, the app icon. transparent: the sphere alone.
+//   swift brand/sphere-icon.swift out.png [size] [tile|light|dark|macos]
+//   tile: black rounded square, brand/app-icon-1024.png. light: paper-white sphere
+//   alone, brand/mark-light-1024.png. dark: the sphere in ink, brand/mark-1024.png. macos: the tile at 824 on a clear 1024, on
+//   macOS's icon grid, packages/desktop/build/icon.png.
 import AppKit
 
-let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "sphere-app-icon-1024.png"
-let size = CommandLine.arguments.count > 2 ? Double(CommandLine.arguments[2])! : 1024.0
-let transparent = CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "transparent"
+let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "app-icon-1024.png"
+let requested = CommandLine.arguments.count > 2 ? Double(CommandLine.arguments[2])! : 1024.0
+let mode = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : "tile"
+let transparent = mode == "light" || mode == "dark"
+// The dark mark is ink (#1F1B14, the old icon's dark) for light backgrounds; the rest are paper white.
+let ink: (Double, Double, Double) = mode == "dark" ? (0.122, 0.106, 0.078) : (0.973, 0.965, 0.945)
+
+// macOS draws the tile at 824 of 1024 so it sits level with other apps in the Dock.
+let canvas = requested
+let size = mode == "macos" ? canvas * 824 / 1024 : canvas
+let inset = (canvas - size) / 2
 
 let rotationY = 0.62, rotationX = 0.45
 let radius = size / 2.7          // sphere spans ~74% of the canvas: big enough to own the tile, enough margin to breathe
-let center = CGPoint(x: size / 2, y: size / 2)
+let center = CGPoint(x: canvas / 2, y: canvas / 2)
 
 struct P { let x, y, z: Double }
 let goldenAngle = Double.pi * (3 - 5.0.squareRoot())
@@ -23,13 +33,13 @@ let points: [P] = (0..<520).map { i in
 }
 
 let cs = CGColorSpaceCreateDeviceRGB()
-let ctx = CGContext(data: nil, width: Int(size), height: Int(size), bitsPerComponent: 8,
+let ctx = CGContext(data: nil, width: Int(canvas), height: Int(canvas), bitsPerComponent: 8,
                     bytesPerRow: 0, space: cs,
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 
-// The tile: a black rounded square, the same shape as app-icon-1024.png.
+// The tile: a black rounded square, with corners a quarter of its side.
 if !transparent {
-    let tile = CGPath(roundedRect: CGRect(x: 0, y: 0, width: size, height: size),
+    let tile = CGPath(roundedRect: CGRect(x: inset, y: inset, width: size, height: size),
                       cornerWidth: size / 4, cornerHeight: size / 4, transform: nil)
     ctx.addPath(tile)
     ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
@@ -40,16 +50,17 @@ if !transparent {
 // exactly at the dot shell, so the sphere glows from within but throws no
 // halo past its own edge — the halo is what made the old icon murky.
 let core = CGGradient(colorsSpace: cs, colors: [
-    CGColor(red: 0.973, green: 0.965, blue: 0.945, alpha: 0.30),
-    CGColor(red: 0.973, green: 0.965, blue: 0.945, alpha: 0.12),
-    CGColor(red: 0.973, green: 0.965, blue: 0.945, alpha: 0.00),
+    CGColor(red: ink.0, green: ink.1, blue: ink.2, alpha: 0.30),
+    CGColor(red: ink.0, green: ink.1, blue: ink.2, alpha: 0.12),
+    CGColor(red: ink.0, green: ink.1, blue: ink.2, alpha: 0.00),
 ] as CFArray, locations: [0, 0.55, 1])!
 ctx.drawRadialGradient(core, startCenter: center, startRadius: 0,
                        endCenter: center, endRadius: radius, options: [])
 
 let sinY = sin(rotationY), cosY = cos(rotationY)
 let sinX = sin(rotationX), cosX = cos(rotationX)
-ctx.setBlendMode(.plusLighter)
+// Light dots add up where they overlap; ink ones simply cover.
+if mode != "dark" { ctx.setBlendMode(.plusLighter) }
 for p in points {
     let x1 = p.x * cosY - p.z * sinY
     let z1 = p.x * sinY + p.z * cosY
@@ -62,11 +73,11 @@ for p in points {
     let dot = (0.9 + depth * 2.1) * k
     let px = center.x + x1 * radius, py = center.y + y2 * radius
     // Depth carries opacity: far dots fade, near dots are full paper white.
-    let r = 0.973, g = 0.965, b = 0.945
+    let (r, g, b) = ink
     ctx.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 0.25 + depth * 0.75))
     ctx.fillEllipse(in: CGRect(x: px - dot / 2, y: py - dot / 2, width: dot, height: dot))
 }
 
 let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
-print("\(out)  \(Int(size))x\(Int(size))")
+print("\(out)  \(Int(canvas))x\(Int(canvas))")

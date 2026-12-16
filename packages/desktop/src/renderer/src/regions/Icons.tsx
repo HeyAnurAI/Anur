@@ -195,19 +195,36 @@ export const SortIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** Anur's mark, the app icon's rounded diamond, about as wide as the marks beside it. */
+/** Anur's mark: the app icon's sphere, 40 dots, nearer ones bigger and darker. */
+const SPHERE: [x: number, y: number, r: number, o: number][] = (() => {
+  const n = 40;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const [ry, rx] = [0.62, 0.45]; // the icon's resting turn, from brand/sphere-icon.swift
+  return Array.from({ length: n }, (_, i) => {
+    const inc = Math.acos(1 - (2 * (i + 0.5)) / n);
+    const [x, y, z] = [
+      Math.sin(inc) * Math.cos(golden * i),
+      Math.sin(inc) * Math.sin(golden * i),
+      Math.cos(inc),
+    ];
+    const x1 = x * Math.cos(ry) - z * Math.sin(ry);
+    const z1 = x * Math.sin(ry) + z * Math.cos(ry);
+    const y2 = y * Math.cos(rx) - z1 * Math.sin(rx);
+    const d = (y * Math.sin(rx) + z1 * Math.cos(rx) + 1) / 2;
+    return [8 + x1 * 6.4, 8 + y2 * 6.4, 0.3 + d * 0.6, 0.3 + d * 0.7] as [
+      number,
+      number,
+      number,
+      number,
+    ];
+  }).sort((a, b) => a[3] - b[3]);
+})();
+
 export const AnurIcon = (p: IconProps) => (
   <Svg {...p}>
-    <rect
-      x="2.7"
-      y="2.7"
-      width="10.6"
-      height="10.6"
-      rx="2.2"
-      transform="rotate(45 8 8)"
-      fill="currentColor"
-      stroke="none"
-    />
+    {SPHERE.map(([x, y, r, o], i) => (
+      <circle key={i} cx={x} cy={y} r={r} fill="currentColor" fillOpacity={o} stroke="none" />
+    ))}
   </Svg>
 );
 

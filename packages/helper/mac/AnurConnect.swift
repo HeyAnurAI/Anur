@@ -55,7 +55,8 @@ final class Connect: NSObject, NSApplicationDelegate {
   private var last: Helper.Status?
   /// The version being put in, while an update shows on the icon.
   private var updating: (phase: UpdatePhase, version: String)?
-  private var pulse: Timer?
+  /// Turns the sphere while an update comes down and goes in.
+  private var spin: Timer?
   private let settings = Settings.read(mapURL: Bundle.main.object(forInfoDictionaryKey: "AnurMapURL") as? String)
 
   func applicationDidFinishLaunching(_ note: Notification) {
@@ -77,18 +78,25 @@ final class Connect: NSObject, NSApplicationDelegate {
     start()
   }
 
-  /// Anur's rounded diamond, drawn as a template so the menu bar tints it.
-  private static func mark() -> NSImage {
-    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
-      let side = rect.width * 0.62
-      let square = NSRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
-      let path = NSBezierPath(roundedRect: square, xRadius: side * 0.2, yRadius: side * 0.2)
-      var turn = AffineTransform(translationByX: rect.midX, byY: rect.midY)
-      turn.rotate(byDegrees: 45)
-      turn.translate(x: -rect.midX, y: -rect.midY)
-      path.transform(using: turn)
-      NSColor.black.setFill()
-      path.fill()
+  /// Anur's sphere, 40 dots as the app's tab bar draws it, as a template so the menu bar tints it.
+  /// `turn` spins it about its axis: 0 is the icon's resting angle.
+  private static func mark(turn: Double = 0) -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
+      let n = 40, golden = Double.pi * (3 - 5.0.squareRoot()), ry = 0.62 + turn, rx = 0.45
+      let k = rect.width / 16
+      var dots: [(x: Double, y: Double, r: Double, o: Double)] = []
+      for i in 0..<n {
+        let inc = acos(1 - 2 * (Double(i) + 0.5) / Double(n))
+        let x = sin(inc) * cos(golden * Double(i)), y = sin(inc) * sin(golden * Double(i)), z = cos(inc)
+        let x1 = x * cos(ry) - z * sin(ry), z1 = x * sin(ry) + z * cos(ry)
+        let y2 = y * cos(rx) - z1 * sin(rx), d = (y * sin(rx) + z1 * cos(rx) + 1) / 2
+        dots.append((8 + x1 * 6.4, 8 + y2 * 6.4, 0.3 + d * 0.6, 0.3 + d * 0.7))
+      }
+      for dot in dots.sorted(by: { $0.o < $1.o }) {
+        NSColor.black.withAlphaComponent(dot.o).setFill()
+        NSBezierPath(ovalIn: NSRect(x: (dot.x - dot.r) * k, y: (dot.y - dot.r) * k,
+                                    width: 2 * dot.r * k, height: 2 * dot.r * k)).fill()
+      }
       return true
     }
     image.isTemplate = true
@@ -138,8 +146,8 @@ final class Connect: NSObject, NSApplicationDelegate {
       : status.agent ?? "Connected"
   }
 
-  /// An update under way, on the menu-bar icon: it pulses while the new version comes down
-  /// and goes in, and the menu's first line and the tooltip say which. Nothing shows while
+  /// An update under way, on the menu-bar icon: the sphere turns while the new version comes down
+  /// and goes in, and stands still and dim while it waits, and the menu's first line and the tooltip say which. Nothing shows while
   /// it only checks, or once it's done: the app opens again as the new version.
   private func showUpdate(_ phase: UpdatePhase, _ version: String?) {
     switch phase {
@@ -153,30 +161,30 @@ final class Connect: NSObject, NSApplicationDelegate {
       state.title = says
       item?.button?.toolTip = says
       if phase == .waiting {
-        stopPulse()
+        stopSpin()
         item?.button?.alphaValue = 0.5
-      } else if pulse == nil {
-        pulse = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
-          guard let button = self?.item?.button else { return }
-          NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.5
-            button.animator().alphaValue = button.alphaValue < 0.75 ? 1 : 0.35
-          }
+      } else if spin == nil {
+        // One turn every two seconds, 24 frames a second: cheap at 18 points.
+        var turn = 0.0
+        spin = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
+          turn += 2 * Double.pi / 48
+          self?.item?.button?.image = Connect.mark(turn: turn)
         }
       }
     case .checking:
       break
     case .latest, .failed, .unsupported:
       updating = nil
-      stopPulse()
+      stopSpin()
       item?.button?.toolTip = "Anur Connect"
       if let last { show(last) } else { state.title = "Waiting for your map" }
     }
   }
 
-  private func stopPulse() {
-    pulse?.invalidate()
-    pulse = nil
+  private func stopSpin() {
+    spin?.invalidate()
+    spin = nil
+    item?.button?.image = Connect.mark()
     item?.button?.alphaValue = 1
   }
 
