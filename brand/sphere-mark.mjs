@@ -1,11 +1,11 @@
-// Renders the sphere as a small SVG mark, for 16–24px: fewer, bigger dots than the
-// 400-dot icon so it stays crisp. Ink on light, paper white in dark mode.
+// Renders the sphere as a small SVG mark, for 16–24px: the icon's 200 dots, drawn
+// bigger so they stay crisp. Ink on light, paper white in dark mode.
 // Same sphere and turn as sphere-icon.swift.
 //
-//   node brand/sphere-mark.mjs brand/mark-small.svg [dots=160] [dot scale=2.2]
+//   node brand/sphere-mark.mjs brand/mark-small.svg [dots=200] [dot scale=2]
 import { writeFileSync } from "node:fs";
 
-export function sphereMark(n = 160, boost = 2.2) {
+export function sphereMark(n = 200, boost = 2) {
   const [size, c, r] = [64, 32, 64 * 0.46]; // fills the square: no tile around it
   const [ry, rx] = [0.62, 0.45];
   const golden = Math.PI * (3 - Math.sqrt(5));
