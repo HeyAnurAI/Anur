@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -37,6 +37,17 @@ beforeEach(async () => {
     listed: (client) => {
       calls.push(`listed ${String(client)}`);
       return Promise.resolve();
+    },
+    moved: (_f, docs) => {
+      calls.push(`moved ${docs.map((d) => `${d.from}>${d.to}`).join(",")}`);
+      return Promise.resolve();
+    },
+    // A Trash of the test's own, where restore looks for one.
+    trash: async (full) => {
+      const to = path.join(root, ".Trash", path.basename(full));
+      mkdirSync(path.dirname(to), { recursive: true });
+      await import("node:fs/promises").then((fs) => fs.rename(full, to));
+      return to;
     },
   };
   space = new SpaceRequests(new FolderService(data, root, data), hooks);
@@ -114,6 +125,54 @@ describe("the folder's files", () => {
     expect(changed?.client).toBe(7);
     expect((changed?.payload as { docs: string[] }).docs).toContain("Budget.md");
     expect(calls).toContain("listed 7");
+  });
+});
+
+describe("a client's files (files panel)", () => {
+  it("makes a doc with its title, and a folder", async () => {
+    const made = await space.handlers["doc:create"]({ path: "Ideas.md" }, 7);
+    expect(made).toMatchObject({ kind: "created", path: "Ideas.md" });
+    expect(readFileSync(path.join(folder, "Ideas.md"), "utf8")).toMatch(/^# Ideas\n/);
+    expect(await space.handlers["folder:create"]({ path: "Later" }, 7)).toMatchObject({
+      kind: "created",
+      folder: { folders: ["Later"] },
+    });
+  });
+
+  it("moves a doc, its title following its name, and says so", async () => {
+    await space.handlers["doc:open"]({ path: "Plan.md" }, 7);
+    const moved = await space.handlers["file:move"]({ from: "Plan.md", to: "Trip.md" }, 7);
+    expect(moved).toMatchObject({ kind: "moved", docs: [{ from: "Plan.md", to: "Trip.md" }] });
+    expect(readFileSync(path.join(folder, "Trip.md"), "utf8")).toBe("# Trip\n");
+    expect(calls).toContain("moved Plan.md>Trip.md");
+    // The page that showed it lets go, so its move isn't told as a doc gone.
+    expect(space.shown.has(7)).toBe(false);
+  });
+
+  it("duplicates a doc beside it", async () => {
+    expect(await space.handlers["file:duplicate"]({ path: "Notes.md" }, 7)).toMatchObject({
+      kind: "created",
+      path: "Notes copy.md",
+    });
+  });
+
+  it("trashes a doc and brings it back", async () => {
+    const gone = await space.handlers["file:trash"]({ path: "Notes.md" }, 7);
+    if (gone.kind !== "trashed" || !gone.trashed) throw new Error(JSON.stringify(gone));
+    expect(gone.folder.docs).not.toContain("Notes.md");
+    expect(
+      await space.handlers["file:restore"]({ path: "Notes.md", trashed: gone.trashed }, 7),
+    ).toMatchObject({ kind: "restored", path: "Notes.md" });
+    expect(readFileSync(path.join(folder, "Notes.md"), "utf8")).toBe("# Notes\n");
+  });
+
+  it("refuses a path out of the folder", async () => {
+    expect(await space.handlers["doc:create"]({ path: "../Out.md" }, 7)).toMatchObject({
+      kind: "failed",
+    });
+    expect(
+      await space.handlers["file:move"]({ from: "Plan.md", to: "../Plan.md" }, 7),
+    ).toMatchObject({ kind: "failed" });
   });
 });
 

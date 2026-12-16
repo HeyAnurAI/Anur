@@ -950,6 +950,9 @@ export function App({ session, history }: { session: Session; history: History }
             setFoldersOpen(false);
             void history.openDoc(d);
           }}
+          onOpenMoved={(to) => {
+            session.movedDoc(to);
+          }}
           onClose={() => {
             setFoldersOpen(false);
           }}

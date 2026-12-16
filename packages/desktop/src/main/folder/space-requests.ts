@@ -1,4 +1,5 @@
-import { realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import type { CreatedProperties } from "@anur/core";
 import path from "node:path";
 import type {
   Channel,
@@ -11,7 +12,11 @@ import type {
 import { DocWatcher, type OutsideChange } from "./doc-watcher.ts";
 import { FolderWatch } from "./folder-watch.ts";
 import type { FolderService } from "./folder-service.ts";
+import { createFolder, duplicateDoc, moveEntry, restoreEntry, trashEntry } from "./file-ops.ts";
 import { openDoc } from "./open-doc.ts";
+import { createDoc } from "./search.ts";
+import { isInTrash, trashTelling } from "./system-trash.ts";
+import { retitleMoved } from "./title-follows.ts";
 import { forgetFolder, readRecent } from "./recent.ts";
 import { saveDoc } from "./save-doc.ts";
 import { onGitHub, spacesIn } from "./spaces.ts";
@@ -35,13 +40,41 @@ export type SpaceHooks = {
   outside?: (folder: FolderState, change: OutsideChange) => void;
   /** The folder's lists were read again after a change on disk, before the page hears it. */
   listed?: (client: number, before: FolderState, now: FolderState) => Promise<void>;
+  /** Who makes a new doc, and when, as its properties; none without. */
+  createdBy?: (folder: FolderState) => Promise<CreatedProperties | null>;
+  /** A doc Anur itself wrote, as a new one, so no thread counts it as its own change. */
+  wrote?: (folder: FolderState, rel: string, text: string) => void;
+  /** Docs moved in Anur: their history, threads and decisions follow them. */
+  moved?: (folder: FolderState, docs: readonly { from: string; to: string }[]) => Promise<void>;
+  /**
+   * Move a file to the system Trash and say where it went, for Undo; null when that isn't
+   * known. Without one, macOS's own, or a failure where it can't.
+   */
+  trash?: (full: string) => Promise<string | null>;
 };
 
+/** The Trash as macOS answers it, saying where an item went (system-trash.ts). */
+async function macTrash(full: string): Promise<string | null> {
+  const place = await trashTelling(full);
+  if (place) return place;
+  throw new Error("It couldn't be moved to the Trash.");
+}
+
 type Handlers = {
-  [C in "folder:current" | "doc:open" | "doc:shown" | "doc:kept" | "doc:save"]: (
-    request: Request<C>,
-    client: number,
-  ) => Response<C> | Promise<Response<C>>;
+  [
+    C in
+      | "folder:current"
+      | "doc:open"
+      | "doc:shown"
+      | "doc:kept"
+      | "doc:save"
+      | "doc:create"
+      | "folder:create"
+      | "file:move"
+      | "file:duplicate"
+      | "file:trash"
+      | "file:restore"
+  ]: (request: Request<C>, client: number) => Response<C> | Promise<Response<C>>;
 };
 
 const lists = (f: FolderState) => JSON.stringify([f.docs, f.folders, f.files, f.offloaded]);
@@ -128,7 +161,68 @@ export class SpaceRequests {
       }
       return saved;
     },
+    "doc:create": async ({ path: requested, body }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { kind: "failed", reason: "No folder is open." };
+      const by = (await this.hooks.createdBy?.(folder)) ?? null;
+      const made = await createDoc(folder, requested, by, body);
+      if (made.kind === "failed") return made;
+      const text = await readFile(path.join(folder.path, made.path), "utf8").catch(() => null);
+      if (text !== null) this.hooks.wrote?.(folder, made.path, text);
+      return this.withFolder(client, { kind: "created" as const, path: made.path });
+    },
+    "folder:create": async ({ path: requested }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { kind: "failed", reason: "No folder is open." };
+      const made = await createFolder(folder, requested);
+      if (made.kind === "failed") return made;
+      return this.withFolder(client, made);
+    },
+    "file:move": async ({ from, to }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { kind: "failed", reason: "No folder is open." };
+      const moved = await moveEntry(folder, from, to);
+      if (moved.kind === "failed") return moved;
+      this.letGoOf(
+        client,
+        moved.docs.map((d) => d.from),
+      );
+      // A renamed doc's title follows its new name, where it matched the old one.
+      await retitleMoved(folder.path, moved.docs);
+      await this.hooks.moved?.(folder, moved.docs);
+      return this.withFolder(client, moved);
+    },
+    "file:duplicate": async ({ path: requested }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { kind: "failed", reason: "No folder is open." };
+      const made = await duplicateDoc(folder, requested);
+      if (made.kind === "failed") return made;
+      return this.withFolder(client, made);
+    },
+    "file:trash": async ({ path: requested }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { kind: "failed", reason: "No folder is open." };
+      const gone = await trashEntry(folder, requested, this.hooks.trash ?? macTrash);
+      if (gone.kind === "failed") return gone;
+      this.letGoOf(client, gone.docs);
+      return this.withFolder(client, gone);
+    },
+    "file:restore": async ({ path: requested, trashed }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { kind: "failed", reason: "No folder is open." };
+      const back = await restoreEntry(folder, requested, trashed, isInTrash);
+      if (back.kind === "failed") return back;
+      return this.withFolder(client, back);
+    },
   };
+
+  /** A change's answer with the folder as it is now, read again; failed if it closed meanwhile. */
+  private async withFolder<T extends object>(client: number, done: T) {
+    const now = await this.folders.refresh(client);
+    return now
+      ? { ...done, folder: now }
+      : { kind: "failed" as const, reason: "The folder closed." };
+  }
 
   /** Watch a client's newly opened folder for changes made outside Anur. */
   watchFolder(client: number, folder: FolderState): void {
@@ -193,4 +287,10 @@ export const SPACE_CHANNELS = [
   "doc:shown",
   "doc:kept",
   "doc:save",
+  "doc:create",
+  "folder:create",
+  "file:move",
+  "file:duplicate",
+  "file:trash",
+  "file:restore",
 ] as const satisfies readonly Channel[];

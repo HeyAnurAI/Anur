@@ -726,3 +726,16 @@ a.settings-button {
 .web-folders-choose {
   margin: 6px 8px;
 }
+
+.web-folders-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.web-folders-make {
+  display: flex;
+  gap: 4px;
+  margin-right: 4px;
+}

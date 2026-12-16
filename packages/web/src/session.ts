@@ -1249,6 +1249,16 @@ export function createSession(
       saveSoon();
     },
     /**
+     * The doc this map is moved or renamed in its folder: the map, its chats with it, now
+     * follows the file at `to`, read again there as the page starts again.
+     */
+    movedDoc(to: string) {
+      if (!doc) return;
+      doc = { ...doc, path: to };
+      saveNow();
+      location.reload();
+    },
+    /**
      * Put `text` on the map in place of what's there, as a change made outside it: an
      * open doc's file read again. Not a step to undo.
      */
