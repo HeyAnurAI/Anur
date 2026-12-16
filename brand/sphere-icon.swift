@@ -1,4 +1,4 @@
-// Renders the sphere logo: 520 paper-white dots on a sphere, held still.
+// Renders the sphere logo: 400 paper-white dots on a sphere, held still.
 // Lifted from the old app's scripts/icon.swift (HeyAnurAI/AnurOld), recoloured
 // from purple to the icon's paper white (#F8F6F1).
 //
@@ -24,10 +24,12 @@ let rotationY = 0.62, rotationX = 0.45
 let radius = size / 2.7          // sphere spans ~74% of the canvas: big enough to own the tile, enough margin to breathe
 let center = CGPoint(x: canvas / 2, y: canvas / 2)
 
+// 400, not the old app's 520: a little sharper in the Dock, the same look up close.
+let DOTS = 400
 struct P { let x, y, z: Double }
 let goldenAngle = Double.pi * (3 - 5.0.squareRoot())
-let points: [P] = (0..<520).map { i in
-    let t = Double(i) / 520.0
+let points: [P] = (0..<DOTS).map { i in
+    let t = (Double(i) + 0.5) / Double(DOTS)
     let inc = acos(1 - 2 * t), azi = goldenAngle * Double(i)
     return P(x: sin(inc) * cos(azi), y: sin(inc) * sin(azi), z: cos(inc))
 }
@@ -69,12 +71,13 @@ for p in points {
     let depth = (z2 + 1) / 2
     // Scaled off the 198pt view the app draws at, so the dots keep the same
     // proportion to the sphere at any icon size.
-    let k = size / 198.0
+    // Fewer dots than the old 520, each a little bigger, so the sphere keeps its weight.
+    let k = size / 198.0 * (520.0 / Double(DOTS)).squareRoot() * 1.3
     let dot = (0.9 + depth * 2.1) * k
     let px = center.x + x1 * radius, py = center.y + y2 * radius
     // Depth carries opacity: far dots fade, near dots are full paper white.
     let (r, g, b) = ink
-    ctx.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 0.25 + depth * 0.75))
+    ctx.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 0.4 + depth * 0.6))
     ctx.fillEllipse(in: CGRect(x: px - dot / 2, y: py - dot / 2, width: dot, height: dot))
 }
 
