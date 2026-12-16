@@ -1,4 +1,4 @@
-import { foldEffect, foldedRanges } from "@codemirror/language";
+import { ensureSyntaxTree, foldEffect, foldedRanges } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { markdownSupport } from "../sections.ts";
@@ -7,8 +7,16 @@ import { headingLevel, sectionAt, sectionFolding, sectionRange } from "./section
 const DOC =
   "# Plan\n\nIntro.\n\n## Risks\n\nHost untested.\n\n### Deep\n\nMore.\n\n## Dates\n\nMonday.\n";
 
-const stateOf = (doc = DOC) =>
-  EditorState.create({ doc, extensions: [markdownSupport(), sectionFolding("Plan.md")] });
+/**
+ * A state whose markdown parse is finished. Creating one gives the parse only
+ * 20 ms; on a loaded test run it can stop short, and then no heading folds.
+ * The empty update hands the finished tree to the state.
+ */
+const stateOf = (doc = DOC) => {
+  const s = EditorState.create({ doc, extensions: [markdownSupport(), sectionFolding("Plan.md")] });
+  if (!ensureSyntaxTree(s, s.doc.length, 5000)) throw new Error("the parse didn't finish");
+  return s.update({}).state;
+};
 const lineAt = (s: EditorState, text: string) => s.doc.lineAt(s.doc.toString().indexOf(text));
 
 describe("folding a section", () => {
