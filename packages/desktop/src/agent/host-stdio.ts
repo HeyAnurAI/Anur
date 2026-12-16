@@ -16,6 +16,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { AgentHub } from "../main/threads/hub.ts";
 import { AnurSocket } from "../main/threads/anur-socket.ts";
+import { keychainLock } from "./keychain-lock.ts";
 
 /**
  * The agent host over stdio, for Anur Connect (34.4): the same host and
@@ -111,6 +112,8 @@ const spaces = spaceHost({
     asNode: nodeEnv,
     mcp: { socket: tools, script: path.join(dir, "mcp-server.js") },
   },
+  // Plugins from Anur's feed, their sign-ins locked with this Mac's Keychain.
+  plugins: { lock: keychainLock() },
   out: (m) => {
     process.stdout.write(`${JSON.stringify(m)}\n`);
   },

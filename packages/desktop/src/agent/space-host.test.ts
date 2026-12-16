@@ -398,6 +398,17 @@ describe("a doc's ink, widths, recovery and links, as the Mac app answers them",
   });
 });
 
+describe("plugins, as the Mac app lists them", () => {
+  it("lists the core plugins for the page's folder, and no statuses yet", async () => {
+    await choose(trip);
+    expect((await call("plugins:list", {})).response).toMatchObject({
+      folder: trip,
+      plugins: [{ id: "engineering", on: false }],
+    });
+    expect((await call("plugin:statuses", {})).response).toEqual({ items: [] });
+  });
+});
+
 describe("paths in the chosen folder", () => {
   it("refuses a doc outside it, by .. or by a symlink", async () => {
     symlinkSync(path.join(other, "Secret.md"), path.join(trip, "Link.md"));

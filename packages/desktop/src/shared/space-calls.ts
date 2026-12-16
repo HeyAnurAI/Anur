@@ -48,6 +48,20 @@ export const KEPT_CALLS = [
 ] as const satisfies readonly Channel[];
 export type KeptCall = (typeof KEPT_CALLS)[number];
 
+/** Plugins: the core ones on for a folder, and those from Anur's feed (folder-plugins.ts). */
+export const PLUGIN_CALLS = [
+  "plugins:list",
+  "plugin:statuses",
+  "plugin:action",
+  "plugin:settings",
+  "plugin:set-setting",
+  "plugin:keep-on-mac",
+  "market:list",
+  "market:install",
+  "market:uninstall",
+  "market:set",
+] as const satisfies readonly Channel[];
+export type PluginCall = (typeof PLUGIN_CALLS)[number];
 /** A folder's requests beyond its docs and maps (folder-requests.ts). */
 export const FOLDER_CALLS = [
   "folder:search",
@@ -99,6 +113,7 @@ export const HOST_SPACE_CALLS = [
   "links:update",
   ...THREAD_CALLS,
   ...KEPT_CALLS,
+  ...PLUGIN_CALLS,
   ...FOLDER_CALLS,
 ] as const satisfies readonly Channel[];
 
