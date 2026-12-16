@@ -1,5 +1,5 @@
 import { redoStep, undoStep } from "../../desktop/src/renderer/src/editor/map-history.ts";
-import appIcon from "../../../brand/app-icon-1024.png";
+import smallMark from "../../../brand/mark-small.svg";
 import {
   type ComponentProps,
   useCallback,
@@ -694,7 +694,7 @@ export function App({ session, history }: { session: Session; history: History }
   return (
     <div className="web-shell">
       <header className="web-bar">
-        <img className="web-mark" src={appIcon} alt="" width={24} height={24} />
+        <img className="web-mark" src={smallMark} alt="" width={24} height={24} />
         {link.kind === "on" && link.calls.includes("folder:choose") ? (
           <FoldersButton
             open={foldersOpen}
