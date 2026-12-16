@@ -3,12 +3,11 @@
  * the ones chosen before, Open a folder… in the Mac's own picker, and the open
  * folder's docs, as the Mac app's files panel lists them. A doc opens as the map.
  */
-import { useCallback, useEffect, useState } from "react";
-import type { FolderState, Response } from "../../desktop/src/shared/ipc-contract.ts";
+import { useEffect, useState } from "react";
+import type { FolderState } from "../../desktop/src/shared/ipc-contract.ts";
 import { FileTree } from "../../desktop/src/renderer/src/regions/FileTree.tsx";
+import { SpaceList } from "../../desktop/src/renderer/src/regions/Spaces.tsx";
 import type { DocRef } from "./saved.ts";
-
-type Space = Response<"spaces:list">["spaces"][number];
 
 /** The folder open through Connect, kept as main tells the Mac's window. */
 function useFolder(): FolderState | null {
@@ -45,14 +44,7 @@ export function Folders({
   onClose: () => void;
 }) {
   const folder = useFolder();
-  const [spaces, setSpaces] = useState<Space[]>([]);
   const [said, setSaid] = useState<string | null>(null);
-  const list = useCallback(() => {
-    void window.anur.call("spaces:list", {}).then((r) => {
-      setSpaces(r.spaces);
-    });
-  }, []);
-  useEffect(list, [list, folder?.path]);
   useEffect(() => {
     const away = (e: PointerEvent) => {
       if (!(e.target as Element | null)?.closest(".web-folders, .web-folders-button, .menu"))
@@ -74,12 +66,6 @@ export function Folders({
     void window.anur.call("folder:choose", {}).then((r) => {
       if (r.kind === "refused") setSaid(r.reason);
       else if (r.kind === "elsewhere") setSaid("That folder is open in another tab.");
-    });
-  };
-  const openSpace = (path: string) => {
-    setSaid(null);
-    void window.anur.call("spaces:open", { path }).then((r) => {
-      if (r.error) setSaid(r.error);
     });
   };
 
@@ -108,24 +94,8 @@ export function Folders({
         </>
       ) : null}
       <h4>Folders on your Mac</h4>
-      {spaces.length === 0 ? <p className="quiet">None opened yet.</p> : null}
-      {spaces
-        .filter((v) => v.path !== folder?.path)
-        .map((v) => (
-          <div key={v.path} className="web-history-row">
-            <button
-              type="button"
-              className="web-history-open"
-              title={v.path}
-              onClick={() => {
-                openSpace(v.path);
-              }}
-            >
-              <span className="name">{v.name}</span>
-              <span className="when">{v.path}</span>
-            </button>
-          </div>
-        ))}
+      {/* The Mac app's own list of spaces; read again as another folder opens. */}
+      <SpaceList key={folder?.path ?? ""} />
       <button type="button" className="settings-button web-folders-choose" onClick={choose}>
         Open a folder…
       </button>
