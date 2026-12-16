@@ -3,6 +3,7 @@ import type { EventPayload, FolderState, Request, Response } from "../../shared/
 import type { ThreadCall } from "../../shared/space-calls.ts";
 import { voiceMessage, type voiceTold } from "../../shared/voice-ask.ts";
 import { openDoc } from "../folder/open-doc.ts";
+import { claudeAppLink } from "../claude-app-link.ts";
 import type { HomeVersions } from "../folder/home-versions.ts";
 import type { Threads } from "./threads.ts";
 
@@ -28,6 +29,8 @@ export type ThreadHooks = {
   told: ReturnType<typeof voiceTold>;
   /** Files came back or went with an Undo: the window's folder is read again and shown. */
   folderChanged: (client: number) => Promise<void>;
+  /** Open a link in the app that handles it, as the Claude app for `claude://`. */
+  openExternal: (url: string) => Promise<void>;
   /** The open doc, put back by an Undo through its page, so ⌘Z covers the Undo too. */
   replaceDoc: (client: number, page: EventPayload<"doc:replace">) => void;
 };
@@ -144,6 +147,13 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
             message,
           )
         : t.send(thread, doc, docNow, message);
+    },
+    "thread:open-in-claude": async ({ thread }, client) => {
+      const { t } = threadsOf(client);
+      const at = t ? await t.claudeSession(thread) : null;
+      if (!at) return { ok: false };
+      await h.openExternal(claudeAppLink(at.cwd, at.session));
+      return { ok: true };
     },
     "thread:stop": ({ thread }, client) => {
       threadsOf(client).t?.stop(thread);

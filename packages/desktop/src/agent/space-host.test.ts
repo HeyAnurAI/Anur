@@ -146,6 +146,7 @@ describe("where a chat runs its agent (37.7)", () => {
 
 describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
   /** The agent host, played by the test: what it is sent, and the thread's way back. */
+  const opened: string[] = [];
   function chatHost() {
     const sent: ToHost[] = [];
     const routes = new Map<string, (m: ToMain) => void>();
@@ -161,6 +162,10 @@ describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
       lockDir: locks,
       home: root,
       out: (m) => got.push(m),
+      openExternal: (url) => {
+        opened.push(url);
+        return Promise.resolve();
+      },
       chats: {
         hub,
         hookScript: "/C/hook.js",
@@ -227,6 +232,36 @@ describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
     await vi.waitFor(() => {
       expect(sent.some((m) => m.type === "prompt" && m.spec.cwd === trip)).toBe(true);
     });
+  });
+
+  it("opens a chat in the Claude app, resuming its session in its folder", async () => {
+    await host.stopAll();
+    const { sent, routes } = chatHost();
+    await new Promise((r) => setTimeout(r, 50));
+    await choose(trip);
+    await call("thread:start", {
+      path: "Plan.md",
+      text: "# Plan\n",
+      section: { index: 0, path: ["Plan"] },
+      message: "Hi",
+      agent: "claude-code",
+      options: [],
+    });
+    await vi.waitFor(() => {
+      expect(sent.some((m) => m.type === "prompt")).toBe(true);
+    });
+    const prompt = sent.find((m) => m.type === "prompt");
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const thread = prompt.spec.thread;
+    const route = routes.get(thread);
+    route?.({ type: "session", thread, session: "s-42", agent: "claude-code", event: "started" });
+    route?.({ type: "turn-end", thread, turn: prompt.turn, stopReason: "end_turn", usage: null });
+    await vi.waitFor(async () => {
+      expect((await call("thread:open-in-claude", { thread })).response).toEqual({ ok: true });
+    });
+    expect(opened.at(-1)).toBe(
+      `claude://code/new?folder=${encodeURIComponent(trip)}&q=%2Fresume%20s-42`,
+    );
   });
 
   it("answers an Undo with no folder open as the Mac app does", async () => {

@@ -115,7 +115,8 @@ type Event = { event: string; [k: string]: unknown };
 async function setup(mode: string, env: Record<string, string> = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "anur-connect-test-"));
   undo.push(() => {
-    rmSync(dir, { recursive: true, force: true });
+    // Connect's host may still be writing here as the test ends: try again, briefly.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const child: ChildProcess = spawn(binary, ["--serve", "--json"], {
     env: {
