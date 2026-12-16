@@ -2,10 +2,12 @@
 // Lifted from the old app's scripts/icon.swift (HeyAnurAI/AnurOld), recoloured
 // from purple to the icon's paper white (#F8F6F1).
 //
-//   swift brand/sphere-icon.swift out.png [size] [tile|light|dark|macos]
-//   tile: black rounded square, brand/app-icon-1024.png. light: paper-white sphere
-//   alone, brand/mark-light-1024.png. dark: the sphere in ink, brand/mark-1024.png. macos: the tile at 824 on a clear 1024, on
-//   macOS's icon grid, packages/desktop/build/icon.png.
+//   swift brand/sphere-icon.swift out.png [size] [tile|square|light|dark|macos]
+//   tile: black rounded square, brand/app-icon-1024.png. square: black to the
+//   edges, for avatars a site rounds itself, brand/avatar-1024.png. light:
+//   paper-white sphere alone, brand/mark-light-1024.png. dark: the sphere in ink,
+//   brand/mark-1024.png. macos: the tile at 824 on a clear 1024, on macOS's icon
+//   grid, packages/desktop/build/icon.png.
 import AppKit
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "app-icon-1024.png"
@@ -41,8 +43,9 @@ let ctx = CGContext(data: nil, width: Int(canvas), height: Int(canvas), bitsPerC
 
 // The tile: a black rounded square, with corners a quarter of its side.
 if !transparent {
+    let corner = mode == "square" ? 0 : size / 4
     let tile = CGPath(roundedRect: CGRect(x: inset, y: inset, width: size, height: size),
-                      cornerWidth: size / 4, cornerHeight: size / 4, transform: nil)
+                      cornerWidth: corner, cornerHeight: corner, transform: nil)
     ctx.addPath(tile)
     ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
     ctx.fillPath()
