@@ -3,7 +3,7 @@
  * Points Anur's Homebrew cask at a released version: `pnpm release:brew 0.1.0`.
  * `pnpm release` runs it after the Mac app is out. It hashes that version's DMG
  * (the one in dist/ if it's there, else the uploaded one) and writes
- * Casks/anur.rb in the public tap HiAnur/homebrew-tap through `gh api`.
+ * Casks/anur.rb in the public tap HeyAnurAI/homebrew-tap through `gh api`.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -76,4 +76,4 @@ for (let attempt = 1; ; attempt++) {
     await new Promise((r) => setTimeout(r, 5000));
   }
 }
-console.log(`  brew install hianur/tap/anur installs ${version}.`);
+console.log(`  brew install heyanurai/tap/anur installs ${version}.`);

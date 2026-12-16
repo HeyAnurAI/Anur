@@ -159,7 +159,7 @@ ANUR_SCREENSHOT=/tmp/shot.png ANUR_OPEN_FOLDER=/path/to/folder ANUR_SCREENSHOT_C
 
 ## Usage events
 
-How the Mac app and the web map count what people do. The backend is HiAnur/AnurService (Cognito guest identity pool, `POST /events`, the `UsageEvents` table in aws-anur).
+How the Mac app and the web map count what people do. The backend is HeyAnurAI/AnurService (Cognito guest identity pool, `POST /events`, the `UsageEvents` table in aws-anur).
 
 - `packages/services` is the layer: each service has its own `model.ts`, `request.ts` and `response.ts` beside its service file, and services return structured results instead of throwing.
   - `aws/`: Cognito guest credentials (kept per install, refreshed before expiry) and SigV4 signing.
@@ -174,7 +174,7 @@ How the Mac app and the web map count what people do. The backend is HiAnur/Anur
 
 - `packages/web/src/sign-in.ts` runs first in `main.tsx`: back from Google with `?code=` it checks the state, trades the code (PKCE) at the pool's `/oauth2/token`, keeps the tokens in localStorage (`anur.sign-in`) and clears the address; signed in already, it renews the tokens a minute before they expire; otherwise `SignIn.tsx` shows one button. The pool's sign-in host is in the page's CSP `connect-src`.
 - Signed in, the map's usage events and bug reports are signed with the person's own identity-pool credentials (`createAwsService`'s `signedIn`), so AnurService puts their `sub` on each event; a token Cognito refuses falls back to guest credentials.
-- The pool and its `web` client are in HiAnur/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
+- The pool and its `web` client are in HeyAnurAI/AnurService (`AuthStack`); a new address the page is served from needs adding to the client's callbacks there.
 
 ## The map's waitlist
 

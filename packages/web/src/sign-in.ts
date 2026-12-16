@@ -1,6 +1,6 @@
 /**
  * Signing in to the map on the web with Google, through Anur's Cognito user pool
- * (HiAnur/AnurService, AuthStack): the authorization-code flow with PKCE, no client secret.
+ * (HeyAnurAI/AnurService, AuthStack): the authorization-code flow with PKCE, no client secret.
  * The tokens are kept in this browser, and a refresh token renews them without asking again.
  */
 
