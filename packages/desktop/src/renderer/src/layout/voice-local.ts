@@ -38,6 +38,13 @@ const SAYS: Record<LocalCommand, readonly string[]> = {
     "hold on",
     "be quiet",
     "quiet",
+    // Heard enough: the reply stops, and nothing goes to the agent to answer.
+    "got it",
+    "i got it",
+    "understood",
+    "i understand",
+    "that's enough",
+    "makes sense",
   ],
   "mic-off": [
     "stop listening",
