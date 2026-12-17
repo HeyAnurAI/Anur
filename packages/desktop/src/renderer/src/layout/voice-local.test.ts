@@ -8,6 +8,9 @@ describe("what is said to the voice session itself", () => {
     expect(localCommand("Okay, never mind.")).toBe("quiet");
     expect(localCommand("Stop.")).toBe("quiet");
     expect(localCommand("Wait, stop.")).toBe("quiet");
+    expect(localCommand("Okay, got it.")).toBe("quiet");
+    expect(localCommand("Okay, I got it, thanks.")).toBe("quiet");
+    expect(localCommand("Got it, now move it under Marketing")).toBeNull();
     expect(localCommand("Wait for the run sheet.")).toBe(null);
     expect(localCommand("Stop listening, please")).toBe("mic-off");
     expect(localCommand("Give me a minute.")).toBe("mic-off");

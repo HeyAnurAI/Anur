@@ -7,6 +7,7 @@ import {
   aloud,
   interrupts,
   namesFixed,
+  firstClause,
   sentencesIn,
   spokenText,
   unfinished,
@@ -33,6 +34,20 @@ describe("voice mode's words", () => {
     expect(sentencesIn("One. Two! Three? ").whole).toEqual(["One.", "Two!", "Three?"]);
   });
 
+  it("says a reply's first clause before its sentence ends, once it is long enough", () => {
+    expect(firstClause("I moved the launch plan under Marketing, and mar")).toEqual({
+      clause: "I moved the launch plan under Marketing,",
+      rest: "and mar",
+    });
+    // Too short to say alone: the next break is the one.
+    expect(firstClause("Sure, here is what I found: two")?.clause).toBe(
+      "Sure, here is what I found:",
+    );
+    // The word after the break hasn't begun, or it's a number's comma.
+    expect(firstClause("I moved the launch plan under Marketing,")).toBeNull();
+    expect(firstClause("It costs about 1,000 dollars a")).toBeNull();
+  });
+
   it("speaks a reply's words, not its Markdown, code or emoji", () => {
     expect(spokenText("**Done.** See [the doc](https://x.y) 🎉\n```js\nconst a = 1\n```")).toBe(
       "Done. See the doc",
@@ -54,6 +69,12 @@ describe("voice mode's words", () => {
     expect(interrupts("okay wait", reply)).toBe(true);
     // "It" is a word of theirs like any other: "fold it" is two.
     expect(interrupts("Fold it.", reply)).toBe(true);
+    // Heard enough: "it" is in most replies, so "got it" stops it as a whole.
+    const withIt = "It moved under Marketing, and it is marked high priority.";
+    expect(interrupts("Okay, got it.", withIt)).toBe(true);
+    expect(interrupts("Understood.", withIt)).toBe(true);
+    // Unless the reply says it, and it is leaking back.
+    expect(interrupts("got it", "Got it, I'll move it now.")).toBe(false);
   });
 
   it("puts a misheard box name right from the map, and leaves ordinary words alone", () => {

@@ -10,6 +10,10 @@ import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION } from "./voice-files.ts";
  * Phonon 31M (65 MB) through its makers' runner, `ptts` (9 MB), both Apache
  * 2.0. The runner writes a whole WAV, so a text is one piece; the page asks
  * for a sentence at a time, which is what makes a reply start at once.
+ * It makes speech about 25 times faster than it is said; what took the time was
+ * asking Hugging Face, on every run, whether the model and voice were current
+ * (0.5 s to seconds, by the network). Pinned to one revision, they never change,
+ * so a run reads only what is here, and asks the Hub only when something isn't.
  */
 export function phonon(): SpeakingPart {
   const build = PTTS_BUILDS[`${process.platform}-${process.arch}`];
@@ -19,6 +23,7 @@ export function phonon(): SpeakingPart {
     text: string,
     voice = DEFAULT_VOICE,
     stop?: AbortSignal,
+    offline = false,
   ): Promise<Buffer> => {
     const out = path.join(
       dir,
@@ -30,7 +35,11 @@ export function phonon(): SpeakingPart {
         ["--lang", "en", "--quant", "q8", "--voice", voice, text, "-o", out],
         // Phonon keeps its model where this says, inside the app's own folder.
         {
-          env: { ...process.env, HF_HOME: path.join(dir, "phonon") },
+          env: {
+            ...process.env,
+            HF_HOME: path.join(dir, "phonon"),
+            ...(offline ? { HF_HUB_OFFLINE: "1" } : {}),
+          },
           timeout: 60_000,
           ...(stop ? { signal: stop } : {}),
           // On Windows, no console window flashes up each time it speaks.
@@ -81,9 +90,9 @@ export function phonon(): SpeakingPart {
       if (!(await has(path.join(dir, "phonon")))) fetching();
       await say(dir, "Ready.", DEFAULT_VOICE, stop);
     },
-    // A voice not spoken in before is fetched by the runner on the way (a second or so).
+    // A voice not spoken in before isn't here: that run fails at once, and the next fetches it (a second or so).
     speak: async (dir, text, piece, voice) => {
-      piece(await say(dir, text, voice));
+      piece(await say(dir, text, voice, undefined, true).catch(() => say(dir, text, voice)));
     },
   };
 }

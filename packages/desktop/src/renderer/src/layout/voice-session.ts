@@ -150,6 +150,8 @@ export const madeUp = (line: string) => MADE_UP.has(words(line).join(" "));
 export const closing = (text: string) => /^\s*(done|ok|okay)?[.!]?\s*$/i.test(text);
 /** Words that stop a reply by themselves. */
 const STOPPERS = new Set("stop wait pause enough cancel quiet no".split(" "));
+/** What a person says to mean "that's all I needed": it stops a reply, though its words are common ones. */
+const HEARD_ENOUGH = ["got it", "understood", "i understand", "that's enough", "makes sense"];
 
 /**
  * What an action came to, as it is said: "Run sheet: done · Run sheet: high priority"
@@ -247,6 +249,20 @@ export function spokenText(text: string): string {
     .trim();
 }
 
+/**
+ * A reply's first clause, when it is long enough to say on its own: up to a comma, colon,
+ * semicolon or dash with at least four words before it and the next word begun. Said before
+ * its sentence ends, the reply starts sooner; null when `text` has none yet.
+ */
+export function firstClause(text: string): { clause: string; rest: string } | null {
+  for (const m of text.matchAll(/[,;:\u2013\u2014](?=\s+\S)/g)) {
+    const clause = text.slice(0, m.index + 1).trim();
+    if (clause.split(/\s+/).length >= 4)
+      return { clause, rest: text.slice(m.index + 1).trimStart() };
+  }
+  return null;
+}
+
 /** The whole sentences at the start of `text`, and what is left after them. */
 export function sentencesIn(text: string): { whole: string[]; rest: string } {
   const whole: string[] = [];
@@ -276,6 +292,11 @@ function ownWords(heard: string, reply: string): string[] {
 export function interrupts(heard: string, reply: string): boolean {
   // "Thank you." is what hearing makes of the reply's own echo: it stops nothing.
   if (madeUp(heard)) return false;
+  // "Got it" stops it, unless those are the reply's own words coming back.
+  const line = ` ${words(heard).join(" ")} `;
+  const replyLine = ` ${words(reply).join(" ")} `;
+  if (HEARD_ENOUGH.some((p) => line.includes(` ${p} `) && !replyLine.includes(` ${p} `)))
+    return true;
   const own = ownWords(heard, reply);
   // A real interruption brings words of its own: at least two, not the reply's and not "okay";
   // or one that says so by itself, as "stop" and "wait" do.
@@ -354,6 +375,10 @@ export class VoiceSession {
   private lastOverCheck = 0;
   /** When the microphone last had sound in it while a reply was said. */
   private overAt = 0;
+  /** When the sound over the reply began, after a quiet: where the person's words start. */
+  private overFrom = 0;
+  /** What the turn is heard from: after an interruption, its words, not what was said before it. */
+  private keepFrom = 0;
   /** When the person's own words were last heard under a reply. */
   private ownAt = 0;
   private workingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -677,6 +702,7 @@ export class VoiceSession {
     this.recorder = recorder;
     this.chunks = chunks;
     this.recordingSince = performance.now();
+    this.keepFrom = 0;
     this.spoke = false;
     this.loudFor = 0;
     this.lastHeard = "";
@@ -693,7 +719,13 @@ export class VoiceSession {
         await new Blob(this.chunks, { type: recorder.mimeType }).arrayBuffer(),
       );
       const all = sound.getChannelData(0);
-      const f = tail ? all.subarray(Math.max(0, all.length - tail * sound.sampleRate)) : all;
+      const skip =
+        this.keepFrom > this.recordingSince
+          ? Math.round(((this.keepFrom - this.recordingSince) / 1000) * sound.sampleRate)
+          : 0;
+      const f = tail
+        ? all.subarray(Math.max(0, all.length - tail * sound.sampleRate))
+        : all.subarray(Math.min(skip, all.length));
       const pcm = new Int16Array(f.length);
       for (let i = 0; i < f.length; i++)
         pcm[i] = Math.max(-32768, Math.min(32767, Math.round((f[i] ?? 0) * 32767)));
@@ -1106,7 +1138,14 @@ export class VoiceSession {
       // After words said ahead of a step, a closing "Done." is not a sentence to say.
       if (this.saidAhead && closing(this.replyRest)) return;
       const { whole, rest } = sentencesIn(spokenText(this.replyRest));
-      if (!whole.length) return;
+      if (!whole.length) {
+        // Nothing of the reply said yet: its first clause goes now, not when its sentence ends.
+        const early = this.replyText || this.queue.length ? null : firstClause(rest);
+        if (!early) return;
+        this.replyRest = early.rest;
+        this.sayMore(early.clause, false);
+        return;
+      }
       this.replyRest = rest;
       this.sayMore(whole.join(" "), false);
     }
@@ -1292,8 +1331,10 @@ export class VoiceSession {
     // it, what it holds is heard, by the surer model, and it is their words that interrupt: two of
     // their own, not the reply's and not "okay"; or "stop" or "wait" alone.
     // Sound, or a voice the detector heard under it: echo cancelling leaves little of either.
-    if (level > Math.max(0.01, this.floor * 2.2) || this.heardBy.voiceWithin(now, 300))
+    if (level > Math.max(0.01, this.floor * 2.2) || this.heardBy.voiceWithin(now, 300)) {
+      if (now - this.overAt > 700) this.overFrom = now;
       this.overAt = now;
+    }
     // Sound at the microphone while Anur talks: its voice is turned down at once, as a person's
     // drops when someone starts to speak, and comes back up if it was nothing. Quieter, less
     // of it leaks back into the microphone, so the person's words are heard more surely.
@@ -1310,7 +1351,9 @@ export class VoiceSession {
       // A word of their own, though not enough to stop it: they may be starting as it ends.
       if (ownWords(heard, this.replyText).length) this.ownAt = performance.now();
       if (!interrupts(heard, this.replyText)) return;
-      // They are talking: it stops, and what they have said so far opens their turn.
+      // They are talking: it stops, and what they have said so far opens their turn. Only this
+      // stretch of it: an "okay" said earlier that stopped nothing isn't part of what they say now.
+      this.keepFrom = this.wordsFrom(now);
       this.speakingTurn += 1;
       this.hush();
       this.cut = this.queue.length ? { rest: [...this.queue], at: performance.now() } : null;
@@ -1328,6 +1371,11 @@ export class VoiceSession {
         box: null,
       });
     });
+  }
+
+  /** Where the person's words over a reply start: when the sound began, within the last seconds heard. */
+  private wordsFrom(now: number): number {
+    return Math.max(this.overFrom - 300, now - OVER_TAIL_S * 1000);
   }
 
   /** Anur's voice down while the person may be talking, and back up after. */
@@ -1379,6 +1427,7 @@ export class VoiceSession {
     // Talking as the reply ended: what they have said so far is kept, and is the start of their turn.
     const talking = performance.now() - this.ownAt < 1500;
     if (talking) {
+      this.keepFrom = this.wordsFrom(performance.now());
       this.spoke = true;
       this.spokeAt = this.lastLoud = this.sameSince = performance.now();
     } else this.record();
