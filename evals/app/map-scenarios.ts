@@ -1817,8 +1817,8 @@ export const MAP_SCENARIOS: Scenario[] = [
       );
       check(
         "slash-lists",
-        JSON.stringify(listed) === '["Go deeper","Fact-check","Execute"]',
-        "/ on a box lists Go deeper, Fact-check and Execute",
+        JSON.stringify(listed) === '["Go deeper","Fact-check","Plan"]',
+        "/ on a plain box lists Go deeper, Fact-check and Plan, not Execute (38.30)",
         listed,
       );
       await s.keys("Escape");

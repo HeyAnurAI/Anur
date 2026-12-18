@@ -34,6 +34,14 @@ export function tasksUnder(
   return { all, waiting: all.filter((s) => s.marks?.status === "pending") };
 }
 
+/** Only tasks run (38.30): a task, or a box with a task anywhere under it; a plain box gets Plan. */
+export function canExecute(sections: readonly SectionNode[], box: readonly string[]): boolean {
+  return sections.some(
+    (s) =>
+      !!s.marks?.status && s.path.length >= box.length && same(s.path.slice(0, box.length), box),
+  );
+}
+
 /** The Execute that runs `path`, started at or after `since`. */
 export function runOf(threads: readonly ThreadView[], path: string[], since: string) {
   return threads

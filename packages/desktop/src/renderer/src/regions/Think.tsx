@@ -85,7 +85,7 @@ import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
 import { checkState } from "../layout/check-state.ts";
-import { stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
+import { canExecute, stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
@@ -1161,6 +1161,14 @@ export function Think({
       note?: string,
     ) => {
       const at = on ?? section;
+      if (at && tree && !canExecute(tree.sections, at.path)) {
+        window.dispatchEvent(
+          new CustomEvent("anur:map-note", {
+            detail: `“${at.path.at(-1) ?? ""}” isn't a task: Plan it, or give it a status.`,
+          }),
+        );
+        return;
+      }
       const tasks = at && tree ? tasksUnder(tree.sections, at.path) : null;
       if (at && tasks && tasks.all.length > 0) {
         if (tasks.waiting.length === 0) {
