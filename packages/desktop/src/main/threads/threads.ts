@@ -273,7 +273,12 @@ export type ThreadDeps = {
    * A run's status for a box, handed to a window that has the doc open, which
    * writes it into its page (31.6); false when none has it, and Anur writes the file.
    */
-  statusToPage?: (rel: string, section: string[], status: SectionStatus | null) => boolean;
+  statusToPage?: (
+    rel: string,
+    section: string[],
+    status: SectionStatus | null,
+    result?: string | null,
+  ) => boolean;
   /** The agent new threads run on, from settings. */
   defaultAgent: () => AgentId;
   /** Name a new chat from its first message, beside the reply (the app; tests leave it off). */
@@ -2196,7 +2201,11 @@ export class Threads {
       ...(live.shellMade ?? []),
     ];
     delete live.shellMade;
-    if (!linked && madeNow.length > 0 && (await this.linkNotes(thread, live, madeNow)))
+    // An Execute's result line names the notes it reported making (38.13): only the rest are linked.
+    const reported = live.builds ? outcomeOf(await this.linesOf(live.doc, thread)) : null;
+    const name = (r: string) => path.basename(r).replace(/\.md$/i, "").toLowerCase();
+    const toLink = madeNow.filter((r) => !reported?.made?.some((m) => name(m) === name(r)));
+    if (!linked && toLink.length > 0 && (await this.linkNotes(thread, live, toLink)))
       await this.mergeCopies(thread, live, true);
   }
 
@@ -4073,13 +4082,35 @@ export class Threads {
     text: string,
     section: SectionId,
     status: SectionStatus | null,
+    /** The box's result line from the run's report (38.13), written with its status. */
+    result: string | null = null,
   ): Promise<void> {
     const at = await this.d.locate(rel, text);
     const index = at ? at.ids.indexOf(section) : -1;
     const path = index > 0 ? at?.tree.sections[index]?.path : undefined;
-    if (path && this.d.statusToPage?.(rel, path, status)) return;
+    if (path && this.d.statusToPage?.(rel, path, status, result)) return;
     if (await this.writeMarks(rel, [{ id: section, patch: { status } }]))
       this.d.marksChanged?.(rel);
+    if (result && path) await this.writeResult(rel, path, result);
+  }
+
+  /** A run's result line into a doc no page shows (38.13): in place of its last one. */
+  private async writeResult(rel: string, box: string[], line: string): Promise<void> {
+    const full = path.join(this.d.folder, rel);
+    const before = await readFile(full, "utf8").catch(() => null);
+    if (before === null) return;
+    const tree = buildSectionTree(before, { fileName: path.basename(rel) });
+    const s = tree.sections.find(
+      (x, i) => i > 0 && x.path.length === box.length && x.path.every((p, k) => p === box[k]),
+    );
+    const e = s ? next.resultEdit(before, tree, s, line) : null;
+    if (!e) return;
+    const text = before.slice(0, e.from) + e.insert + before.slice(e.to);
+    this.ownWrite(rel, text);
+    await writeFileAtomic(full, text);
+    // A thread whose page had the file as it was reads the line at once, as with marks.
+    for (const live of this.live.values())
+      if (live.rel === rel && live.docText === before) live.docText = text;
   }
 
   /**
@@ -4110,7 +4141,13 @@ export class Threads {
       if (reported) {
         const before = this.beforeRun.get(thread) ?? null;
         this.beforeRun.delete(thread);
-        await this.setRunStatus(rel, text, begun.section, next.after(reported.kind, before).status);
+        await this.setRunStatus(
+          rel,
+          text,
+          begun.section,
+          next.after(reported.kind, before).status,
+          next.result(reported, new Date()),
+        );
         return;
       }
       if (phase === "end") {
@@ -4438,13 +4475,14 @@ export class Threads {
     if (!live?.turn) return { error: "A run can only be reported during a turn." };
     const run = readRunReport(args);
     if ("error" in run) return run;
-    const { kind: outcome, note, send } = run;
+    const { kind: outcome, note, send, made } = run;
     await this.append(live.doc, thread, {
       kind: "run-outcome",
       turn: live.turn,
       outcome,
       note,
       send,
+      ...(made ? { made } : {}),
     });
     await this.refresh(live.rel, live.docText, thread);
     return { text: runReportAnswer(run) };

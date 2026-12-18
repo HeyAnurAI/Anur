@@ -243,6 +243,8 @@ function stylesAround(state: EditorState, pos: number): SyntaxNode[] {
 const GUARDED = ["delete", "input.type", "input.paste", "input.drop", "input", "move.drop"];
 const SKIPPED = [
   "input.format",
+  // A run's result line (38.13): Anur's own, never the person's typing.
+  "input.result",
   "input.complete",
   "input.table",
   "input.chip",

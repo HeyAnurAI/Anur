@@ -25,6 +25,7 @@ import {
   folderDocText,
   systemDocText,
   systemIndexOf,
+  next,
 } from "@anur/core";
 
 /** Waits for edits made after a turn to reach the doc: the watch and its debounce run late under load. */
@@ -1514,6 +1515,32 @@ describe("Threads", () => {
       state: "needs",
       outcome: { kind: "needs_you", send: "the Gmail draft to Arjun" },
     });
+  });
+
+  it("writes the box's result line from what its run made, in place of the last one (38.13)", async () => {
+    const { folder, threads: t, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    const file = () => readFile(path.join(folder, "plan.md"), "utf8");
+    const day =
+      /^Done (\d{1,2} [A-Z][a-z]{2}):/.exec(
+        next.result({ kind: "done", note: "x", send: null }, new Date()) ?? "",
+      )?.[1] ?? "";
+    for (const made of [["Risks review.md"], ["https://linear.app/x/WEB-12"]]) {
+      const text = await file();
+      const r = await t.start("plan.md", text, risks, "-", undefined, [], "build");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await tool(r.thread.id, "anur_report_run", { outcome: "done", note: "Done.", made });
+      await reply(r.thread.id, "Done.");
+      const want = made[0]?.endsWith(".md") ? "[[Risks review]]" : `<${made[0] ?? ""}>`;
+      for (let n = 0; n < 50 && !(await file()).includes(want); n++)
+        await new Promise((res) => setTimeout(res, 100));
+      expect(await file()).toContain(`Done ${day}: ${want}`);
+    }
+    // One line, the second run's: the first was replaced, not added to.
+    expect((await file()).match(/^Done \d/gm)).toHaveLength(1);
   });
 
   it("names a new chat from its first message beside the reply, with a bare ask", async () => {

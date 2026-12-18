@@ -362,6 +362,8 @@ export const RunOutcomeLine = LineEnvelope.extend({
   outcome: z.enum(["done", "partial", "needs_you", "nothing", "blocked"]),
   note: z.string(),
   send: z.string().nullable(),
+  /** What the run made (38.12): links, file names or ids. */
+  made: z.array(z.string()).optional(),
 });
 
 /** A doc an agent made (15.6): kept in the folder; `undo` restores while the app runs. */

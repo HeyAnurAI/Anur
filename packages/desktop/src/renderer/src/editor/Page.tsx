@@ -60,7 +60,7 @@ import {
 import { showLine, shownLine } from "./shown-line.ts";
 import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
-import { marksEdit } from "@anur/core";
+import { marksEdit, next } from "@anur/core";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -1025,20 +1025,37 @@ export function Page({
       });
     // A run set its box's status (31.6): written into its heading here, as a status
     // set on the map is, so the page's text and the file never disagree on it.
-    const offStatus = anur.on("map:set-status", ({ path: at, section, status }) => {
+    const offStatus = anur.on("map:set-status", ({ path: at, section, status, result }) => {
       if (at !== doc.path || closed || !shownNow.current) return;
       const s = sectionsOf(editor.state, fileName).sections.find(
         (x, i) =>
           i > 0 && x.path.length === section.length && x.path.every((n, k) => n === section[k]),
       );
       const edit = s ? marksEdit(editor.state.doc.toString(), s, { status }) : null;
-      if (!edit) return;
-      // The run's, not the person's: ⌘Z doesn't take it back.
-      editor.dispatch({
-        changes: edit,
-        annotations: Transaction.addToHistory.of(false),
-        userEvent: "input.marks",
-      });
+      if (edit)
+        // The run's, not the person's: ⌘Z doesn't take it back.
+        editor.dispatch({
+          changes: edit,
+          annotations: Transaction.addToHistory.of(false),
+          userEvent: "input.marks",
+        });
+      // Its result line (38.13), in place of the last one, also the run's.
+      if (result) {
+        const text = editor.state.doc.toString();
+        const tree = sectionsOf(editor.state, fileName);
+        const box = tree.sections.find(
+          (x, i) =>
+            i > 0 && x.path.length === section.length && x.path.every((n, k) => n === section[k]),
+        );
+        const line = box ? next.resultEdit(text, tree, box, result) : null;
+        if (line)
+          editor.dispatch({
+            changes: line,
+            annotations: Transaction.addToHistory.of(false),
+            userEvent: "input.result",
+          });
+      }
+      if (!edit && !result) return;
       loadMarks();
       window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
     });

@@ -57,7 +57,7 @@ export function optionsSoFar(raw: unknown): OfferedOption[] {
 }
 
 export const REPORT_RUN_DESCRIPTION =
-  "Report how this Execute ended, last, once: it sets the task's status on the map. done: everything the box asked for is done. partial: some is done and some is left; say what. needs_you: it waits on the person: something made ready but not sent, because the box asked for a draft or you'd have had to guess who gets it, or something only they can do (a sign-in, a missing file); say exactly what. nothing: there was nothing to do. blocked: it couldn't be done; say why. With needs_you, `send` names what is ready to go out, such as \"the Gmail draft to Arjun\": the person sends it with Send.";
+  "Report how this Execute ended, last, once: it sets the task's status on the map. done: everything the box asked for is done. partial: some is done and some is left; say what. needs_you: it waits on the person: something made ready but not sent, because the box asked for a draft or you'd have had to guess who gets it, or something only they can do (a sign-in, a missing file); say exactly what. nothing: there was nothing to do. blocked: it couldn't be done; say why. With needs_you, `send` names what is ready to go out, such as \"the Gmail draft to Arjun\": the person sends it with Send. `made` lists what you made or updated: the box's result line shows it.";
 
 export const ReportRunInput = z.object({
   outcome: z.enum(OUTCOMES),
@@ -67,18 +67,34 @@ export const ReportRunInput = z.object({
     .max(300)
     .optional()
     .describe("With needs_you: what is ready to go out and waits for the person's Send."),
+  made: z
+    .array(z.string().max(300))
+    .max(10)
+    .optional()
+    .describe("What you made or updated, one each: a link, a file name or an id."),
 });
 
 /** anur_report_run's arguments, read the same on both hosts. */
 export function readReportRun(raw: unknown): RunOutcome | { error: string } {
-  const a = (raw ?? {}) as { outcome?: unknown; note?: unknown; send?: unknown };
+  const a = (raw ?? {}) as { outcome?: unknown; note?: unknown; send?: unknown; made?: unknown };
   const kind = OUTCOMES.find((o) => o === a.outcome);
   if (!kind) return { error: `Say how it ended: ${OUTCOMES.join(", ")}.` };
   const send =
     kind === "needs_you" && typeof a.send === "string" && a.send.trim()
       ? a.send.trim().slice(0, SEND_MAX)
       : null;
-  return { kind, note: typeof a.note === "string" ? a.note.trim().slice(0, NOTE_MAX) : "", send };
+  const made = Array.isArray(a.made)
+    ? a.made
+        .filter((m): m is string => typeof m === "string" && m.trim() !== "")
+        .map((m) => m.trim().slice(0, 300))
+        .slice(0, 10)
+    : [];
+  return {
+    kind,
+    note: typeof a.note === "string" ? a.note.trim().slice(0, NOTE_MAX) : "",
+    send,
+    ...(made.length ? { made } : {}),
+  };
 }
 
 /** What anur_report_run answers: the status the box now shows. */

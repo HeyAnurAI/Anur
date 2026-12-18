@@ -237,14 +237,14 @@ export function spaceHost(options: {
         toPage(at, "map:marks-changed", { path: rel });
         if (people) toPage(at, "people:changed", {});
       },
-      statusToPage: (rel, section, status) => {
+      statusToPage: (rel, section, status, result) => {
         const client = pageOf(at);
         if (client === null || space.shown.get(client) !== rel) return false;
         out({
           type: "space-event",
           client,
           event: "map:set-status",
-          payload: { path: rel, section, status },
+          payload: { path: rel, section, status, result: result ?? null },
         });
         return true;
       },

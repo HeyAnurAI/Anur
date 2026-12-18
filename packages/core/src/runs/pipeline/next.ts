@@ -1,6 +1,7 @@
 import type { SectionStatus } from "../../map/marks.ts";
 import { sectionText } from "../../sections/bullets.ts";
-import { tasksUnder, type SectionNode, type SectionTree } from "../../sections/tree.ts";
+import { isBullet, tasksUnder, type SectionNode, type SectionTree } from "../../sections/tree.ts";
+import type { TextEdit } from "../../sections/bullets.ts";
 import type { RunOutcome } from "../runs.ts";
 import { statusAfterRun } from "../runs.ts";
 import type { RunState } from "./check.ts";
@@ -33,6 +34,31 @@ export type RunNext = {
    * notes; a task with tasks under it runs first only if it has text of its own. ◌ and ⛔ run.
    */
   plan(text: string, tree: SectionTree, box: readonly string[]): PlanStep[];
+  /** The box's result line from a run's report (38.13): "Done 18 Dec: …"; null for nothing to say. */
+  result(outcome: RunOutcome, when: Date): string | null;
+  /** The edit that puts `line` at the end of the box's own text, in place of its last result line. */
+  resultEdit(text: string, tree: SectionTree, s: SectionNode, line: string): TextEdit | null;
+};
+
+/** A result line Anur wrote: replaced on the next run, read as the last result (38.13). */
+export const RESULT_LINE = /^(Done|Partly done|Waiting on you|Blocked) \d{1,2} [A-Z][a-z]{2}: .*$/;
+const LABEL: Record<RunOutcome["kind"], string | null> = {
+  done: "Done",
+  partial: "Partly done",
+  needs_you: "Waiting on you",
+  blocked: "Blocked",
+  nothing: null,
+};
+/** Month names fixed, not the locale's: Node writes "Sept", which RESULT_LINE wouldn't match. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A made thing as the file shows it: a link as a link, a note as [[note]], an id as it is. */
+const shown = (raw: string) => {
+  const m = raw.replace(/\s+/g, " ").trim();
+  return /^https?:\/\//.test(m)
+    ? `<${m.replace(/[<>\s]/g, "")}>`
+    : /\.md$/i.test(m)
+      ? `[[${(m.split("/").at(-1) ?? m).replace(/\.md$/i, "")}]]`
+      : m;
 };
 
 const within = (s: SectionNode, box: readonly string[]) =>
@@ -67,5 +93,31 @@ export const next: RunNext = {
       const own = s.path.length === box.length;
       return [{ index: s.index, path: s.path, waits: !own && IN_PROGRESS.has(status) }];
     });
+  },
+  result: (outcome, when) => {
+    const label = LABEL[outcome.kind];
+    if (!label) return null;
+    const said = outcome.made?.length
+      ? outcome.made.map(shown).join(", ")
+      : outcome.note.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!said) return null;
+    const day = `${String(when.getDate())} ${MONTHS[when.getMonth()] ?? ""}`;
+    return `${label} ${day}: ${said}`.slice(0, 1000);
+  },
+  resultEdit: (text, _tree, s, line) => {
+    // A line under a bullet would end its list item and move the bullets below it: none yet.
+    if (!s.headingRange || isBullet(s)) return null;
+    const own = text.slice(s.ownRange.from, s.ownRange.to);
+    const end = s.ownRange.from + own.replace(/\s+$/, "").length;
+    const from = s.headingRange.to;
+    // The last result line goes, and a bare [[note]] the new line names (Anur links a note a run makes).
+    const links = new Set(line.match(/\[\[[^\]]+\]\]/g) ?? []);
+    const kept = text
+      .slice(from, end)
+      .split("\n")
+      .filter((l) => !RESULT_LINE.test(l.trim()) && !links.has(l.trim()));
+    while (kept.length > 0 && (kept.at(-1) ?? "").trim() === "") kept.pop();
+    const tail = text.slice(end, s.ownRange.to).startsWith("\n\n") || s.ownRange.to === text.length;
+    return { from, to: end, insert: `${kept.join("\n")}\n\n${line}${tail ? "" : "\n"}` };
   },
 };
