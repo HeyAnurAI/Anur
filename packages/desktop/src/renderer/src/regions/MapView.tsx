@@ -1,6 +1,6 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import { taskRun } from "../layout/task-run.ts";
+import { canExecute, taskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -3376,13 +3376,18 @@ export function MapView({
    *  The same for a choice's or a step's buttons. */
   const barBeside = (b: Box) => b.side !== 0 && !boxes.some((x) => x.parent === b.id);
   /** What `/` and right-click offer on a thing, as typed so far: its row of KINDS. */
-  const runsFor = (typed: string, on: { option?: string; index: number }) => {
+  const runsFor = (typed: string, on: { option?: string; index: number }, fresh = false) => {
     const kind = on.option
       ? "option"
       : kindOf(
           boxes.find((x) => x.kind === "section" && x.index === on.index) ?? { kind: "section" },
         );
-    return commandsFor(typed).filter((r) => KINDS[kind].commands.includes(r));
+    // Only tasks run (38.30); a line just made may name a task with `/execute`.
+    const runs =
+      kind !== "box" || fresh || canExecute(tree.sections, tree.sections[on.index]?.path ?? [])
+        ? KINDS[kind].commands
+        : KINDS[kind].commands.filter((r) => r !== "build");
+    return commandsFor(typed).filter((r) => runs.includes(r));
   };
 
   /** A box as it is on screen now, within the map. */
@@ -3484,7 +3489,7 @@ export function MapView({
     // What this kind of box takes, in the order every list has them.
     const offers =
       typing && !runOfferOff.current
-        ? runsFor("", { index }).filter((r) => typing.offers.includes(r))
+        ? runsFor("", { index }, freshIndex === index).filter((r) => typing.offers.includes(r))
         : NO_COMMANDS;
     if (offers.length === 0) setRunPick(0);
     setRunOffer(offers.length ? offers : NO_COMMANDS);
@@ -4331,8 +4336,18 @@ export function MapView({
   /** The Execute last asked for by name, to tell one request for several from separate requests. */
   const lastExecute = useRef<{ at: number; path: string[]; since: string } | null>(null);
   const runBoxes = (call: ActionCall, run: NameCommand): ActionResult | undefined =>
-    onBoxes(call, (bs) => {
+    onBoxes(call, (asked) => {
       const adds = call.text?.trim() ?? "";
+      // Only tasks run (38.30): a plain box is planned first.
+      const bs =
+        run === "build"
+          ? asked.filter((b) => canExecute(tree.sections, tree.sections[b.index]?.path ?? []))
+          : asked;
+      if (!bs.length)
+        return {
+          ok: false,
+          why: `${namesOf(asked)} isn't a task: plan it first, or give it a status.`,
+        };
       if (run === "build") {
         // Several tasks asked for together run one after another, in the doc's order, each given
         // what the ones before it made (task-run.ts): in code, not left to how the agent asks.

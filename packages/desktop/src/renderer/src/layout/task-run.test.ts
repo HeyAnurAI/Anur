@@ -1,7 +1,7 @@
 import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { stepTasks, tasksUnder, type TaskRun } from "./task-run.ts";
+import { canExecute, stepTasks, tasksUnder, type TaskRun } from "./task-run.ts";
 
 const DOC = `# Plan
 
@@ -108,5 +108,22 @@ describe("Execute on a box with tasks under it (31.8)", () => {
         start: null,
       });
     }
+  });
+});
+
+describe("Only tasks run (38.30)", () => {
+  const nested = buildSectionTree(
+    "# Q1\n\n## Hire a designer\n\n### Sourcing\n\n#### Ask Sam for referrals ◌\n\n## Budget\n\nRemote, EU hours.\n",
+    { fileName: "Q1.md" },
+  ).sections;
+  it("runs a task, and a box with a task anywhere under it", () => {
+    expect(canExecute(sections, invite)).toBe(true);
+    expect(canExecute(sections, ["Plan", "Launch day"])).toBe(true);
+    expect(canExecute(nested, ["Q1", "Hire a designer"])).toBe(true);
+    expect(canExecute(nested, ["Q1"])).toBe(true);
+  });
+  it("doesn't run a plain box with no task in it or under it", () => {
+    expect(canExecute(sections, ["Plan", "Pricing"])).toBe(false);
+    expect(canExecute(nested, ["Q1", "Budget"])).toBe(false);
   });
 });
