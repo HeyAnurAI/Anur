@@ -1,6 +1,7 @@
 import { next, RUNS_AT_ONCE, usageLimit, type EarlierStep, type SectionNode } from "@anur/core";
 import { useSyncExternalStore } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
+import type { ToolProblem } from "./tool-check.ts";
 
 /**
  * Execute on a box with tasks under it (38.7): core's `next.plan` picks them in reading
@@ -53,6 +54,8 @@ export type TaskRun = {
   doc?: string | null;
   /** A Together box's lanes, running at once (38.19); the next sibling waits for all. */
   together?: Lane[] | null;
+  /** Tasks whose tool can't be used now (38.26): the plan starts nothing until they're settled. */
+  check?: ToolProblem[] | null;
 };
 
 /** A step the plan stands at that waits on the person: held or asking, in order. */
@@ -136,6 +139,7 @@ export function stepTasks(
   /** Lanes' steps to start now, each in a tab of its own (38.19). */
   starts?: { path: string[]; note?: string }[];
 } {
+  if (run.check?.length) return { run, start: null, earlier: run.done ?? [] };
   if (run.together) return stepLanes(run, run.together, threads, now, cap);
   let done = run.done ?? [];
   if (run.asking && run.current) {
@@ -362,7 +366,26 @@ export function fromHere(
 
 /** A plan that a new Execute takes over from: one held, ended, or on another doc. */
 export function idle(run: TaskRun | null, doc: string | null): boolean {
-  return !run || !!run.held || !!run.ended || (!!run.doc && run.doc !== doc);
+  return !run || !!run.held || !!run.ended || !!run.check?.length || (!!run.doc && run.doc !== doc);
+}
+
+/** Tasks a check before start found can't run now, left out (38.26): the plan runs the rest. */
+export function skipChecked(run: TaskRun): TaskRun {
+  const out = (p: readonly string[]) => !!run.check?.some((c) => same(c.path, p));
+  return {
+    ...run,
+    left: run.left.filter((l) => !out(l.path)),
+    all: (run.all ?? []).filter((p) => !out(p)),
+    check: null,
+  };
+}
+
+/** The check before start as the tools stand now: a task whose tool is ready goes ahead. */
+export function recheck(run: TaskRun, still: readonly ToolProblem[]): TaskRun {
+  const left = (run.check ?? []).filter((c) => still.some((s) => same(s.path, c.path)));
+  return left.length === (run.check?.length ?? 0)
+    ? run
+    : { ...run, check: left.length ? left : null };
 }
 
 /** A held step run again, as it was (38.11): it starts anew, first of what's left. */

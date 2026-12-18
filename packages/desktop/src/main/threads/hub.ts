@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { AgentId } from "../../shared/agents.ts";
 import type { AgentStatus } from "../../shared/ipc-contract.ts";
-import type { AgentAuth, SessionOption, ToHost, ToMain } from "../../agent/protocol.ts";
+import type { AgentAuth, SessionOption, ToHost, ToMain, ToolState } from "../../agent/protocol.ts";
 
 export type SignIn = { phase: "waiting" | "failed"; url: string | null; message: string | null };
 export type AuthEvent = { agent: AgentId; auth: AgentAuth; signIn: SignIn | null };
@@ -93,7 +93,24 @@ export class AgentHub {
 
   /** Choices asked for with picks, waiting for their answer. */
   private readonly asked = new Map<string, (options: SessionOption[]) => void>();
+  private readonly toolsAsked = new Map<string, (tools: ToolState[]) => void>();
   private nextAsk = 0;
+
+  /** The agent's MCP servers' states (38.26); null when it can't say within 15 s. */
+  tools(agent: AgentId, cwd: string): Promise<ToolState[] | null> {
+    const request = `tools-${String(++this.nextAsk)}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.toolsAsked.delete(request);
+        resolve(null);
+      }, 15_000);
+      this.toolsAsked.set(request, (tools) => {
+        clearTimeout(timer);
+        resolve(tools);
+      });
+      this.send({ type: "tools", agent, cwd, request });
+    });
+  }
 
   /**
    * The agent's choices with these picks set first, as a model of Kiro's
@@ -161,6 +178,11 @@ export class AgentHub {
   }
 
   private receive(m: ToMain): void {
+    if (m.type === "agent-tools") {
+      this.toolsAsked.get(m.request)?.(m.tools);
+      this.toolsAsked.delete(m.request);
+      return;
+    }
     if (m.type === "agent-options") {
       if (m.request) {
         this.asked.get(m.request)?.(m.options);

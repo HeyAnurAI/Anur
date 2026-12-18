@@ -2290,6 +2290,21 @@ export const ipcContract = {
     ]),
   },
   /**
+   * The agent's MCP servers and whether a run could use each now (38.26), read at most
+   * every few minutes; `fresh` reads them again, as after the person signs in.
+   */
+  "agent:tools": {
+    request: z.object({ agent: AgentIdSchema, fresh: z.boolean().optional() }).strict(),
+    response: z.object({
+      tools: z.array(
+        z.object({
+          name: z.string().max(300),
+          state: z.enum(["ready", "sign-in", "failed", "starting"]),
+        }),
+      ),
+    }),
+  },
+  /**
    * An agent's mode and model choices, for a thread with no session yet:
    * the last ones seen; asking refreshes them once per run, in the background.
    */

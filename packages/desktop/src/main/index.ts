@@ -37,7 +37,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { FORMAT_VERSION, isWorkRule, readAnurLink, teamEntries } from "@anur/core";
 import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
-import type { SessionOption } from "../agent/protocol.ts";
+import type { SessionOption, ToolState } from "../agent/protocol.ts";
 import {
   BrowserWindow,
   ClipboardItem,
@@ -296,6 +296,11 @@ const theme = process.env.ANUR_THEME;
 if (theme === "light" || theme === "dark") nativeTheme.themeSource = theme;
 
 const windows = new Map<number, BrowserWindow>();
+/** Each agent's MCP servers' states, as last read (38.26). */
+const toolsRead = new Map<
+  string,
+  { at: number; done: boolean; tools: Promise<ToolState[] | null> }
+>();
 let folders: FolderService;
 /** The space's folder and doc requests, shared with Anur Connect (space-requests.ts). */
 let spaceRequests: SpaceRequests;
@@ -2518,6 +2523,23 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "agent:sign-in-cancel": ({ agent }) => {
     hub.send({ type: "sign-in-cancel", agent });
     return {};
+  },
+  "agent:tools": async ({ agent, fresh }, { webContentsId }) => {
+    if (!runsThreads(agent)) return { tools: [] };
+    const cwd = folders.current(webContentsId)?.path ?? probeFolder();
+    const key = `${agent}\n${cwd}`;
+    const kept = toolsRead.get(key);
+    // The same in every session of a folder, so one read serves a while, and one under way
+    // serves every ask; `fresh` (after a sign-in) reads again once it's over.
+    if (kept && (!kept.done || (!fresh && Date.now() - kept.at < 5 * 60_000)))
+      return { tools: (await kept.tools) ?? [] };
+    const read = { at: Date.now(), done: false, tools: hub.tools(agent, cwd) };
+    toolsRead.set(key, read);
+    const tools = await read.tools;
+    read.done = true;
+    // A read that couldn't answer in time isn't kept: the next ask reads again.
+    if (tools === null) toolsRead.delete(key);
+    return { tools: tools ?? [] };
   },
   "agent:options": ({ agent }, { webContentsId }) => {
     // Read once a launch; and again while only a lone model is known, as the "Auto" kept

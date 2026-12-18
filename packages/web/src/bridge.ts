@@ -130,6 +130,8 @@ export function installBridge(
   /** Each agent's choices as its last chat left them, from Connect: what a new chat starts on. */
   const remembered = new Map<string, SessionOption[]>();
   const calls: Record<string, Call> = {
+    // The agent's tools for a plan's check before start (38.26): the web map runs no plans yet.
+    "agent:tools": () => Promise.resolve({ tools: [] }),
     // A notification's click (38.24): the tab in front, as far as a page can.
     "window:front": () => {
       window.focus();
