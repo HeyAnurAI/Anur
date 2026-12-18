@@ -2215,7 +2215,7 @@ export const ipcContract = {
           )
           .max(20)
           .optional(),
-        /** /plan on the map (smart map 31.7): the tasks that get the box done, faint, none run. */
+        /** /plan on the map (smart map 31.7): the tasks that get the box done, landed, none run. */
         plan: z.boolean().optional(),
         /** Asked by voice: answered short and plain, to be heard (shared/voice-ask.ts). */
         voice: z.boolean().optional(),

@@ -226,9 +226,9 @@ describe("tasks a chat proposed for another box (2026-12-12)", () => {
     expect(boxOfOption(chat([set({ box: undefined })]), "a")).toEqual(["Plan", "Content"]);
   });
 
-  it("wait while any is neither kept nor dropped", () => {
-    expect(waits(set({ added: ["a"] }))).toBe(true);
-    expect(waits(set({ added: ["a"], skipped: ["b"] }))).toBe(false);
+  it("never wait on the person: they land (2026-12-17)", () => {
+    expect(waits(set())).toBe(false);
+    expect(waits(set({ added: ["a"] }))).toBe(false);
   });
 
   it("show in the chat as one line: what, which box, and whether they're there", () => {
@@ -238,8 +238,8 @@ describe("tasks a chat proposed for another box (2026-12-12)", () => {
       state: null,
     });
     expect(taskLine(set({ skipped: ["a", "b"] }), null)?.state).toBe("taken back");
-    // An older chat's task, still faint.
-    expect(taskLine(set(), null)?.state).toBe("waiting");
+    // Still landing: no word for it, as tasks never wait to be kept (2026-12-17).
+    expect(taskLine(set(), null)?.state).toBeNull();
     // On the chat's own box, named by it.
     expect(taskLine(set({ box: undefined, added: ["a"] }), ["Plan", "Content"])?.box).toBe(
       "Content",

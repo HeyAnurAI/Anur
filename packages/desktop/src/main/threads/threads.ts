@@ -14,7 +14,8 @@ import type {
 import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameTask, sameWork } from "./same-work.ts";
-import { FILED, holderDone, waitingTasks } from "./waiting-tasks.ts";
+import { FILED, holderDone } from "./waiting-tasks.ts";
+import { taskInsert } from "./land-tasks.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";
@@ -374,8 +375,6 @@ type Live = {
   written: Set<string>;
   /** An Execute or Check run, whose report sets its task's status: it isn't told to mark it too. */
   runs?: boolean;
-  /** The doc's tasks waiting for the person, read as the turn starts (waiting-tasks.ts). */
-  waitingTasks?: { title: string; box: string }[];
   /**
    * The bundle last sent, piece by piece, so a later turn sends only what changed
    * (bundle-changes.ts); null when the agent may not have it, as after it compacted.
@@ -1131,7 +1130,9 @@ export class Threads {
           undoable: l.undo !== null && this.autoUndo.has(l.undo) && !undone.has(l.id),
           undone: undone.has(l.id),
         });
-      else if (l.kind === "options")
+      else if (l.kind === "options") {
+        // Tasks never wait to be kept (2026-12-17): a set of them lands, older ones too.
+        const tasks = l.lands === true || start.plans === true || l.options.every((o) => o.task);
         items.push({
           kind: "options",
           turn: l.turn,
@@ -1142,9 +1143,9 @@ export class Threads {
                 .filter((o) => usedAt.has(o.id))
                 .sort((a, b) => (usedAt.get(b.id) ?? 0) - (usedAt.get(a.id) ?? 0))[0]?.id ?? null),
           explored: l.options.filter((o) => explored.has(o.id)).map((o) => o.id),
-          // A task that landed and was taken back with ⌘Z is gone, never faint again (2026-12-12).
+          // A task that landed and was taken back with ⌘Z is gone (2026-12-12).
           skipped: l.options
-            .filter((o) => skipped.has(o.id) || (l.lands && touched.has(o.id) && !used.has(o.id)))
+            .filter((o) => skipped.has(o.id) || (tasks && touched.has(o.id) && !used.has(o.id)))
             .map((o) => o.id),
           decided: Object.fromEntries(
             l.options.flatMap((o) => {
@@ -1157,7 +1158,7 @@ export class Threads {
           several: l.several ?? false,
           ...boxFor(l.box),
           ...(offering.has(l) ? { drafting: true } : {}),
-          ...(l.lands && !offering.has(l) && !l.options.some((o) => touched.has(o.id))
+          ...(tasks && !offering.has(l) && l.options.some((o) => !touched.has(o.id))
             ? { lands: true }
             : {}),
           // A set of parts: every one added. A choice: those added beside its pick.
@@ -1165,6 +1166,7 @@ export class Threads {
             .filter((o) => (l.several ? used.has(o.id) : used.get(o.id) === "also"))
             .map((o) => o.id),
         });
+      }
     }
     // A narrower option picked settles the set it was explored from too.
     for (const item of items) {
@@ -1532,8 +1534,6 @@ export class Threads {
       if (table) live.embeds.set(target, table);
     }
     live.runs = Boolean(start.purpose);
-    // Tasks proposed on this doc that the person hasn't kept or dropped: not on the map yet.
-    live.waitingTasks = waitingTasks(await this.docViews(rel, text));
     // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
     const view = await this.agentView(thread, live);
     // Picked up again, as after a restart: what was last sent is read back, so it isn't sent twice.
@@ -1610,7 +1610,6 @@ export class Threads {
       embeds: live.embeds ?? new Map(),
       extra: live.pluginLines ?? [],
       linked: live.linked?.linked ?? [],
-      waiting: live.waitingTasks ?? [],
       chat: !live.runs,
       broken: live.linked?.broken ?? [],
       notes: this.notesBeside(rel),
@@ -3636,6 +3635,7 @@ export class Threads {
       several: true,
       ...(lands ? { lands: true } : {}),
     });
+    if (lands) await this.landInFile(thread);
     await this.refresh(live.rel, live.docText, thread);
     if (lands)
       return {
@@ -3649,9 +3649,51 @@ export class Threads {
   }
 
   /**
-   * anur_propose_action (31.12): a task, faint under this chat's box with ◌ and its
-   * tool, as /plan offers them. The person keeps or drops it; a kept one is a task
-   * that runs with Execute. No numbered steps, and no order but the lines'.
+   * A chat's tasks to land while no window shows its doc (2026-12-17): written into the
+   * file here, as the page's landing would, each noted used. An open doc's page lands them.
+   */
+  private async landInFile(thread: string): Promise<void> {
+    const live = this.live.get(thread);
+    if (!live || this.d.isOpen?.(live.rel)) return;
+    const full = path.join(this.d.folder, live.rel);
+    const before = await readFile(full, "utf8").catch(() => null);
+    const first = before === null ? null : await this.d.locate(live.rel, before);
+    const view = first && before !== null ? await this.view(first, live.rel, before, thread) : null;
+    if (!view || before === null) return;
+    let text = before;
+    const landed: string[] = [];
+    for (const item of view.items) {
+      if (item.kind !== "options" || !item.lands || item.drafting) continue;
+      const box = item.box ?? view.path;
+      for (const o of item.options) {
+        if (item.added.includes(o.id) || item.skipped.includes(o.id)) continue;
+        const at = await this.d.locate(live.rel, text);
+        const s = box
+          ? at?.tree.sections.find(
+              (x) => x.path.length === box.length && x.path.every((p, i) => p === box[i]),
+            )
+          : undefined;
+        const after =
+          at && s
+            ? taskInsert(text, at.tree, s, { title: `${o.title.trim()} ◌`, text: o.text })
+            : null;
+        if (after === null) continue;
+        text = after;
+        landed.push(o.id);
+      }
+    }
+    if (landed.length === 0) return;
+    this.ownWrite(live.rel, text);
+    await writeFileAtomic(full, text);
+    if (live.docText === before) live.docText = text;
+    for (const option of landed)
+      await this.append(live.doc, thread, { kind: "option-used", option, how: "subsection" });
+  }
+
+  /**
+   * anur_propose_action (31.12): a task under this chat's box with ◌ and its tool, as
+   * /plan adds them: it lands at once, and runs with Execute. No numbered steps, and no
+   * order but the lines'.
    */
   private async proposeAction(thread: string, args: unknown): Promise<ToolAnswer> {
     const live = this.live.get(thread);
@@ -3712,6 +3754,7 @@ export class Threads {
       lands: true,
       ...(there ? { box: there.section } : {}),
     });
+    await this.landInFile(thread);
     await this.refresh(live.rel, live.docText, thread);
     const where = `${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}`;
     return {
@@ -5129,23 +5172,9 @@ export class Threads {
     const written = copy !== null ? await this.markCopy(thread, rel, copy, inEdit) : [];
     const held = inEdit.filter((m) => !written.includes(m));
     this.hold(rel, held);
-    // One still waiting for the person to keep isn't on the map: said so, not "no such section".
-    const waiting = rel === live.rel ? waitingTasks(await this.docViews(rel, text)) : [];
-    const pending = (name: string) =>
-      waiting.find((w) => sameTask(w.title, name) || sameWork(w.title, name));
-    const rest = marks.flatMap((m, i) => {
-      if (held.includes(m)) return [];
-      const w = !found[i] && !why[i] ? pending(m.section) : undefined;
-      return [
-        {
-          m,
-          at: found[i] ?? null,
-          why: w
-            ? `proposed under "${w.box}" and waiting for the person to keep it, so it isn't on the map yet. Say in your reply that it's done; they keep it, then it can be marked.`
-            : (why[i] ?? null),
-        },
-      ];
-    });
+    const rest = marks.flatMap((m, i) =>
+      held.includes(m) ? [] : [{ m, at: found[i] ?? null, why: why[i] ?? null }],
+    );
     const r = markedReport(
       rel,
       rest.map((x) => x.m),

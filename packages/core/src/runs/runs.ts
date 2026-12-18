@@ -115,9 +115,8 @@ export function actionPrompt(
 }
 
 /**
- * /plan on a box (31.7): the tasks that get it done, offered as options the
- * person keeps or drops; a kept one becomes a task box with ◌. Nothing runs
- * here: a task runs when the person runs it.
+ * /plan on a box (31.7): the tasks that get it done, each landing as a task box
+ * with ◌. Nothing runs here: a task runs when the person runs it.
  */
 export function planPrompt(section: string, note: string, host: RunHost = "doc"): string {
   const where = host === "doc" ? "the doc's map" : "the map";

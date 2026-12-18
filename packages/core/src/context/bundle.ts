@@ -142,11 +142,6 @@ export type BundleInput = {
    * replaced and when it stops holding.
    */
   /**
-   * Tasks proposed in the doc's chats that the person hasn't kept or dropped yet (2026-12-11):
-   * not on the map, so the agent neither marks them nor proposes them again.
-   */
-  waiting?: readonly { title: string; box: string }[];
-  /**
    * A plain chat, not an Execute or Check run: only a chat moves a task's status as it does the
    * work. A run's status comes from its report (anur_report_run), so it isn't told to (2026-12-11).
    */
@@ -252,7 +247,6 @@ export function buildBundle({
   findings = [],
   extra = [],
   notes = [],
-  waiting = [],
   chat = true,
 }: BundleInput): Bundle {
   const section = tree.sections[index];
@@ -519,22 +513,6 @@ export function buildBundle({
         ? [
             `- And ${String(allFound.length - found.length)} more kept further from here, not listed.`,
           ]
-        : []),
-      "",
-    );
-  if (waiting.length > 0)
-    block(
-      false,
-      "## Tasks waiting for the person",
-      "",
-      // They are drawn faint on the map; the agent keeps one when the person asks (2026-12-12).
-      "Proposed as tasks in this doc's chats, faint on the map: the person hasn't kept or dropped them yet, so they aren't in the doc. Don't mark them, don't propose them again, and don't write them into the doc yourself. When one is done or wanted, say so; when the person asks you to keep one, keep it with anur_run_action (box.keep, its title in boxes), as their click on Keep would.",
-      "",
-      ...waiting
-        .slice(0, CARRY_CAP)
-        .map((w) => `- ${w.title.replace(/\s*◌$/, "")} (under ${w.box})`),
-      ...(waiting.length > CARRY_CAP
-        ? [`- And ${String(waiting.length - CARRY_CAP)} more, not listed.`]
         : []),
       "",
     );

@@ -173,35 +173,6 @@ describe("the agent's own edits", () => {
   });
 });
 
-describe("the tasks waiting for the person (2026-12-11)", () => {
-  it("are their own block, apart from the doc, with each task's box", () => {
-    const b = bundleOf(DOC, { waiting: [{ title: "Make a sample post ◌", box: "LinkedIn" }] });
-    const block = b.blocks.find((x) => x.key === "## Tasks waiting for the person");
-    expect(block?.doc).toBe(false);
-    expect(block?.text).toContain("- Make a sample post (under LinkedIn)");
-    expect(block?.text).toContain("Don't mark them, don't propose them again");
-  });
-
-  it("send a later turn only the change when one is kept or dropped", () => {
-    const before = piecesOf(DOC, {
-      waiting: [
-        { title: "A", box: "X" },
-        { title: "B", box: "X" },
-      ],
-    });
-    const c = bundleChange(bundleOf(DOC, { waiting: [{ title: "B", box: "X" }] }), {
-      sent: before,
-    });
-    expect(c.kind === "changed" && c.pieces).toEqual(["## Tasks waiting for the person"]);
-    const none = bundleChange(bundleOf(DOC), { sent: before });
-    expect(none.kind === "changed" && none.text).toContain("- Tasks waiting for the person");
-  });
-
-  it("aren't there at all when nothing waits", () => {
-    expect(bundleOf(DOC).blocks.some((x) => x.key.includes("waiting"))).toBe(false);
-  });
-});
-
 describe("tasks outside the thread's own section (2026-12-11)", () => {
   const TASKS = `# Plan
 

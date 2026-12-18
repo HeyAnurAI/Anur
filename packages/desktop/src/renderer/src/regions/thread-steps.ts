@@ -181,10 +181,11 @@ export function partParent(
 type OptionsItem = Extract<ThreadView["items"][number], { kind: "options" }>;
 
 /**
- * Whether a set still waits on the person: a choice until one is picked; parts or tasks while
- * any is neither kept nor dropped.
+ * Whether a set still waits on the person: a choice until one is picked; parts while any is
+ * neither kept nor dropped. Tasks never wait: they land (2026-12-17).
  */
 export function waits(x: OptionsItem): boolean {
+  if (x.lands || x.options.every((o) => o.task)) return false;
   if (!x.several) return x.used === null;
   return x.options.some((o) => !x.added.includes(o.id) && !x.skipped.includes(o.id));
 }
@@ -199,19 +200,15 @@ export function boxOfOption(t: ThreadView, option: string): string[] | null {
 
 /**
  * A chat's one line for tasks it added (2026-12-12): what they are, the box they're under, and
- * whether they're there, taken back, or (an older chat's) still waiting faint. Null for a choice.
+ * whether they were taken back. Tasks never wait to be kept (2026-12-17). Null for a choice.
  */
 export function taskLine(
   x: OptionsItem,
   chatBox: readonly string[] | null,
-): { titles: string; box: string; state: "taken back" | "waiting" | null } | null {
+): { titles: string; box: string; state: "taken back" | null } | null {
   if (!x.options.every((o) => o.task)) return null;
   const box = (x.box ?? chatBox)?.at(-1) ?? "";
   const titles = x.options.map((o) => o.title).join(", ");
-  const state = x.options.every((o) => x.skipped.includes(o.id))
-    ? "taken back"
-    : x.added.length === 0
-      ? "waiting"
-      : null;
+  const state = x.options.every((o) => x.skipped.includes(o.id)) ? "taken back" : null;
   return { titles, box, state };
 }
