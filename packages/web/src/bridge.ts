@@ -146,6 +146,8 @@ export function installBridge(
       priority?: Parameters<Session["store"]["mark"]>[1]["priority"];
       due?: string | null;
       color?: Parameters<Session["store"]["mark"]>[1]["color"];
+      together?: "on" | null;
+      ask?: "on" | null;
     }) => {
       session.store.mark(r.section, {
         ...(r.status !== undefined ? { status: r.status } : {}),
@@ -153,6 +155,8 @@ export function installBridge(
         ...(r.priority !== undefined ? { priority: r.priority } : {}),
         ...(r.due !== undefined ? { due: r.due } : {}),
         ...(r.color !== undefined ? { color: r.color } : {}),
+        ...(r.together !== undefined ? { together: r.together } : {}),
+        ...(r.ask !== undefined ? { ask: r.ask } : {}),
       });
       return { ok: true };
     },

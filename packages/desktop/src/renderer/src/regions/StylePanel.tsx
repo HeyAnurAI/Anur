@@ -266,6 +266,33 @@ export function StylePanel({
           }}
         />
       ) : null}
+      <h3>Plan</h3>
+      {/* How a plan runs here (38.18); Ask me stops before a task, so it's for tasks only. */}
+      <div className="style-row" role="group" aria-label="Plan">
+        {(
+          [
+            ["together", "⇉", "Together", true],
+            ["ask", "✋", "Ask me", marks.every((m) => !!m.status || m.ask === "on")],
+          ] as const
+        ).map(([k, sign, label, can]) => {
+          const on = shared(k) === "on";
+          return (
+            <button
+              key={k}
+              type="button"
+              className="style-choice labelled"
+              aria-pressed={on}
+              disabled={!can}
+              onClick={() => {
+                onSet({ [k]: on ? null : "on" });
+              }}
+            >
+              <span aria-hidden="true">{sign}</span>
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
       <h3>
         Status <Key k={MARK_KEYS.status} />
       </h3>

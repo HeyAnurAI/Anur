@@ -220,7 +220,7 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
     ) => {
       const m = mapOf(req.path);
       const now = { ...(m.marks[req.section] ?? {}) };
-      for (const k of ["status", "owner", "priority", "issue", "due", "color"]) {
+      for (const k of ["status", "owner", "priority", "issue", "due", "color", "together", "ask"]) {
         const v = req[k];
         if (v === undefined) continue;
         if (v) now[k] = v;

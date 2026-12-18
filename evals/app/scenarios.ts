@@ -446,6 +446,79 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-signs",
+    about:
+      "Together ⇉ and Ask me ✋ set from Style as a person sets them: written at the heading's end, a glyph on the box, and Ask me greyed on a section (38.18)",
+    folder: {
+      open: "Launch.md",
+      files: { "Launch.md": "# Launch\n\n## Assets\n\n### Cover image ◌\n\n### 30 s cut ◌\n" },
+    },
+    async run(s, check) {
+      const press = (label: string) =>
+        s.win.evaluate((l) => {
+          const b = [...document.querySelectorAll<HTMLButtonElement>(".style-panel button")].find(
+            (x) => x.textContent.trim().endsWith(l),
+          );
+          if (b && !b.disabled) b.click();
+          return b ? !b.disabled : null;
+        }, label);
+      await s.select("Assets");
+      await s.win.evaluate(() => {
+        document.querySelector<HTMLButtonElement>('.right-rail button[data-face="style"]')?.click();
+      });
+      await s.win.waitForTimeout(400);
+      const askOff = (await press("Ask me")) === false;
+      check("ask-greyed", askOff, "Ask me is greyed on a section", askOff);
+      await press("Together");
+      await s.select("30 s cut");
+      await s.win.waitForTimeout(400);
+      await press("Ask me");
+      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut ✋ ◌"); n++)
+        await s.win.waitForTimeout(250);
+      const after = await s.file();
+      check(
+        "written",
+        after.includes("## Assets ⇉\n") && after.includes("### 30 s cut ✋ ◌\n"),
+        "Both are written at the heading's end, before the status",
+        after,
+      );
+      const glyphs = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-box")].map((e) => [
+          e.querySelector(".map-box-name")?.textContent ?? "",
+          [...e.querySelectorAll(".map-run-sign")].map((g) => g.getAttribute("data-tip")).join(","),
+        ]),
+      );
+      const on = (name: string) => glyphs.find(([n]) => n === name)?.[1];
+      check(
+        "glyphs",
+        on("Assets") === "Together" && on("30 s cut") === "Ask me" && on("Cover image") === "",
+        "The box shows a glyph only, its name on hover, and the name stays clean",
+        glyphs,
+      );
+      await s.shot("signs");
+      // Its status cleared, Ask me still turns off (review of 38.18).
+      await s.win.evaluate(() => {
+        document
+          .querySelector<HTMLButtonElement>(
+            '.style-panel [aria-label="Status"] button[aria-pressed="true"]',
+          )
+          ?.click();
+      });
+      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut ✋\n"); n++)
+        await s.win.waitForTimeout(250);
+      await press("Ask me");
+      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut\n"); n++)
+        await s.win.waitForTimeout(250);
+      const off = await s.file();
+      check(
+        "ask-off",
+        off.includes("### 30 s cut\n"),
+        "With no status, Ask me still turns off",
+        off,
+      );
+    },
+  },
+  {
     name: "run-nested",
     about:
       "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",

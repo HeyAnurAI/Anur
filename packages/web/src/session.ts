@@ -1607,11 +1607,13 @@ export function createSession(
           priority?: SectionPriority | null;
           due?: string | null;
           color?: SectionColor | null;
+          together?: "on" | null;
+          ask?: "on" | null;
         },
       ) {
         const m = { ...(marks[section] ?? {}) };
-        // A priority, due date (35.4) or color (36.3) the web map sets, as the Mac app's are.
-        for (const k of ["priority", "due", "color"] as const) {
+        // A priority, due date (35.4), color (36.3) or plan sign (38.18) the web map sets, as the Mac app's are.
+        for (const k of ["priority", "due", "color", "together", "ask"] as const) {
           const v = set[k];
           if (v === undefined) continue;
           if (v) (m as Record<string, string>)[k] = v;

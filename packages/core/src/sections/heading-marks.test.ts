@@ -69,6 +69,28 @@ describe("marks at the end of a heading", () => {
     expect(marksText({ status: "three_quarters" })).toBe("◐");
   });
 
+  it("reads and writes Together ⇉ and Ask me ✋ before the status (38.18)", () => {
+    expect(splitMarks("Assets ⇉").marks).toEqual({ together: "on" });
+    expect(splitMarks("Post on LinkedIn ✋ ◌ @priyanka").marks).toEqual({
+      ask: "on",
+      status: "pending",
+      owner: "priyanka",
+    });
+    expect(splitMarks("Post on LinkedIn ✋ ◌").words).toBe("Post on LinkedIn");
+    // In the middle of the words it stays a word.
+    expect(splitMarks("A ⇉ B").marks).toEqual({});
+    let text = "# Doc\n\n## Assets\n\n### Post ◌\n";
+    text = apply(text, marksEdit(text, sec(text, 1), { together: "on" }));
+    text = apply(text, marksEdit(text, sec(text, 2), { ask: "on" }));
+    expect(text).toBe("# Doc\n\n## Assets ⇉\n\n### Post ✋ ◌\n");
+    // A status set later keeps them.
+    text = apply(text, marksEdit(text, sec(text, 2), { status: "done" }));
+    expect(text).toContain("### Post ✋ ✅\n");
+    text = apply(text, marksEdit(text, sec(text, 1), { together: null }));
+    text = apply(text, marksEdit(text, sec(text, 2), { ask: null }));
+    expect(text).toBe("# Doc\n\n## Assets\n\n### Post ✅\n");
+  });
+
   it("a setext heading takes them on its first line", () => {
     let text = "Title\n=====\n\nNext\n----\n";
     text = apply(text, marksEdit(text, sec(text, 1), { status: "blocked" }));

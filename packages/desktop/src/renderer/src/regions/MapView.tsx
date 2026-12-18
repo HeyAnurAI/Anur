@@ -238,7 +238,10 @@ const markSays = (patch: MarkPatch) => {
     issue: "Issue",
     due: "Due",
     color: "Color",
+    together: "Together",
+    ask: "Ask me",
   }[k as MarkKey];
+  if (k === "together" || k === "ask") return `${name}: ${v ? "on" : "off"}`;
   return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
 };
 
@@ -3226,6 +3229,17 @@ export function MapView({
               : []),
             { separator: true as const },
             ...issueItems(now.issue, !!now.status),
+            // How a plan runs here (38.18): Together on a box with boxes under it; Ask me on a task.
+            { separator: true as const },
+            ...(sec?.children.length
+              ? [{ id: "together", label: "⇉ Together", checked: !!now.together }]
+              : []),
+            {
+              id: "ask",
+              label: "✋ Ask me",
+              checked: !!now.ask,
+              enabled: !!now.status || !!now.ask,
+            },
           ]
         : []),
       ...(title || b.index === focus
@@ -3272,6 +3286,8 @@ export function MapView({
       }
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
+      else if ((picked === "together" || picked === "ask") && id && now)
+        setMark(id, { [picked]: now[picked] ? null : "on" });
       else if (
         (picked === "pick-status" ||
           picked === "pick-owner" ||
@@ -4644,6 +4660,31 @@ export function MapView({
         { priority: call.value === "none" ? null : (call.value as NonNullable<Marks["priority"]>) },
         call.value === "none" ? "no priority" : `${(call.value ?? "").replace("-", " ")} priority`,
       ),
+    "box.together": (call) =>
+      setOn(
+        call,
+        { together: call.value === "off" ? null : "on" },
+        call.value === "off" ? "one after another" : "together",
+      ),
+    "box.ask": (call) =>
+      onBoxes(call, (bs) => {
+        // Ask me stops before a task, so it's set on tasks only (38.18); one on turns off anywhere.
+        const off = call.value === "off";
+        const tasks = bs.filter((b) => b.side !== 0 && (off ? !!b.marks?.ask : !!b.marks?.status));
+        if (!tasks.length)
+          return {
+            ok: false,
+            why: off ? "None of them asks first." : "Ask me is for tasks: give it a status first.",
+          };
+        setMarksOn(
+          tasks.map((b) => b.id),
+          { ask: call.value === "off" ? null : "on" },
+        );
+        return {
+          ok: true,
+          says: `${namesOf(tasks)}: ${call.value === "off" ? "won't ask" : "asks you first"}`,
+        };
+      }),
     "box.color": (call) =>
       setOn(
         call,
@@ -5868,6 +5909,26 @@ export function MapView({
                       </button>
                     ) : null}
                     <span className="map-box-name">{markedName(b)}</span>
+                    {b.marks?.together ? (
+                      <span
+                        className="map-run-sign"
+                        role="img"
+                        aria-label="Together"
+                        data-tip="Together"
+                      >
+                        ⇉
+                      </span>
+                    ) : null}
+                    {b.marks?.ask ? (
+                      <span
+                        className="map-run-sign"
+                        role="img"
+                        aria-label="Ask me"
+                        data-tip="Ask me"
+                      >
+                        ✋
+                      </span>
+                    ) : null}
                     {(() => {
                       const url = b.side !== 0 ? b.marks?.issue : undefined;
                       const making = url ? undefined : issueMaking.get(b.id);
