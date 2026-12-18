@@ -139,6 +139,39 @@ export function taskService(name: string): Service | null {
   return null;
 }
 
+/** Sites whose address doesn't name their service: Google's apps share one domain. */
+const HOSTS: Record<string, string> = {
+  "mail.google.com": "gmail",
+  "calendar.google.com": "google_calendar",
+  "drive.google.com": "google_drive",
+  "notion.site": "notion",
+  "linear.app": "linear",
+  "atlassian.net": "jira",
+  "zoom.us": "zoom",
+};
+
+/**
+ * The service a link points at, for its mark (2026-12-17): by its host, or the name in
+ * its domain ("github.com"). Null for a site with no mark: it shows the plain link icon.
+ */
+export function linkService(url: string): Service | null {
+  let at: URL;
+  try {
+    at = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = at.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "docs.google.com") {
+    const kind = /^\/spreadsheets\//.test(at.pathname) ? "google_sheets" : "google_docs";
+    return serviceByKey(kind);
+  }
+  const named = Object.entries(HOSTS).find(([h]) => host === h || host.endsWith(`.${h}`));
+  const key = named?.[1] ?? host.split(".").at(-2) ?? "";
+  const s = serviceByKey(key);
+  return s?.mark ? s : null;
+}
+
 /** A service's mark, or the plain action mark when it has none. */
 export function ServiceIcon({ service }: { service: Service | null }) {
   const mark = service?.mark;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { serviceOf, servicesNamed, taskService } from "./index.tsx";
+import { linkService, serviceOf, servicesNamed, taskService } from "./index.tsx";
 
 describe("the service a step acts in", () => {
   it("reads it from the tool's name, with a mark where one exists", () => {
@@ -39,5 +39,22 @@ describe("a task box's tool (31.3)", () => {
     expect(taskService("Email Arjun the beta link")?.name).toBe("Gmail");
     expect(taskService("Invite the team to launch day")?.name).toBe("Google Calendar");
     expect(taskService("Record the 30-second demo")).toBeNull();
+  });
+});
+
+describe("the service a link points at (2026-12-17)", () => {
+  it("reads it from the address, Google's apps by their host and path", () => {
+    expect(linkService("https://github.com/HeyAnurAI/Anur/pull/985")?.name).toBe("GitHub");
+    expect(linkService("https://www.notion.so/anur/plan")?.name).toBe("Notion");
+    expect(linkService("https://linear.app/anur/issue/PIC-1")?.name).toBe("Linear");
+    expect(linkService("https://mail.google.com/mail/u/0/#inbox")?.name).toBe("Gmail");
+    expect(linkService("https://docs.google.com/spreadsheets/d/1")?.name).toBe("Google Sheets");
+    expect(linkService("https://docs.google.com/document/d/1")?.name).toBe("Google Docs");
+  });
+
+  it("is none for a site with no mark, or an address it can't read", () => {
+    expect(linkService("https://www.splitwise.com/pro")).toBeNull();
+    expect(linkService("https://docs.anthropic.com/en/docs")).toBeNull();
+    expect(linkService("not a url")).toBeNull();
   });
 });

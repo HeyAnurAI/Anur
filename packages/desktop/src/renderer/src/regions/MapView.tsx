@@ -157,7 +157,7 @@ import { asOneStep, changeMap, chatDid, type MapStep } from "../editor/map-histo
 import { SectionEditor } from "../editor/section-editor.tsx";
 import type { ClickedLink } from "../editor/link-click.ts";
 import { appendToSection, sectionNow } from "../editor/section-range.ts";
-import { LinkMark } from "./BoxLink.tsx";
+import { CardLinks } from "./BoxLink.tsx";
 import { Markdown, bodyOf } from "./Markdown.tsx";
 import { EXECUTE_TIP, FACT_TIP, PURPOSE, ThreadName } from "./ThreadList.tsx";
 import { startupMark } from "../startup.ts";
@@ -1135,8 +1135,8 @@ export function MapView({
       window.clearTimeout(peekClose.current);
       return;
     }
-    // A box's link mark shows its own card, never the box's text; nor does its conflict's picker.
-    if (target.closest(".map-weblink, .map-clash-pick")) {
+    // A conflict's picker shows its own card, never the box's text.
+    if (target.closest(".map-clash-pick")) {
       peekWant.current = null;
       window.clearTimeout(peekTimer.current);
       window.clearTimeout(peekClose.current);
@@ -5894,14 +5894,6 @@ export function MapView({
                           ) : null;
                         })()
                       : null}
-                    {b.webLinks && !b.marks?.status ? (
-                      <LinkMark
-                        links={b.webLinks}
-                        onOpen={(url) => {
-                          void openWebLink(url);
-                        }}
-                      />
-                    ) : null}
                     {find?.hits.get(b.index) === "text" && b.kind === "section" ? (
                       <span className="map-find-tag">in its text</span>
                     ) : null}
@@ -6353,6 +6345,15 @@ export function MapView({
               <p className="map-peek-use quiet">
                 {useSays(opt, tree.sections[opt.index]?.path.at(-1))}
               </p>
+            ) : null}
+            {/* Its web links first, as chips: the box itself shows only its name (2026-12-17). */}
+            {!opt && b.webLinks ? (
+              <CardLinks
+                links={b.webLinks}
+                onOpen={(url) => {
+                  void openWebLink(url);
+                }}
+              />
             ) : null}
             {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
             {!opt && s && b.run ? (

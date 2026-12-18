@@ -201,8 +201,6 @@ const TOOL_ROOM = 13 + 6 + 8 + 6;
 export const LOOK_ROOM = 16 + 8;
 /** A due date after a heading's name (35.4): its label at the chip's 10.5px, its padding and the gap. */
 export const dueRoom = (label: string) => Math.ceil(label.length * 6.4) + 10 + 8;
-/** A box's link mark, right of its name, with the head's 8px gap. */
-export const LINK_ROOM = 16 + 8;
 /** A section box's name as drawn: measured in the app's font, else about 7.4px a letter. */
 const nameWidth = (heading: string, title: boolean) => {
   const guess = Math.round(heading.length * (title ? 8.8 : 7.4));
@@ -506,7 +504,7 @@ export function mapBoxes({
       });
     }
     const own = info.get(id);
-    // Links to outside addresses in its own text: one mark beside its name.
+    // Links to outside addresses in its own text: chips in its card, never a mark on the box.
     const web = webLinks(text().slice(s.headingRange?.to ?? s.ownRange.from, s.ownRange.to)).map(
       (l) => ({ label: l.label, url: l.url }),
     );
@@ -965,22 +963,18 @@ export function mapBoxes({
     // Every heading but the title shows its marks, a focused branch's top too.
     const m = i?.kind === "section" && i.index !== 0 ? marks[n.id] : undefined;
     const ran = runMark(i?.run);
-    // A task draws no link mark: its links are its text's, read on the page (Harshit, 2026-12-13).
-    const linked = !!i?.webLinks && !m?.status;
     // A chat on it working, as /plan or /deeper does: a spinner, for the whole run.
     const working = workingOn.has(n.id);
     if (
       !i ||
       ((!m || (!m.status && !m.owner && !m.priority && !m.due && !m.color && !m.issue)) &&
         !ran &&
-        !linked &&
         !working)
     )
       return n;
     if (m) i.marks = m;
     if (working) i.working = true;
     const extra =
-      (linked ? LINK_ROOM : 0) +
       (m?.owner ? OWNER_ROOM : 0) +
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.due ? dueRoom(dueLabel(m.due)) : 0) +
