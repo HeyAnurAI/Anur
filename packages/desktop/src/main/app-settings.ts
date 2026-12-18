@@ -40,6 +40,8 @@ export type AppSettings = {
   openLinksIn: "browser" | "anur";
   /** Settings → Browser → Let agents use Anur's browser: their tools to open pages in Anur tabs; off by default. */
   agentBrowser: boolean;
+  /** Settings → Agents → Runs at once: a plan's Together steps running together (38.19). */
+  runsAtOnce: number;
 };
 
 const DEFAULTS: AppSettings = {
@@ -54,7 +56,13 @@ const DEFAULTS: AppSettings = {
   voice: false,
   openLinksIn: "browser",
   agentBrowser: false,
+  runsAtOnce: 3,
 };
+
+/** The counts Settings offers for runs at once; anything else saved reads as the default. */
+export const RUNS_AT_ONCE_CHOICES = [1, 2, 3, 4, 6];
+const runsAtOnceOf = (v: unknown) =>
+  typeof v === "number" && RUNS_AT_ONCE_CHOICES.includes(v) ? v : DEFAULTS.runsAtOnce;
 
 /** The limits Settings offers; anything else saved reads as the default. */
 export const SESSION_LIMITS = [2, 4, 6, 8, 12, 16, 20];
@@ -102,6 +110,7 @@ export class AppSettingsStore {
         voice: raw.voice === true,
         openLinksIn: raw.openLinksIn === "anur" ? "anur" : "browser",
         agentBrowser: raw.agentBrowser === true,
+        runsAtOnce: runsAtOnceOf(raw.runsAtOnce),
       };
     } catch {
       this.current = { ...DEFAULTS, shareUsage: !this.dev };

@@ -374,6 +374,24 @@ Remote, EU hours.
     }
   });
 
+  it("puts the steps under a Together box in a lane each, the next sibling in none (38.19)", () => {
+    const doc =
+      "# Ship\n\n## Release ⇉\n\n### iOS\n\n#### Build iOS ◌\n\n#### Submit iOS ◌\n\n### Web ◌\n\nShip the web.\n\n#### Deploy web ◌\n\n## Announce ◌\n";
+    const t = buildSectionTree(doc, { fileName: "Ship.md" });
+    const at = (name: string) => t.sections.find((s) => s.path.at(-1) === name)?.index;
+    const lanes = next.plan(doc, t, ["Ship"]).map((s) => [s.path.at(-1), s.lane?.lane]);
+    expect(lanes).toEqual([
+      ["Build iOS", at("iOS")],
+      ["Submit iOS", at("iOS")],
+      ["Web", at("Web")],
+      ["Deploy web", at("Web")],
+      ["Announce", undefined],
+    ]);
+    expect(next.plan(doc, t, ["Ship"])[0]?.lane?.group).toBe(at("Release"));
+    // Execute on a lane alone runs it in order.
+    expect(next.plan(doc, t, ["Ship", "Release", "iOS"]).every((s) => !s.lane)).toBe(true);
+  });
+
   it("marks an Ask me task to stop before, unless Execute was pressed on it (38.22)", () => {
     const doc = "# Q1\n\n## Post ✋ ◌\n\nPost it.\n\n## Email ◌\n";
     const t = buildSectionTree(doc, { fileName: "Q1.md" });

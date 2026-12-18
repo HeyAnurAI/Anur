@@ -33,4 +33,11 @@ export {
   type RunFacts,
   type RunState,
 } from "./check.ts";
-export { next, RESULT_LINE, type NextStep, type PlanStep, type RunNext } from "./next.ts";
+export {
+  next,
+  RESULT_LINE,
+  RUNS_AT_ONCE,
+  type NextStep,
+  type PlanStep,
+  type RunNext,
+} from "./next.ts";

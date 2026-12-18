@@ -75,3 +75,14 @@ describe("where links open", () => {
     expect((await new AppSettingsStore(d).load()).openLinksIn).toBe("browser");
   });
 });
+
+describe("runs at once (38.19)", () => {
+  it("is 3 until another offered count is picked, and anything else saved reads as 3", async () => {
+    const d = dir();
+    expect((await new AppSettingsStore(d).load()).runsAtOnce).toBe(3);
+    await new AppSettingsStore(d).set({ runsAtOnce: 6 });
+    expect((await new AppSettingsStore(d).load()).runsAtOnce).toBe(6);
+    writeFileSync(path.join(d, "app-settings.json"), JSON.stringify({ runsAtOnce: 50 }));
+    expect((await new AppSettingsStore(d).load()).runsAtOnce).toBe(3);
+  });
+});

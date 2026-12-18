@@ -2,6 +2,8 @@ import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
+  stuck,
+  waitingAt,
   canExecute,
   fromHere,
   goStep,
@@ -365,5 +367,119 @@ describe("Ask me stops the plan before its task (38.22)", () => {
     );
     expect(step.start).toBeNull();
     expect(step.run?.asking).toBeFalsy();
+  });
+});
+
+describe("Together runs its lanes at once (38.19)", () => {
+  // Ship ⇉ › iOS [Build, Submit] · Web [Build, Deploy], then Announce.
+  const p = (...n: string[]) => ["Ship", ...n];
+  const lane = (l: number) => ({ lane: { group: 1, lane: l } });
+  const plan: TaskRun = {
+    left: [
+      { path: p("Release", "iOS", "Build iOS"), ...lane(2) },
+      { path: p("Release", "iOS", "Submit iOS"), ...lane(2) },
+      { path: p("Release", "Web", "Build web"), ...lane(5) },
+      { path: p("Release", "Web", "Deploy web"), ...lane(5) },
+      { path: p("Announce") },
+    ],
+    current: null,
+    doc: "Ship.md",
+  };
+  const t0 = "2026-12-04T10:00:00.000Z";
+  const ended = (path: string[], kind: "done" | "blocked") =>
+    ({
+      ...run(path, {
+        state: kind === "done" ? "done" : "failed",
+        detail: "",
+        ask: null,
+        outcome: { kind, note: "", send: null },
+      }),
+      startedAt: "2026-12-04T10:00:01.000Z",
+    }) as ThreadView;
+  const going = (path: string[]) =>
+    ({
+      ...run(path, { state: "running", detail: "", ask: null }, true),
+      startedAt: "2026-12-04T10:00:01.000Z",
+    }) as ThreadView;
+
+  it("starts each lane's first step at once, never a lane's second before its first", () => {
+    const s = stepTasks(plan, [], t0);
+    expect(s.starts?.map((x) => x.path.at(-1))).toEqual(["Build iOS", "Build web"]);
+    const again = stepTasks(s.run as TaskRun, [going(p("Release", "iOS", "Build iOS"))], t0);
+    expect(again.starts ?? []).toEqual([]);
+    expect(again.start).toBeNull();
+  });
+
+  it("moves a lane on as its step ends, and the next sibling waits for all lanes", () => {
+    const a = stepTasks(plan, [], t0).run as TaskRun;
+    const b = stepTasks(
+      a,
+      [ended(p("Release", "iOS", "Build iOS"), "done"), going(p("Release", "Web", "Build web"))],
+      t0,
+    );
+    expect(b.starts?.map((x) => x.path.at(-1))).toEqual(["Submit iOS"]);
+    const c = stepTasks(
+      b.run as TaskRun,
+      [
+        ended(p("Release", "iOS", "Build iOS"), "done"),
+        ended(p("Release", "iOS", "Submit iOS"), "done"),
+        going(p("Release", "Web", "Build web")),
+      ],
+      t0,
+    );
+    expect(c.start).toBeNull();
+    expect(c.starts ?? []).toEqual([]);
+  });
+
+  it("stops a failing lane alone; the other finishes and the next sibling never starts", () => {
+    const a = stepTasks(plan, [], t0).run as TaskRun;
+    const failed = ended(p("Release", "iOS", "Build iOS"), "blocked");
+    const b = stepTasks(a, [failed, ended(p("Release", "Web", "Build web"), "done")], t0);
+    expect(b.starts?.map((x) => x.path.at(-1))).toEqual(["Deploy web"]);
+    const c = stepTasks(
+      b.run as TaskRun,
+      [
+        failed,
+        ended(p("Release", "Web", "Build web"), "done"),
+        ended(p("Release", "Web", "Deploy web"), "done"),
+      ],
+      t0,
+    );
+    expect(c.start).toBeNull();
+    expect(c.run?.held).toBe(true);
+    expect(stuck(c.run).map((x) => x.path.at(-1))).toEqual(["Build iOS"]);
+    // Skipped, its lane goes on, then the next sibling.
+    const d = stepTasks(passStep(c.run as TaskRun, "skipped", ""), [], t0);
+    expect(d.starts?.map((x) => x.path.at(-1))).toEqual(["Submit iOS"]);
+  });
+
+  it("names every step running at once in the plan's line", () => {
+    const a = stepTasks(plan, [], t0).run as TaskRun;
+    expect(planSummary("Ship", planLines(a, [], []))).toBe("Ship · 0 of 5 · Build iOS, Build web");
+  });
+
+  it("finds the lane a control is for when one is held and another asks", () => {
+    const r: TaskRun = {
+      left: [],
+      current: null,
+      together: [
+        { left: [], current: { path: p("A"), since: t0 }, held: true },
+        { left: [], current: { path: p("B"), since: t0 }, asking: true },
+      ],
+    };
+    expect(waitingAt(r, null, true)?.path).toEqual(p("B"));
+    expect(waitingAt(r, null, false)?.path).toEqual(p("A"));
+    expect(goStep(r, "", p("B")).together?.[1]?.left[0]).toMatchObject({ path: p("B"), go: true });
+  });
+
+  it("keeps at most the cap running, the rest queued", () => {
+    const five: TaskRun = {
+      left: [1, 2, 3, 4, 5].map((n) => ({ path: p("Release", `L${String(n)}`, "Go"), ...lane(n) })),
+      current: null,
+    };
+    const s = stepTasks(five, [], t0, 3);
+    expect(s.starts).toHaveLength(3);
+    const again = stepTasks(s.run as TaskRun, [], t0, 3);
+    expect(again.starts ?? []).toHaveLength(0);
   });
 });

@@ -1869,10 +1869,20 @@ const handlers: { [C in Channel]: Handler<C> } = {
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
       openLinksIn: appSettings.get().openLinksIn,
       agentBrowser: appSettings.get().agentBrowser,
+      runsAtOnce: appSettings.get().runsAtOnce,
     };
   },
   "settings:set": async (
-    { commitAnur, defaultAgent, autoApply, shareUsage, name, openLinksIn, agentBrowser },
+    {
+      commitAnur,
+      defaultAgent,
+      autoApply,
+      shareUsage,
+      name,
+      openLinksIn,
+      agentBrowser,
+      runsAtOnce,
+    },
     { webContentsId },
   ) => {
     const folder = folders.current(webContentsId);
@@ -1894,6 +1904,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (autoApply !== undefined) await appSettings.set({ autoApply });
     if (shareUsage !== undefined) await appSettings.set({ shareUsage });
     if (openLinksIn !== undefined) await appSettings.set({ openLinksIn });
+    if (runsAtOnce !== undefined) await appSettings.set({ runsAtOnce });
     if (agentBrowser !== undefined) {
       await appSettings.set({ agentBrowser });
       // Terminal agents list the tool from this file; threads get it as their sessions start.
@@ -1910,6 +1921,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
       name: await personName(folder?.path ?? homedir(), appSettings.get().name),
       openLinksIn: appSettings.get().openLinksIn,
       agentBrowser: appSettings.get().agentBrowser,
+      runsAtOnce: appSettings.get().runsAtOnce,
     };
   },
   "usage:track": ({ name, props }) => {

@@ -878,6 +878,8 @@ export const ipcContract = {
       openLinksIn: OpenLinksIn,
       /** Agents may open pages in Anur tabs; off by default. */
       agentBrowser: z.boolean(),
+      /** A plan's Together steps running at once (38.19). */
+      runsAtOnce: z.number().int().min(1).max(8),
     }),
   },
   "settings:set": {
@@ -891,6 +893,7 @@ export const ipcContract = {
         name: z.string().max(80).optional(),
         openLinksIn: OpenLinksIn.optional(),
         agentBrowser: z.boolean().optional(),
+        runsAtOnce: z.number().int().min(1).max(8).optional(),
       })
       .strict(),
     response: z.object({
@@ -902,6 +905,7 @@ export const ipcContract = {
       name: z.string(),
       openLinksIn: OpenLinksIn,
       agentBrowser: z.boolean(),
+      runsAtOnce: z.number().int().min(1).max(8),
     }),
   },
   /** A usage event from the page (`renderer/src/usage.ts`): a name from the list and short props. */
