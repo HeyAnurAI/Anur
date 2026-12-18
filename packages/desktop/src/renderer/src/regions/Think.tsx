@@ -35,6 +35,7 @@ import type {
 } from "../../../shared/ipc-contract.ts";
 import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
+import { provideActions } from "../layout/actions.ts";
 import { sectionsOf } from "../editor/sections.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
@@ -87,7 +88,20 @@ import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
 import { checkState } from "../layout/check-state.ts";
-import { canExecute, stepTasks, taskRun, useTaskRun } from "../layout/task-run.ts";
+import {
+  canExecute,
+  fromHere,
+  idle,
+  passStep,
+  planLines,
+  planSummary,
+  retryStep,
+  stepTasks,
+  taskRun,
+  useTaskRun,
+  type TaskRun,
+} from "../layout/task-run.ts";
+import { PlanBar, StepControls } from "./PlanBar.tsx";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
@@ -1174,7 +1188,16 @@ export function Think({
       // A box with tasks under it runs them in reading order (38.7); a lone task runs as itself.
       const node = at && tree ? tree.sections[at.index] : undefined;
       if (at && tree && node && tasksUnder(tree.sections, node).length > 0) {
-        const going = taskRun.get();
+        // A plan going on this doc takes these after its own; one held, ended or elsewhere
+        // gives way to this one (its steps stay as they are, to Execute again).
+        const was = taskRun.get();
+        const going = idle(was, docPath) ? null : was;
+        if (was?.held && !going)
+          window.dispatchEvent(
+            new CustomEvent("anur:map-note", {
+              detail: `Left “${was.box?.at(-1) ?? "the plan"}” waiting on “${was.current?.path.at(-1) ?? ""}”.`,
+            }),
+          );
         const queued = (p: string[]) =>
           samePath(going?.current?.path ?? null, p) ||
           !!going?.left.some((l) => samePath(l.path, p));
@@ -1188,18 +1211,32 @@ export function Think({
           return;
         }
         const left = steps.map((s) => ({ path: s.path, waits: s.waits }));
-        // A plan already going takes these after its own; it isn't replaced.
-        taskRun.set(going ? { ...going, left: [...going.left, ...left] } : { left, current: null });
+        taskRun.set(
+          going
+            ? {
+                ...going,
+                left: [...going.left, ...left],
+                all: [...(going.all ?? []), ...left.map((l) => l.path)],
+              }
+            : {
+                left,
+                current: null,
+                box: at.path,
+                all: left.map((l) => l.path),
+                doc: docPath,
+              },
+        );
         return;
       }
       void start(note?.trim() || "-", "build", undefined, on);
     },
-    [section, threads, start, tree],
+    [section, threads, start, tree, docPath],
   );
   // A box's tasks run in order (31.8): the next starts once the one before ends well.
   const tasksNow = useTaskRun();
   useEffect(() => {
-    if (!tasksNow) return;
+    // Only on its own doc, where its chats and boxes are; a finished one waits for the next.
+    if (!tasksNow || tasksNow.ended || (tasksNow.doc && tasksNow.doc !== docPath)) return;
     const step = stepTasks(tasksNow, threads, new Date().toISOString());
     if (step.run === tasksNow) return;
     taskRun.set(step.run);
@@ -1222,8 +1259,152 @@ export function Think({
       undefined,
       undefined,
       true,
+    ).then((started) => {
+      // Refused: the plan holds there, never waiting on a chat that won't come.
+      const now = taskRun.get();
+      if (!started && now?.current && samePath(now.current.path, path))
+        taskRun.set({ ...now, held: true });
+    });
+  }, [tasksNow, threads, tree, start, docPath]);
+
+  // The plan's own controls (38.10, 38.11): Stop plan, and a held step's Retry, Skip, I did it.
+  const latestRun = useCallback(
+    (path: readonly string[]) =>
+      threads
+        .filter((t) => t.purpose === "build" && samePath(t.path, path))
+        .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""))
+        .at(-1),
+    [threads],
+  );
+  const stopPlan = useCallback(() => {
+    const run = taskRun.get();
+    const going = run?.current ? latestRun(run.current.path) : undefined;
+    taskRun.set(null);
+    if (going?.busy) void anur.call("thread:stop", { thread: going.id });
+  }, [latestRun]);
+  const retryHeld = useCallback(() => {
+    const run = taskRun.get();
+    if (run?.held) taskRun.set(retryStep(run));
+  }, []);
+  /** Why a held step can't be retried, skipped or done now; null when it can. */
+  const heldWhy = useCallback((): string | null => {
+    const run = taskRun.get();
+    if (!run?.held || !run.current) return "No step is waiting.";
+    if (!docPath || (run.doc && run.doc !== docPath))
+      return `Open ${run.doc ?? "its doc"} to answer its waiting step.`;
+    if (latestRun(run.current.path)?.busy) return "Its chat is working; wait for it to finish.";
+    return null;
+  }, [docPath, latestRun]);
+  const passHeld = useCallback(
+    (how: "skipped" | "done", note: string) => {
+      const run = taskRun.get();
+      if (heldWhy() || !run?.current || !docPath) return;
+      // Its status and line, written as a run's are (38.11): by the page, or into the file.
+      void anur
+        .call("thread:step-status", {
+          path: docPath,
+          text: docText(),
+          section: run.current.path,
+          status: how === "done" ? "done" : "cancelled",
+          result: next.passed(how, note, new Date()),
+        })
+        .catch(() => undefined);
+      taskRun.set(passStep(run, how, note));
+    },
+    [docPath, docText, heldWhy],
+  );
+  useEffect(
+    () =>
+      provideActions({
+        "plan.stop": () => {
+          if (!taskRun.get()) return { ok: false, why: "No plan is running." };
+          stopPlan();
+          return { ok: true, says: "Stopped the plan" };
+        },
+        "step.retry": () => {
+          const why = heldWhy();
+          if (why) return { ok: false, why };
+          retryHeld();
+          return { ok: true, says: "Running the step again" };
+        },
+        "step.skip": (call) => {
+          const why = heldWhy();
+          if (why) return { ok: false, why };
+          passHeld("skipped", call.text?.trim() ?? "");
+          return { ok: true, says: "Skipped the step" };
+        },
+        "step.done": (call) => {
+          const why = heldWhy();
+          if (why) return { ok: false, why };
+          passHeld("done", call.text?.trim() ?? "");
+          return { ok: true, says: "Marked the step done" };
+        },
+      }),
+    [stopPlan, retryHeld, passHeld, heldWhy],
+  );
+  // Run from here (38.10): a task and every task after it in its plan, to the plan's end.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { path } = (e as CustomEvent<{ index: number; path: string[] }>).detail;
+      const node = tree?.sections.find((s) => samePath(s.path, path));
+      if (!tree || !node || path.length < 2) return;
+      const was = taskRun.get();
+      // A plan going on another doc isn't left running untracked.
+      if (was && !idle(was, docPath) && was.doc && was.doc !== docPath) {
+        window.dispatchEvent(
+          new CustomEvent("anur:map-note", {
+            detail: `A plan is running in ${was.doc}: stop it there first.`,
+          }),
+        );
+        return;
+      }
+      // Its plan: the one going that holds it, else the box under the title it sits in.
+      const box =
+        was?.box && (was.all ?? []).some((p) => samePath(p, path)) ? was.box : path.slice(0, 2);
+      // What runs now stops first: its step doesn't go on untracked.
+      const going = was?.current ? latestRun(was.current.path) : undefined;
+      if (going?.busy) void anur.call("thread:stop", { thread: going.id });
+      const plan = next.plan(docText(), tree, box);
+      // It and every step after it in reading order, each kept waiting on a run of its own
+      // that's going; it runs again even done, unless its tasks run for it.
+      const left = fromHere(plan, node, tasksUnder(tree.sections, node).length > 0);
+      if (!left.length) return;
+      taskRun.set({
+        left,
+        current: null,
+        box,
+        all: left.map((l) => l.path),
+        doc: docPath,
+      });
+    };
+    window.addEventListener("anur:run-from-here", on);
+    return () => {
+      window.removeEventListener("anur:run-from-here", on);
+    };
+  }, [tree, docText, docPath, latestRun]);
+  /** The plan bar on one of the plan's chats (38.10). */
+  const planBar = (run: TaskRun | null, on: ThreadView) => {
+    if (!run || !tree) return null;
+    // Its own runs' chats: the plan's tab, or a step's run; a side chat on a step isn't.
+    const ours =
+      planTab.current === on.id ||
+      (on.purpose === "build" &&
+        !!on.path &&
+        (run.all ?? []).some((p) => samePath(p, on.path ?? [])));
+    if (!ours) return null;
+    const lines = planLines(run, tree.sections, threads);
+    return (
+      <PlanBar
+        summary={planSummary(run.box?.at(-1) ?? "Plan", lines)}
+        lines={lines}
+        onOpen={(path) => {
+          const t = latestRun(path);
+          if (t) openChat(t.id);
+        }}
+        onStop={stopPlan}
+      />
     );
-  }, [tasksNow, threads, tree, start]);
+  };
 
   // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
@@ -1937,8 +2118,13 @@ export function Think({
       askOf={(id) => prompts.find((p) => p.thread === id)?.title ?? null}
       stepOf={(id) => {
         if (!tasksNow || id !== planTab.current) return null;
-        const n = (tasksNow.done?.length ?? 0) + (tasksNow.current ? 1 : 0);
-        return n > 0 ? `${String(n)} of ${String(n + tasksNow.left.length)}` : null;
+        // The count its bar shows (38.10): steps ended, of all.
+        if (!tree) return null;
+        const steps = planLines(tasksNow, tree.sections, threads).filter(
+          (l) => l.state !== "section",
+        );
+        const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
+        return `${String(ended)} of ${String(steps.length)}`;
       }}
       whereOf={(t) => (t.path ? (t.path.at(-1) ?? null) : null)}
       closed={closedTabs}
@@ -2212,6 +2398,7 @@ export function Think({
               </PanelMenu>
             ) : null}
           </div>
+          {planBar(tasksNow, thread)}
           {/* Where it is, only when that isn't the box picked; an explored idea's way there. */}
           {!thread.path ||
           thread.explores ||
@@ -2775,6 +2962,14 @@ export function Think({
                   />
                 </svg>
               </button>
+            ) : null}
+            {tasksNow?.held &&
+            tasksNow.current &&
+            thread.purpose === "build" &&
+            !thread.busy &&
+            thread.path &&
+            samePath(thread.path, tasksNow.current.path) ? (
+              <StepControls onRetry={retryHeld} onPass={passHeld} />
             ) : null}
             {webAgent ??
               (agentsOn?.length === 0

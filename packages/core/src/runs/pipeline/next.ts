@@ -36,12 +36,15 @@ export type RunNext = {
   plan(text: string, tree: SectionTree, box: readonly string[]): PlanStep[];
   /** The box's result line from a run's report (38.13): "Done 18 Dec: …"; null for nothing to say. */
   result(outcome: RunOutcome, when: Date): string | null;
+  /** A held step's line when the person skipped it or did it by hand (38.11): "Skipped 18 Dec: why". */
+  passed(how: "skipped" | "done", note: string, when: Date): string;
   /** The edit that puts `line` at the end of the box's own text, in place of its last result line. */
   resultEdit(text: string, tree: SectionTree, s: SectionNode, line: string): TextEdit | null;
 };
 
 /** A result line Anur wrote: replaced on the next run, read as the last result (38.13). */
-export const RESULT_LINE = /^(Done|Partly done|Waiting on you|Blocked) \d{1,2} [A-Z][a-z]{2}: .*$/;
+export const RESULT_LINE =
+  /^(Done|Partly done|Waiting on you|Blocked|Skipped) \d{1,2} [A-Z][a-z]{2}: .*$/;
 const LABEL: Record<RunOutcome["kind"], string | null> = {
   done: "Done",
   partial: "Partly done",
@@ -104,6 +107,10 @@ export const next: RunNext = {
     const day = `${String(when.getDate())} ${MONTHS[when.getMonth()] ?? ""}`;
     return `${label} ${day}: ${said}`.slice(0, 1000);
   },
+  passed: (how, note, when) =>
+    `${how === "done" ? "Done" : "Skipped"} ${String(when.getDate())} ${MONTHS[when.getMonth()] ?? ""}: ${
+      note.replace(/\s+/g, " ").trim().slice(0, 300) || "by hand"
+    }`,
   resultEdit: (text, _tree, s, line) => {
     // A line under a bullet would end its list item and move the bullets below it: none yet.
     if (!s.headingRange || isBullet(s)) return null;

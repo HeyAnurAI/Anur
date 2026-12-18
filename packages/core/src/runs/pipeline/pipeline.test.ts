@@ -240,6 +240,13 @@ describe("Next: the box's result line (38.12, 38.13)", () => {
     );
   });
 
+  it("writes a held step's line when the person skipped it or did it (38.11)", () => {
+    const when = new Date(2026, 11, 18, 12);
+    expect(next.passed("skipped", "no budget", when)).toBe("Skipped 18 Dec: no budget");
+    expect(next.passed("done", "", when)).toBe("Done 18 Dec: by hand");
+    expect(RESULT_LINE.test("Skipped 18 Dec: no budget")).toBe(true);
+  });
+
   it('writes the month from a fixed list, never the locale\'s "Sept"', () => {
     const line = next.result({ kind: "done", note: "x", send: null }, new Date(2027, 8, 5, 12));
     expect(line).toBe("Done 5 Sep: x");

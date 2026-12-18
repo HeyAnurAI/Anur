@@ -264,6 +264,63 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-held",
+    about:
+      "A plan holds on a step that needs the person: the plan's checklist says so, and I did it with a note carries the plan on to the next step (38.10, 38.11)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch of Anur\n\nAnur is a desktop app where a doc and its mind map are one.\n\n## Prep\n\n### Email the investors this month's update ◌\n\nSend the investors this month's update: 3 pilots live.\n\n### Write a one-line thank-you note ◌\n\nWrite Thanks.md in this folder: one line thanking the investors.\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      // No addresses anywhere: the first step waits on the person, and the plan holds there.
+      for (let n = 0; n < 90 && (await s.win.locator(".step-controls").count()) === 0; n++) {
+        await s.win.waitForTimeout(2000);
+        await s.click(".chat-tab", /Email the investors/).catch(() => false);
+      }
+      await s.shot("held");
+      await s.win.locator(".plan-bar-fold").first().click();
+      await s.shot("held-checklist");
+      const summary = await s.win.evaluate(
+        () => document.querySelector(".plan-bar-summary")?.textContent ?? "",
+      );
+      check(
+        "held",
+        /^Prep · 0 of 2 · Email the investors this month's update (needs you|failed)$/.test(
+          summary,
+        ),
+        "The plan holds on the step that needs the person, and its checklist says so",
+        summary,
+      );
+      check(
+        "not-past",
+        !(await s.file()).includes("Write a one-line thank-you note ✅"),
+        "No step after it ran",
+      );
+      await s.click(".step-control", "I did it");
+      await s.typeText("Sent it from my own mail.");
+      await s.keys("Enter");
+      for (let n = 0; n < 90 && !/thank-you note ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      check(
+        "went-on",
+        after.includes("### Email the investors this month's update ✅") &&
+          after.includes("Done ") &&
+          after.includes("Sent it from my own mail.") &&
+          after.includes("### Write a one-line thank-you note ✅"),
+        "I did it marks the step done with the note, and the plan goes on to the next step",
+        after,
+      );
+    },
+  },
+  {
     name: "roll-up",
     about:
       "A parent task follows the tasks under it as a person marks them with the keys: ◐ once one is done, ✅ when all are (38.16)",

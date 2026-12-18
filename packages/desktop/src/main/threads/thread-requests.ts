@@ -161,6 +161,10 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       threadsOf(client).t?.stop(thread);
       return {};
     },
+    "thread:step-status": async ({ path: rel, text, section, status, result }, client) => {
+      await threadsOf(client).t?.stepStatus(rel, text, section, status, result);
+      return {};
+    },
     "thread:permission": ({ request, option }, client) => {
       h.permission(request, option);
       threadsOf(client).t?.answered(request);

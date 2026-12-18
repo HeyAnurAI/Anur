@@ -17,7 +17,9 @@ export function holdsWork(check: () => boolean): () => void {
 }
 
 export function isQuiet(): boolean {
-  if (anyDraft(window.localStorage) || taskRun.get() !== null) return false;
+  // A plan only held or finished is quiet: its steps stay in the doc, to Execute again.
+  const plan = taskRun.get();
+  if (anyDraft(window.localStorage) || (plan !== null && !plan.held && !plan.ended)) return false;
   for (const check of busy) if (check()) return false;
   return true;
 }

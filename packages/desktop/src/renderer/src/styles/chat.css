@@ -3713,3 +3713,137 @@ a.md-link:hover {
     animation: none;
   }
 }
+
+/* A plan's checklist at the top of its chats (38.10; mock "Execute Plans", frames 1 and 6). */
+.plan-bar {
+  margin: 0 0 6px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12.5px;
+}
+.plan-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+.plan-bar-fold {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.plan-bar-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-bar-chevron {
+  color: var(--graphite);
+}
+.plan-bar-stop {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: none;
+  color: var(--slate);
+}
+.plan-bar-stop:hover,
+.plan-line button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.plan-bar-fold,
+.plan-bar-stop,
+.plan-line button {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.plan-line button:disabled {
+  cursor: default;
+}
+.plan-bar-list {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.plan-line button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.plan-line button:disabled {
+  color: var(--graphite);
+}
+.plan-line-mark {
+  width: 14px;
+  flex: none;
+  text-align: center;
+}
+.plan-done .plan-line-mark {
+  color: var(--mark-done);
+}
+.plan-running .plan-line-mark {
+  color: var(--mark-progress);
+}
+.plan-needs .plan-line-mark {
+  color: var(--amber);
+}
+.plan-failed .plan-line-mark {
+  color: var(--mark-blocked);
+  font-weight: 700;
+}
+.plan-skipped .plan-line-mark {
+  color: var(--mark-cancelled);
+}
+.plan-current .plan-line-name {
+  font-weight: 600;
+}
+/* A held step's Retry, Skip and I did it, above the reply box (38.11; mock frame 4). */
+.step-controls {
+  display: flex;
+  gap: 6px;
+  margin: 0 12px 6px;
+}
+.step-control {
+  padding: 3px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 12px;
+}
+.step-control:hover {
+  background: var(--hover);
+}
+.step-control.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+.step-note {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.plan-line-section {
+  display: block;
+  padding: 6px 6px 2px;
+  color: var(--graphite);
+}
