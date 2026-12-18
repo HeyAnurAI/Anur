@@ -1,3 +1,4 @@
+import { RESULT_LINE } from "../runs/pipeline/index.ts";
 import { inputsBlock } from "../threads/captured.ts";
 import { formatPath, type Range } from "../sections/section.ts";
 import { bulletBlock, bulletText, indentLines, sectionText } from "../sections/bullets.ts";
@@ -21,7 +22,7 @@ import { marksText } from "../sections/heading-marks.ts";
 
 /** One part of the bundle, as the reads line lists it. */
 export type BundlePart = {
-  kind: "ancestor" | "section" | "siblings" | "outline" | "full" | "linked" | "notes";
+  kind: "ancestor" | "section" | "siblings" | "outline" | "full" | "brief" | "linked" | "notes";
   /** What the reads line says it is: the section's heading, "Sibling sections" or "The rest of the doc". */
   label: string;
   /** How much of it: "its text", "its outline". */
@@ -240,6 +241,59 @@ function withMarks(node: SectionNode): string {
   return marks ? `${name} ${marks}` : name;
 }
 
+/** How much of the notes above a run goes in full; past it, their names (38.14). */
+const BRIEF_MAX = DOC_FULL_MAX / 2;
+
+/**
+ * What a run on a big doc relies on beyond the outline (38.14): the notes under every box
+ * above it, nearest first, in full up to BRIEF_MAX, and, for an Execute, the result lines of
+ * the tasks done before it under the same top box.
+ */
+function brief(text: string, tree: SectionTree, s: SectionNode, results: boolean): string {
+  const above: number[] = [];
+  for (let p = s.parent; p !== null; p = tree.sections[p]?.parent ?? null) above.push(p);
+  const onPath = new Set([s.index, ...above]);
+  const full: string[] = [];
+  const named: string[] = [];
+  let used = 0;
+  // The boxes above it, never the doc's title: its other sections are the rest of the doc.
+  for (const a of above.filter((x) => x !== 0))
+    for (const c of tree.sections[a]?.children ?? []) {
+      const n = tree.sections[c];
+      if (!n || onPath.has(c) || n.marks?.status || tasksUnder(tree.sections, n).length > 0)
+        continue;
+      const body = isBullet(n) ? bulletText(text, n) : slice(text, n.subtreeRange);
+      if (used + body.length <= BRIEF_MAX) {
+        full.push(body);
+        used += body.length;
+      } else named.push(n.path.at(-1) ?? "");
+    }
+  const top = above.length >= 2 ? (above[above.length - 2] ?? 0) : s.index;
+  const under = (i: number) => {
+    for (let p: number | null = i; p !== null; p = tree.sections[p]?.parent ?? null)
+      if (p === top) return true;
+    return false;
+  };
+  const done = results
+    ? tree.sections.flatMap((t) => {
+        if (t.index >= s.index || onPath.has(t.index) || t.marks?.status !== "done") return [];
+        if (!under(t.index)) return [];
+        const line = slice(text, t.ownRange)
+          .split("\n")
+          .reverse()
+          .find((l) => RESULT_LINE.test(l.trim()));
+        return line ? [`- ${t.path.at(-1) ?? ""}: ${line.trim()}`] : [];
+      })
+    : [];
+  return [
+    ...full,
+    ...(named.length
+      ? [`More notes above it, to read with anur_read_section: ${named.join(", ")}.`]
+      : []),
+    ...(done.length ? [`Done before it:\n${done.join("\n")}`] : []),
+  ].join("\n\n");
+}
+
 /**
  * An Execute on a box with tasks under it (38.7): its own text, notes and sections' text; its
  * tasks are left out, since each runs after it as its own Execute.
@@ -372,6 +426,15 @@ export function buildBundle({
           detail: "its outline",
           text: rows.join("\n"),
         });
+        // A run reads first lines no further: its notes and earlier results come in full (38.14).
+        const own = chat ? "" : brief(text, tree, section, ownOnly);
+        if (own)
+          parts.push({
+            kind: "brief",
+            label: "Notes and results it relies on",
+            detail: "the notes under the boxes above it, and what the tasks done before it made",
+            text: own,
+          });
       }
     } else if (section.parent !== null) {
       const siblings = (tree.sections[section.parent]?.children ?? []).filter((c) => c !== index);
@@ -470,6 +533,8 @@ export function buildBundle({
       block(true, "## The whole doc, as an outline", "", part.text, "");
     } else if (part.kind === "full") {
       block(true, "## The rest of the doc, in full", "", part.text, "");
+    } else if (part.kind === "brief") {
+      block(true, "## The notes and results it relies on, in full", "", part.text, "");
     } else if (part.kind === "notes") {
       block(false, `## ${part.label}`, "", part.text, "");
     } else if (part.kind === "linked") {

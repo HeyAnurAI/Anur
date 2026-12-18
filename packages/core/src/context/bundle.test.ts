@@ -537,3 +537,48 @@ describe("the folder's other notes", () => {
     ).toEqual(["a/new.md", "a/old.md", "b/newest.md"]);
   });
 });
+
+describe("a run on a big doc keeps what it relies on (38.14)", () => {
+  const filler = Array.from(
+    { length: 400 },
+    (_, i) => `## Topic ${String(i)}\n\n${"Words. ".repeat(80)}`,
+  ).join("\n\n");
+  // Each fact under a lead line, so the outline's first lines don't carry it.
+  const doc = `# Q1\n\n## Hire a designer\n\n### Write the job post ✅\n\nWrite it.\n\nDone 18 Dec: [[Job post]]\n\n### Sourcing\n\n#### Ask Sam for referrals ◌\n\nAsk Sam.\n\n### Budget and hours\n\nAgreed with finance.\n\nRemote, EU hours.\n\n${filler}\n`;
+  const tree = buildSectionTree(doc, { fileName: "Q1.md" });
+  const ask = tree.sections.findIndex((s) => s.path.at(-1) === "Ask Sam for referrals");
+  const bundle = (input: { chat?: boolean; ownOnly?: boolean }) =>
+    buildBundle({ text: doc, tree, index: ask, docPath: "Q1.md", ...input }).markdown;
+
+  it("gives an Execute the notes above it in full, past the outline, and what was done before it", () => {
+    const run = bundle({ chat: false, ownOnly: true });
+    expect(run).toContain("the rest of the doc as an outline");
+    expect(run).toContain("Remote, EU hours.");
+    expect(run).toContain("- Write the job post: Done 18 Dec: [[Job post]]");
+  });
+
+  it("gives a Fact-check the notes but not the results, and a chat neither", () => {
+    const check = bundle({ chat: false });
+    expect(check).toContain("Remote, EU hours.");
+    expect(check).not.toContain("Done before it");
+    expect(bundle({})).not.toContain("Remote, EU hours.");
+  });
+
+  it("past its cap, names the notes left for the agent to read", () => {
+    const huge = doc.replace(
+      "Remote, EU hours.",
+      `Remote, EU hours.\n\n${"Detail. ".repeat(5000)}`,
+    );
+    const t = buildSectionTree(huge, { fileName: "Q1.md" });
+    const at = t.sections.findIndex((s) => s.path.at(-1) === "Ask Sam for referrals");
+    const run = buildBundle({
+      text: huge,
+      tree: t,
+      index: at,
+      docPath: "Q1.md",
+      chat: false,
+      ownOnly: true,
+    }).markdown;
+    expect(run).toContain("More notes above it, to read with anur_read_section: Budget and hours.");
+  });
+});

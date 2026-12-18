@@ -1199,7 +1199,15 @@ export class Threads {
     }
     const reads =
       index >= 0
-        ? buildBundle({ text, tree: at.tree, index, docPath: rel }).parts.map((p) => ({
+        ? buildBundle({
+            text,
+            tree: at.tree,
+            index,
+            docPath: rel,
+            // As the run's own is built, so the line shows what it was sent.
+            chat: !start.purpose,
+            ownOnly: start.purpose === "build",
+          }).parts.map((p) => ({
             label: p.label,
             detail: p.detail,
           }))
