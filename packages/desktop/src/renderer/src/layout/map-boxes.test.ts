@@ -442,6 +442,20 @@ describe("a heading's status and owner", () => {
     expect(section?.pill).toBeFalsy();
   });
 
+  it("draws a box with links no wider: they're chips in its card (2026-12-17)", () => {
+    const text = PLAN.replace(
+      "Free for up to 3 people.\n",
+      "Free for up to 3 people.\n\n[Splitwise pricing](https://www.splitwise.com/pro)\n",
+    );
+    const linked = buildSectionTree(text, { fileName: "Launch Plan.md" });
+    const plain = boxes().find((b) => b.id === pricing);
+    const withLink = boxes({ tree: linked, docText: () => text }).find((b) => b.id === pricing);
+    expect(withLink?.webLinks).toEqual([
+      { label: "Splitwise pricing", url: "https://www.splitwise.com/pro" },
+    ]);
+    expect(withLink?.w).toBe(plain?.w);
+  });
+
   it("makes room for a priority flag after its name", () => {
     const plain = boxes().find((b) => b.id === pricing);
     const marked = boxes({ marks: { [pricing]: { priority: "high" } } }).find(

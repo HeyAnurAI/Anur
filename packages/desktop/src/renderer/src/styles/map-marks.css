@@ -511,15 +511,6 @@
   color: var(--sheet);
 }
 
-.map-mark.weblink {
-  color: var(--graphite);
-  border-radius: 4px;
-}
-
-.map-mark.weblink:hover {
-  color: var(--accent);
-}
-
 .map-branch-fold.find-hit {
   border-color: #e2c15a;
   background: #ffe58f;

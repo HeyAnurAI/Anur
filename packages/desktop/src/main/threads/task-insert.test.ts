@@ -1,6 +1,6 @@
 import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
-import { taskInsert } from "./land-tasks.ts";
+import { taskInsert } from "./task-insert.ts";
 
 const task = { title: "Email Arjun ◌", text: "Send the beta link." };
 const at = (text: string, name: string) => {

@@ -15,7 +15,7 @@ import { markedReport, marksFrom, type AgentMark } from "./agent-marks.ts";
 import { SnapshotStore } from "../../vault/snapshot-store.ts";
 import { sameTask, sameWork } from "./same-work.ts";
 import { FILED, holderDone } from "./waiting-tasks.ts";
-import { taskInsert } from "./land-tasks.ts";
+import { taskInsert } from "./task-insert.ts";
 import { classify } from "./inputs.ts";
 import { LinkIndex } from "../folder/link-index.ts";
 import { editsLand } from "../../shared/edits-land.ts";

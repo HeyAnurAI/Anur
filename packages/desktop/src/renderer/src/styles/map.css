@@ -978,6 +978,59 @@
   background: var(--sheet);
   line-height: 18.75px;
 }
+/* A box's web links, first in its card, as chips (2026-12-17): its mark and words, the
+   address on hover. As wide as the text under them, wrapping two or three to a row. */
+.map-peek-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 278px;
+  margin: 1px 0 7px;
+}
+.map-peek-small:has(.map-peek-edit.wide) .map-peek-links {
+  max-width: 426px;
+}
+.map-peek-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  background: var(--sheet);
+  color: var(--ink2);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+.map-peek-link:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.map-peek-link > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-peek-link svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.map-peek-link .service-icon.action,
+.map-peek-link > svg:not(.service-icon) {
+  color: var(--graphite);
+}
+.map-peek-link.more {
+  padding: 0 9px;
+  background: var(--hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+.map-peek-link.more:hover {
+  background: var(--pressed);
+}
 .map-peek-small .map-peek-edit:hover {
   background: none;
 }
@@ -1946,102 +1999,11 @@
   --ring: 2.5px;
 }
 
-/* A box whose list of links is open sits above its neighbours, so the list isn't covered (30.44). */
-/* A box with its links or a mark's picker open sits over its neighbours. */
-.map .map-box:has(.map-weblink:hover) {
-  z-index: var(--z-map-controls);
-}
-
 /* Above a hovered task's Execute · Done (30) and every fold button too, so nothing shows
    through a picker and the pointer on it never reaches the map below (35.4). */
 .map .map-box.links-open,
 .map .map-box.links-open:hover {
   z-index: var(--z-map-popover-open);
-}
-
-/* A box's link: a quiet mark right of its name; hovering it shows each link. */
-.map-weblink {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-}
-
-.map-weblink-card {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  z-index: var(--z-map-popover);
-  display: none;
-  flex-direction: column;
-  width: max-content;
-  min-width: 220px;
-  max-width: 360px;
-  padding: 6px;
-  /* The gap is part of the card, so the pointer can cross from the mark to it. */
-  border-top: 8px solid transparent;
-  border-radius: 10px;
-  background: var(--sheet);
-  background-clip: padding-box;
-  box-shadow:
-    0 0 0 1px var(--rule),
-    0 8px 24px var(--shadow);
-  transform: translateX(-50%);
-  cursor: default;
-}
-
-.map-weblink:hover .map-weblink-card {
-  display: flex;
-}
-
-.map-weblink-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--ink);
-  font: 13px var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-
-.map-weblink-item:hover {
-  background: var(--hover);
-}
-
-.map-weblink-icon {
-  display: inline-grid;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--hover);
-  color: var(--graphite);
-  place-items: center;
-}
-
-.map-weblink-words {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.map-weblink-words strong {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.map-weblink-words small {
-  overflow: hidden;
-  color: var(--graphite);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .map-find-hit,
