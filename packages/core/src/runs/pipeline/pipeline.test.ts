@@ -446,10 +446,13 @@ const ENFORCED_IN_CODE: string[] = [
 
 /** Today's prompt sizes, in characters: a prompt may shrink, never grow past these. */
 const BUDGET: Record<string, number> = {
-  /** 2780, then 2270 when Anur wrote the box's result line instead of the agent (38.13). */
-  "doc build": 2270,
-  /** An Execute on a box never built: no word on an earlier build (33.3); 2172, then 2078 (38.13). */
-  "doc build, never built": 2078,
+  /**
+   * 2780, then 2270 when Anur wrote the box's result line instead of the agent (38.13), then
+   * 2234 with For each's hint paid for by trimmed examples (38.20; it was 2238 before).
+   */
+  "doc build": 2234,
+  /** An Execute on a box never built: no word on an earlier build (33.3); 2172, 2078 (38.13), 2042 (38.20). */
+  "doc build, never built": 2042,
   "doc check": 769,
   "doc plan": 856,
   "doc ask": 376,

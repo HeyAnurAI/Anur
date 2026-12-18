@@ -393,6 +393,31 @@ export function passStep(
   };
 }
 
+/**
+ * Tasks a step added under its own box (38.20, For each): they run next, in order, before
+ * the rest; in a lane, next in that lane. `under` gives a box's plan below it, as next.plan does.
+ */
+export function addSteps(run: TaskRun, under: (path: string[]) => Step[]): TaskRun {
+  const all = run.all ?? [];
+  const known = (p: string[]) =>
+    all.some((x) => same(x, p)) ||
+    run.left.some((l) => same(l.path, p)) ||
+    currents(run).some((c) => same(c.path, p));
+  const fresh = (c: Current) => under(c.path).filter((s) => !known(s.path));
+  if (run.together) {
+    const adds = run.together.map((l) => (l.current ? fresh(l.current) : []));
+    if (adds.every((x) => !x.length)) return run;
+    const together = run.together.map((l, i) => ({
+      ...l,
+      left: [...(adds[i] ?? []), ...l.left],
+    }));
+    return { ...run, together, all: [...all, ...adds.flat().map((s) => s.path)] };
+  }
+  const add = run.current ? fresh(run.current) : [];
+  if (!add.length) return run;
+  return { ...run, left: [...add, ...run.left], all: [...all, ...add.map((s) => s.path)] };
+}
+
 /** A step whose start was refused holds there, never waiting on a chat that won't come. */
 export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
   if (run.together)
