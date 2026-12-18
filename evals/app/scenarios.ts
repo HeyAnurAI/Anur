@@ -438,6 +438,63 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-kept",
+    about:
+      "A plan holding on a step is kept through a renamed step and a restart: after it, I did it carries it on, and the renamed step runs (38.8)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch of Anur\n\nAnur is a desktop app where a doc and its mind map are one.\n\n## Prep\n\n### Email the investors this month's update ◌\n\nSend the investors this month's update: 3 pilots live.\n\n### Write a one-line thank-you note ◌\n\nWrite Thanks.md in this folder: one line thanking the investors.\n\n### Write a one-line goodbye note ◌\n\nWrite Bye.md in this folder: one line saying goodbye for the year.\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      // No addresses anywhere: the first step waits on the person, and the plan holds there.
+      for (let n = 0; n < 90 && (await s.win.locator(".step-controls").count()) === 0; n++) {
+        await s.win.waitForTimeout(2000);
+        await s.click(".chat-tab", /Email the investors/).catch(() => false);
+      }
+      // A step renamed outside the app, then Anur quit and opened again.
+      const doc = path.join(s.space, "Launch.md");
+      await writeFile(doc, (await readFile(doc, "utf8")).replace("goodbye note", "farewell note"));
+      await s.win.waitForTimeout(3000);
+      await s.restart();
+      await s.select("Email the investors this month's update");
+      await s.click(".chat-tab", /Email the investors/).catch(() => false);
+      for (let n = 0; n < 15 && (await s.win.locator(".step-controls").count()) === 0; n++)
+        await s.win.waitForTimeout(1000);
+      await s.shot("after-restart");
+      const summary = await s.win.evaluate(
+        () => document.querySelector(".plan-bar-summary")?.textContent ?? "",
+      );
+      check(
+        "kept",
+        /^Prep · 0 of 3 · Email the investors this month's update (needs you|failed)$/.test(
+          summary,
+        ),
+        "After the restart the plan is there, held on the same step",
+        summary,
+      );
+      await s.click(".step-control", "I did it");
+      await s.typeText("Sent it from my own mail.");
+      await s.keys("Enter");
+      for (let n = 0; n < 120 && !/farewell note ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      check(
+        "went-on",
+        after.includes("### Write a one-line thank-you note ✅") &&
+          after.includes("### Write a one-line farewell note ✅"),
+        "I did it carries the plan on, and the renamed step runs under its new name",
+        after,
+      );
+    },
+  },
+  {
     name: "roll-up",
     about:
       "A parent task follows the tasks under it as a person marks them with the keys: ◐ once one is done, ✅ when all are (38.16)",

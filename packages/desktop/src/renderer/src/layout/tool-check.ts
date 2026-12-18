@@ -1,17 +1,11 @@
+import type { planRun } from "@anur/core";
 import { servicesNamed } from "../icons/services/index.tsx";
 
 /** An MCP server the agent has, as `agent:tools` reads it (38.26). */
 export type ToolState = { name: string; state: "ready" | "sign-in" | "failed" | "starting" };
 
 /** A plan's step whose tool the agent has, but can't use now (38.26; mock "Check before start"). */
-export type ToolProblem = {
-  path: string[];
-  /** The tool as the task names it: "Figma". */
-  tool: string;
-  why: "sign-in" | "failed";
-  /** Where the person signs in, when Anur knows it. */
-  connect: string | null;
-};
+export type ToolProblem = planRun.ToolProblem;
 
 /** A server's own name, without where it's from: "claude.ai Gmail", "plugin:design:figma". */
 const bare = (name: string) =>

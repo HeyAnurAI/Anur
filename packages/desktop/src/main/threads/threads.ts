@@ -1259,7 +1259,7 @@ export class Threads {
       explores: start.explores ?? null,
       ...(start.plans ? { plans: true } : {}),
       action: start.purpose
-        ? actionOf(lines, Boolean(live?.turn), this.asking.get(thread), items)
+        ? actionOf(lines, Boolean(live?.turn), this.asking.get(thread), items, this.d.device)
         : null,
       by: who(start.dev),
       // Someone else's, by name: only they delete, rename or hide it.

@@ -38,6 +38,7 @@ import { pathToFileURL } from "node:url";
 import { FORMAT_VERSION, isWorkRule, readAnurLink, teamEntries } from "@anur/core";
 import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
 import type { SessionOption, ToolState } from "../agent/protocol.ts";
+import { PlanFiles } from "./plans.ts";
 import {
   BrowserWindow,
   ClipboardItem,
@@ -297,6 +298,9 @@ if (theme === "light" || theme === "dark") nativeTheme.themeSource = theme;
 
 const windows = new Map<number, BrowserWindow>();
 /** Each agent's MCP servers' states, as last read (38.26). */
+/** Each doc's plan, kept on this Mac (38.8); made on first use, once the profile is set. */
+let planFiles: PlanFiles | null = null;
+const plans = () => (planFiles ??= new PlanFiles(path.join(app.getPath("userData"), "plans")));
 const toolsRead = new Map<
   string,
   { at: number; done: boolean; tools: Promise<ToolState[] | null> }
@@ -2973,6 +2977,18 @@ const handlers: { [C in Channel]: Handler<C> } = {
     threadRequests["thread:step-status"](req, webContentsId),
   "thread:permission": (req, { webContentsId }) =>
     threadRequests["thread:permission"](req, webContentsId),
+  "plan:load": async ({ path: doc }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    if (!folder) return { plan: null };
+    const live = (id: number) => [...windows.values()].some((w) => w.webContents.id === id);
+    return { plan: await plans().load(folder.path, doc, webContentsId, live) };
+  },
+  "plan:save": async ({ path: doc, plan }, { webContentsId }) => {
+    const folder = folders.current(webContentsId);
+    const live = (id: number) => [...windows.values()].some((w) => w.webContents.id === id);
+    if (folder) await plans().save(folder.path, doc, webContentsId, plan, live);
+    return {};
+  },
   "window:front": (_req, { webContentsId }) => {
     const win = [...windows.values()].find((w) => w.webContents.id === webContentsId);
     if (win?.isMinimized()) win.restore();

@@ -42,3 +42,5 @@ export {
   type PlanStep,
   type RunNext,
 } from "./next.ts";
+/** A plan's steps run in order (38.7 onwards), kept by whichever host runs it. */
+export * as planRun from "./plan-run.ts";

@@ -22,10 +22,24 @@ export function actionOf(
   busy: boolean,
   ask: { request: string; option: string } | undefined,
   items: readonly ThreadItem[],
+  /** This Mac's device: only a turn it started can be cut off by its own quit. */
+  device?: string,
 ): RunState {
   const end = [...lines].reverse().find((l) => l.kind === "turn" && l.event === "end");
   const reason = (end as { stopReason?: unknown } | undefined)?.stopReason;
   const why = typeof reason === "string" ? reason : "";
+  // Its latest turn never ended and isn't running: cut off, as when Anur quit mid-run. Not done:
+  // a plan kept through a restart holds on it, for Retry (38.8).
+  const start = [...lines].reverse().find((l) => l.kind === "turn" && l.event === "start");
+  const started = (start as { turn?: string } | undefined)?.turn;
+  const cut =
+    !busy &&
+    !!started &&
+    !!device &&
+    (start as { dev?: string } | undefined)?.dev === device &&
+    !lines.some(
+      (l) => l.kind === "turn" && l.event === "end" && (l as { turn?: string }).turn === started,
+    );
   const last = [...items].reverse().find((i) => i.kind === "message" && i.role === "agent");
   return runState({
     planWaiting: ask ?? null,
@@ -34,8 +48,9 @@ export function actionOf(
     steps: items.filter((i): i is Extract<ThreadItem, { kind: "tool" }> => i.kind === "tool"),
     made: items.filter((i) => i.kind === "created" && !i.undone).length,
     outcome: outcomeOf(lines),
-    ended:
-      why === "cancelled"
+    ended: cut
+      ? { how: "error", why: "Anur closed during this reply" }
+      : why === "cancelled"
         ? { how: "stopped" }
         : why.startsWith("error:")
           ? { how: "error", why: why.slice(6).trim() }
