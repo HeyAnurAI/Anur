@@ -423,7 +423,7 @@ describe("a heading's status and owner", () => {
     const deep = all.find((b) => b.id === at("Write the post"));
     expect(top?.pill).toBe(true);
     expect(top?.h).toBe(deep?.h);
-    // Its links are still its text's, for the menu's Edit link; the map draws no mark for them.
+    // Its links are still its text's; the map draws no mark for them.
     expect(top?.webLinks).toHaveLength(1);
     const section = boxes({ tree: t2, docText: () => text }).find((b) => b.id === at("Ship it"));
     expect(section?.pill).toBeFalsy();

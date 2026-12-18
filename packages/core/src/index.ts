@@ -291,8 +291,6 @@ export {
   cleanAddress,
   docsBefore,
   headingKey,
-  linkMarkdown,
-  linkRemoval,
   nameOf,
   opensOutside,
   resolveHref,
