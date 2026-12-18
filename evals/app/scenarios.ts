@@ -162,7 +162,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "plan",
     about:
-      "/plan on a box offers its tasks faint, each with ◌, and runs none; Keep writes one with ◌, and ⌘Z takes the Keep back whole (smart map 31.7; found 2026-12-04)",
+      "/plan on a box lands its tasks under it, each with ◌, and runs none; one ⌘Z takes the whole set back (smart map 31.7; tasks land at once since 2026-12-17)",
     folder: {
       open: "Launch.md",
       files: {
@@ -177,32 +177,68 @@ export const SCENARIOS: readonly Scenario[] = [
       await s.typeText("pl");
       await s.keys("Enter");
       await s.idle();
-      const tasks = await s.win.evaluate(() =>
-        [...document.querySelectorAll(".map-option")]
-          .filter((e) => e.querySelector(".map-mark.status"))
-          .map((e) => e.querySelector(".map-box-name")?.textContent ?? ""),
-      );
-      check("tasks", tasks.length >= 3, "At least three faint tasks, each with ◌", tasks);
-      check("none-run", (await s.file()) === before, "Planning runs nothing and edits nothing");
-      const first = tasks[0] ?? "";
-      await s.win.evaluate((name) => {
-        const e = [...document.querySelectorAll(".map-option")].find(
-          (x) => x.querySelector(".map-box-name")?.textContent === name,
-        );
-        [...(e?.querySelectorAll<HTMLElement>(".map-act") ?? [])]
-          .find((b) => b.textContent === "Keep")
-          ?.click();
-      }, first);
-      await s.win.waitForTimeout(2500);
+      const after = await s.file();
+      const tasks = [...after.matchAll(/^###\s+(.+?)\s+◌\s*$/gm)].map((m) => m[1] ?? "");
       check(
-        "kept-as-task",
-        (await s.file()).includes(`${first} ◌`),
-        "Keep writes the task as a heading with ◌",
-        first,
+        "tasks",
+        tasks.length >= 3,
+        "At least three tasks land under the box, each with ◌",
+        tasks,
       );
+      check(
+        "none-run",
+        !/[◐✅]/.test(after) && after.startsWith(before.trimEnd()),
+        "Planning runs nothing: the doc only gains the tasks",
+        after,
+      );
+      await s.click(".map-box", "Launch day");
       await s.keys("Meta+z");
       await s.win.waitForTimeout(1500);
-      check("undo-whole", (await s.file()) === before, "⌘Z takes the Keep back, text and all");
+      check("undo-whole", (await s.file()) === before, "One ⌘Z takes the whole set back");
+    },
+  },
+  {
+    name: "plan-finish",
+    about:
+      "/plan on a goal that ends in work of its own (a pick after interviews) proposes that work as a task of its own, after the tasks it waits on (38.27)",
+    folder: {
+      open: "Hiring.md",
+      files: {
+        "Hiring.md":
+          "# Hiring\n\n## Hire a product designer\n\nInterview 3 designers, then pick one.\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Hire a product designer");
+      await s.keys("/");
+      await s.typeText("pl");
+      await s.keys("Enter");
+      // Its tasks land in the doc as headings with ◌, in the order they'd be done.
+      const read = async () =>
+        [...(await s.file()).matchAll(/^###\s+(.+?)\s+◌\s*$/gm)].map((m) => m[1] ?? "");
+      await s.idle();
+      let tasks = await read();
+      for (let n = 0; n < 30 && tasks.length === 0; n++) {
+        await s.win.waitForTimeout(2000);
+        tasks = await read();
+      }
+      await s.shot("plan");
+      const pick = /\b(pick|choose|decide|select)\b/i;
+      const interviews = tasks.flatMap((t, n) =>
+        /interview/i.test(t) && !pick.test(t) ? [n] : [],
+      );
+      // A pick after every interview task; one before them (choose whom to interview) isn't it.
+      const ok =
+        interviews.length > 0 &&
+        tasks.some(
+          (t, i) => pick.test(t) && !/interview/i.test(t) && interviews.every((n) => n < i),
+        );
+      check(
+        "pick-after",
+        ok,
+        "Picking the designer is a task of its own, after every interview task",
+        tasks,
+      );
     },
   },
   {
