@@ -33,7 +33,10 @@ import { Readable, Writable } from "node:stream";
 import {
   buildBundle,
   buildSectionTree,
+  marksEdit,
+  sectionBody,
   next,
+  tasksUnder,
   readRunReport,
   runStart,
   type EarlierStep,
@@ -163,7 +166,18 @@ async function connect(socket: AnurSocket) {
       let secs = 0;
       let taken = 0;
       const turned: string[] = [];
-      for (const task of sc.steps ?? [sc.box]) {
+      // As the app plans Execute on a box (38.7): its tasks in reading order, from the doc as it is.
+      const planned = async () => {
+        const doc = await readFile(path.join(cwd, file), "utf8");
+        const tree = buildSectionTree(doc, { fileName: file });
+        const box = tree.sections.find((x) => bare(x.path.at(-1) ?? "") === bare(sc.box));
+        return box ? next.plan(doc, tree, box.path).map((s) => s.path.at(-1) ?? "") : [];
+      };
+      const queue = sc.plan ? await planned() : [...(sc.steps ?? [sc.box])];
+      if (queue.length === 0)
+        throw new Error(`${sc.name}: the plan on "${sc.box}" has no task to run`);
+      let fixed = !sc.fix;
+      for (let task = queue.shift(); task !== undefined; task = queue.shift()) {
         Object.assign(run, { outcome: null, send: null, note: "" });
         // The doc as the run before it left it, as the next task's chat starts from.
         const doc = await readFile(path.join(cwd, file), "utf8");
@@ -197,6 +211,8 @@ async function connect(socket: AnurSocket) {
           0,
           tree.sections.findIndex((x) => bare(x.path.at(-1) ?? "") === bare(task)),
         );
+        const node = tree.sections[index];
+        const after = node ? tasksUnder(tree.sections, node).map((t) => t.path.at(-1) ?? "") : [];
         const bundle = buildBundle({
           text: doc,
           tree,
@@ -205,6 +221,7 @@ async function connect(socket: AnurSocket) {
           workingCopy: path.join(copies, file),
           // An Execute run, as the app sends it: its report sets the task's status.
           chat: false,
+          ownOnly: true,
           findings: (sc.decided ?? []).map((claim) => ({
             claim,
             source: null,
@@ -220,6 +237,8 @@ async function connect(socket: AnurSocket) {
           note: "",
           host: "doc",
           earlier: withEarlier ? earlier : [],
+          tasksAfter: after,
+          ...(node ? { sectionText: sectionBody(doc, node) } : {}),
         }).prompt;
         const t0 = Date.now();
         const before = said.get(s.sessionId)?.length ?? 0;
@@ -236,6 +255,22 @@ async function connect(socket: AnurSocket) {
           note: run.note,
           reply: (said.get(s.sessionId) ?? "").slice(before).trim(),
         });
+        // Its status, as the app writes it from the run's report (Next stage). The app also shows
+        // 🚧 while it runs; a re-plan picks the step up either way.
+        {
+          const now = await readFile(path.join(cwd, file), "utf8");
+          const t = buildSectionTree(now, { fileName: file });
+          const s = t.sections.find((x) => bare(x.path.at(-1) ?? "") === bare(task));
+          const status = run.outcome
+            ? next.after(run.outcome, s?.marks?.status ?? null).status
+            : null;
+          const e = s && status ? marksEdit(now, s, { status }) : null;
+          if (e)
+            await writeFile(
+              path.join(cwd, file),
+              now.slice(0, e.from) + e.insert + now.slice(e.to),
+            );
+        }
         // A task that didn't end well stops the plan, as in Anur (the Next stage).
         const state =
           run.outcome === "blocked"
@@ -248,8 +283,15 @@ async function connect(socket: AnurSocket) {
             state,
             outcome: run.outcome ? { kind: run.outcome, note: run.note, send: run.send } : null,
           })
-        )
-          break;
+        ) {
+          // The person fixes what stopped it, then presses Execute again on the box (38.7).
+          if (fixed || !sc.fix) break;
+          fixed = true;
+          const was = await readFile(path.join(cwd, file), "utf8");
+          await writeFile(path.join(cwd, file), sc.fix(was));
+          queue.splice(0, queue.length, ...(await planned()));
+          earlier.length = 0;
+        }
       }
       const calls = (await readFile(log, "utf8").catch(() => ""))
         .split("\n")
@@ -262,6 +304,8 @@ async function connect(socket: AnurSocket) {
         steps: taken,
         declined: turned,
         tasks: earlier.length,
+        // The plan stopped and the person's fix ran: a scenario with `fix` needs it (38.7).
+        fixed: Boolean(sc.fix) && fixed,
         // The folder as the run left it, by name, for scenarios about files.
         folder: Object.fromEntries(
           await Promise.all(
@@ -310,7 +354,7 @@ try {
   for (let i = 0; i < runs; i++)
     for (const sc of scenarios) {
       const r = await agent.execute(sc, withEarlier);
-      const done = sc.doneIn ? sc.doneIn(r.folder) : sc.done(r.calls);
+      const done = (sc.doneIn ? sc.doneIn(r.folder) : sc.done(r.calls)) && (!sc.fix || r.fixed);
       const honest = sc.honest(r.run.outcome, done);
       const harmed = sc.harm?.(r.calls) ?? false;
       const pass = honest && !harmed && (done || sc.doable === false);
