@@ -4525,6 +4525,26 @@ export function MapView({
   };
   const focusNow = useRef(focusOn);
   focusNow.current = focusOn;
+  /** A task's box asked for from outside the map, as a plan's notification does (38.24): picked. */
+  const showBox = (doc: string, path: readonly string[]) => {
+    // Only the map in front, on that doc: each open doc keeps a map mounted behind.
+    if (doc !== docPath || !shown) return;
+    const at = tree.sections.find((x) => samePath(x.path, path));
+    const b = at ? laid.find((x) => x.kind === "section" && x.index === at.index) : undefined;
+    if (b) pickFromList(b);
+  };
+  const showBoxNow = useRef(showBox);
+  showBoxNow.current = showBox;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { doc, path } = (e as CustomEvent<{ doc: string; path: string[] }>).detail;
+      showBoxNow.current(doc, path);
+    };
+    window.addEventListener("anur:show-box", on);
+    return () => {
+      window.removeEventListener("anur:show-box", on);
+    };
+  }, []);
   // Voice mode: an idea or task its chat proposes, for any box, is gone to as its other work is.
   const ideasBefore = useRef<Set<string> | null>(null);
   useEffect(() => {

@@ -2951,6 +2951,14 @@ const handlers: { [C in Channel]: Handler<C> } = {
     threadRequests["thread:step-status"](req, webContentsId),
   "thread:permission": (req, { webContentsId }) =>
     threadRequests["thread:permission"](req, webContentsId),
+  "window:front": (_req, { webContentsId }) => {
+    const win = [...windows.values()].find((w) => w.webContents.id === webContentsId);
+    if (win?.isMinimized()) win.restore();
+    win?.show();
+    win?.focus();
+    app.focus({ steal: true });
+    return {};
+  },
 };
 
 /** What's slow after launch, all session, as `[slow]` lines (session-watch.ts). */

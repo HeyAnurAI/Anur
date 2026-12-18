@@ -321,6 +321,87 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-told",
+    about:
+      "With Anur in the background, a plan says on the Mac when a step needs the person and when it's done; the click opens that step's chat and picks its box (38.24)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch of Anur\n\nAnur is a desktop app where a doc and its mind map are one.\n\n## Prep\n\n### Email the investors this month's update ◌\n\nSend the investors this month's update: 3 pilots live.\n\n### Write a one-line thank-you note ◌\n\nWrite Thanks.md in this folder: one line thanking the investors.\n",
+      },
+    },
+    async run(s, check) {
+      // What Anur asks macOS to show, recorded, with its window behind another app's.
+      await s.win.evaluate(() => {
+        const told: { title: string; body: string; onclick: (() => void) | null }[] = [];
+        (window as unknown as { told: typeof told }).told = told;
+        class Told {
+          static permission = "granted";
+          title: string;
+          body: string;
+          onclick: (() => void) | null = null;
+          constructor(title: string, o: { body: string }) {
+            this.title = title;
+            this.body = o.body;
+            told.push(this);
+          }
+        }
+        (window as unknown as { Notification: unknown }).Notification = Told;
+        document.hasFocus = () => false;
+      });
+      const told = () =>
+        s.win.evaluate(() =>
+          (window as unknown as { told: { title: string; body: string }[] }).told.map(
+            (t) => `${t.title}: ${t.body}`,
+          ),
+        );
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      for (let n = 0; n < 90 && (await told()).length === 0; n++) await s.win.waitForTimeout(2000);
+      const first = await told();
+      check(
+        "needs-you",
+        first.length === 1 &&
+          /^Prep: Email the investors this month's update (needs you|failed)$/.test(first[0] ?? ""),
+        "Told once, by plan and step, when the step needs the person",
+        first,
+      );
+      // Elsewhere on the map, then the click on what it said.
+      await s.select("Launch of Anur");
+      await s.win.evaluate(() => {
+        (window as unknown as { told: { onclick: (() => void) | null }[] }).told[0]?.onclick?.();
+      });
+      await s.win.waitForTimeout(1500);
+      await s.shot("clicked");
+      const shown = await s.win.evaluate(() => ({
+        picked: document.querySelector(".map-box.selected")?.textContent ?? "",
+        tab: document.querySelector('.chat-tab[aria-selected="true"]')?.textContent ?? "",
+        controls: !!document.querySelector(".step-controls"),
+      }));
+      check(
+        "click-opens",
+        /Email the investors/.test(shown.picked) && shown.controls,
+        "The click picks the step's box and opens its chat, Retry, Skip and I did it in view",
+        shown,
+      );
+      await s.click(".step-control", "I did it");
+      await s.typeText("Sent it from my own mail.");
+      await s.keys("Enter");
+      for (let n = 0; n < 90 && !(await told()).some((t) => t.includes("Plan done")); n++)
+        await s.win.waitForTimeout(2000);
+      const all = await told();
+      check(
+        "done",
+        all.at(-1) === "Prep: Plan done · 2 of 2" && all.length === 2,
+        "Told once more when the plan is done, and nothing in between",
+        all,
+      );
+    },
+  },
+  {
     name: "roll-up",
     about:
       "A parent task follows the tasks under it as a person marks them with the keys: ◐ once one is done, ✅ when all are (38.16)",

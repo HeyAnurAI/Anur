@@ -130,6 +130,11 @@ export function installBridge(
   /** Each agent's choices as its last chat left them, from Connect: what a new chat starts on. */
   const remembered = new Map<string, SessionOption[]>();
   const calls: Record<string, Call> = {
+    // A notification's click (38.24): the tab in front, as far as a page can.
+    "window:front": () => {
+      window.focus();
+      return Promise.resolve({});
+    },
     "usage:track": ({ name, props }: { name: UsageEventName; props?: Record<string, unknown> }) => {
       usage.track(name, (props ?? {}) as never);
       return {};
