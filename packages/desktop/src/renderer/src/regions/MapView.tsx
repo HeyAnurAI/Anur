@@ -1,6 +1,6 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import { canExecute, idle, taskRun } from "../layout/task-run.ts";
+import { canExecute, idle, planLines, taskRun, useTaskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -1245,6 +1245,30 @@ export function MapView({
   }, [note]);
   const textNow = useRef(docText);
   textNow.current = docText;
+  /**
+   * The run order on the tasks of the box picked or pointed at, when it has tasks under it
+   * (38.21): numbers only then, none at rest; a Together box's lanes share numbers.
+   */
+  const runOrder = useMemo(() => {
+    // The box pointed at when it has tasks under it, else the one picked: pointing at a
+    // numbered task keeps its plan's numbers.
+    const plan = (i: number) => {
+      const n = tree.sections[i];
+      return n && i !== 0 && tasksUnder(tree.sections, n).length > 0 ? n : undefined;
+    };
+    const node =
+      (peek?.startsWith("s:") ? plan(Number(peek.slice(2))) : undefined) ?? plan(selected);
+    if (!node) return new Map<number, number>();
+    return next.order(textNow.current(), tree, node.path);
+  }, [peek, selected, tree]);
+  /** The plan running now, and how far on, on its box only while it runs (38.23). */
+  const planNow = useTaskRun();
+  const planCount = useMemo(() => {
+    if (!planNow?.box || planNow.ended || (planNow.doc && planNow.doc !== docPath)) return null;
+    const steps = planLines(planNow, tree.sections, threads).filter((l) => l.state !== "section");
+    const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
+    return { box: planNow.box, says: `${String(ended)} of ${String(steps.length)}` };
+  }, [planNow, tree, threads, docPath]);
   /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
   const placedN = useRef(0);
 
@@ -5854,6 +5878,16 @@ export function MapView({
                         }}
                       />
                     ) : null}
+                    {/* Its place in the run order of the box picked or pointed at (38.21). */}
+                    {runOrder.has(b.index) ? (
+                      <span
+                        className="map-run-order"
+                        role="img"
+                        aria-label={`Runs ${String(runOrder.get(b.index))}`}
+                      >
+                        {runOrder.get(b.index)}
+                      </span>
+                    ) : null}
                     {/* Status, then owner, then priority, as Linear reads a row. */}
                     {marks !== null && b.side !== 0 ? (
                       b.marks?.status ? (
@@ -5923,6 +5957,9 @@ export function MapView({
                       >
                         ⇉
                       </span>
+                    ) : null}
+                    {planCount && samePath(planCount.box, tree.sections[b.index]?.path ?? []) ? (
+                      <span className="map-roll">{planCount.says}</span>
                     ) : null}
                     {b.marks?.ask ? (
                       <span
@@ -6477,7 +6514,7 @@ export function MapView({
                 }}
               />
             ) : null}
-            {/* Its last Execute or Fact-check, in one line: what it made, and Execute again. */}
+            {/* Its last Execute or Fact-check: how it ended, what it made and used, Run again. */}
             {!opt && s && b.run ? (
               <RunLine
                 run={b.run}
@@ -7178,13 +7215,21 @@ function RunMark({
   );
 }
 
-/** A section's last run in its hover card: "✓ Done 3 min ago · Plan.md ↗ · Execute again". */
+/** A section's last run in its hover card: "✓ Done 3 min ago", Made, Used, Open chat · Run again. */
 /** Where a pointer is on screen: an event, or the last one kept to replay after a scroll. */
 type Point = { clientX: number; clientY: number };
 
 function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => void) | null }) {
   const t = run.thread;
-  const made = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
+  // What it made, as its report names it (38.12), else the notes it wrote; what it used.
+  const created = t.items.flatMap((x) => (x.kind === "created" && !x.undone ? [x.doc] : []));
+  const base = (p: string) => p.split("/").pop()?.toLowerCase() ?? p;
+  // A reported note is the doc it made, found by name as main finds it; a link stays a link.
+  const reported = (t.action?.outcome?.made ?? []).map((m) =>
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(m) ? m : (created.find((c) => base(c) === base(m)) ?? m),
+  );
+  const made = reported.length ? reported : created;
+  const used = t.reads.map((r) => r.label).filter(Boolean);
   const open = (e: React.MouseEvent) => {
     e.stopPropagation();
     // ⌘-click: in a tab behind the chat in front.
@@ -7213,27 +7258,61 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
   return (
     <>
       <p className={`map-peek-run ${run.state}`}>
-        <button type="button" className="link" onClick={open} title="Open its chat">
-          {run.purpose === "build" && run.state !== "needs" ? (
-            <StatusIcon status={STEP_STATUS[run.state === "planned" ? "running" : run.state]} />
-          ) : null}
-          {said}
-          {t.startedAt ? ` ${when(t.startedAt)}` : ""}
+        {run.purpose === "build" && run.state !== "needs" ? (
+          <StatusIcon status={STEP_STATUS[run.state === "planned" ? "running" : run.state]} />
+        ) : null}
+        {said}
+        {t.startedAt ? ` ${when(t.startedAt)}` : ""}
+      </p>
+      {/* Made, Used, then Open chat and Run again (38.23, mock frame "Results"). */}
+      {made.length ? (
+        <p className="map-peek-row">
+          <b>Made</b>
+          {made.slice(0, 3).map((m) =>
+            /^[a-z][a-z0-9+.-]*:\/\//i.test(m) ? (
+              <button
+                key={m}
+                type="button"
+                className="link made"
+                title={m}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void openWebLink(m);
+                }}
+              >
+                {m.replace(/^[a-z]+:\/\//i, "").slice(0, 40)} ↗
+              </button>
+            ) : /\.md$/i.test(m) ? (
+              <button
+                key={m}
+                type="button"
+                className="link made"
+                title={`Open ${m}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: m } }));
+                }}
+              >
+                {m.split("/").pop()?.replace(/\.md$/i, "")} ↗
+              </button>
+            ) : (
+              <span key={m} className="made" title={m}>
+                {m}
+              </span>
+            ),
+          )}
+        </p>
+      ) : null}
+      {used.length ? (
+        <p className="map-peek-row">
+          <b>Used</b>
+          <span>{used.slice(0, 3).join("; ")}</span>
+        </p>
+      ) : null}
+      <p className="map-peek-row map-peek-acts">
+        <button type="button" className="link" onClick={open}>
+          Open chat
         </button>
-        {made.slice(0, 2).map((doc) => (
-          <button
-            key={doc}
-            type="button"
-            className="link made"
-            title={`Open ${doc}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: doc } }));
-            }}
-          >
-            {doc.split("/").pop()?.replace(/\.md$/i, "")} ↗
-          </button>
-        ))}
         {again && run.state !== "running" && run.state !== "needs" ? (
           <button
             type="button"
@@ -7243,7 +7322,7 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
               again();
             }}
           >
-            {run.purpose === "build" ? PURPOSE.build : PURPOSE.check} again
+            {run.purpose === "build" ? "Run again" : `${PURPOSE.check} again`}
           </button>
         ) : null}
       </p>

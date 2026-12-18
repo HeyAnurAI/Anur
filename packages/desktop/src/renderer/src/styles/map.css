@@ -2322,3 +2322,46 @@
   color: #fff;
   font: 600 11px var(--font-ui);
 }
+/* A task's place in the run order of the box picked or pointed at (38.21, mock frame 6). */
+.map-run-order {
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--blue, #2a5bd7);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+/* A run's rows in the hover card: Made, Used, then its actions (38.23). */
+.map-peek-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.map-peek-row > b {
+  min-width: 38px;
+  color: var(--graphite);
+  font-weight: 600;
+}
+.map-peek-row .made {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A plan's box, while it runs: how far on, "2 of 4" (38.23). */
+.map-roll {
+  flex: none;
+  color: var(--graphite);
+  font-size: 11px;
+  white-space: nowrap;
+}

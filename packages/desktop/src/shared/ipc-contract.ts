@@ -471,6 +471,8 @@ export const ThreadView = z.object({
           note: z.string(),
           /** What is ready to go out and waits for Send. */
           send: z.string().nullable(),
+          /** What the run made, as its report names it (38.12). */
+          made: z.array(z.string()).optional(),
         })
         .nullable()
         .optional(),

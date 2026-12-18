@@ -653,6 +653,113 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-order",
+    about:
+      "Picking a box with tasks under it numbers them in run order, done ones too; at rest the map shows no numbers (38.21)",
+    folder: {
+      open: "Q1.md",
+      files: {
+        "Q1.md":
+          "# Q1\n\n## Hire a designer\n\n### Write the job post ✅\n\nFor a senior product designer.\n\n#### Post on LinkedIn ✅\n\n### Sourcing\n\n#### Ask Sam for referrals ◌\n\n### Interview loop\n\n#### Schedule 3 calls ◌\n\n## Budget\n",
+      },
+    },
+    async run(s, check) {
+      const numbers = () =>
+        s.win.evaluate(() =>
+          [...document.querySelectorAll(".map-box")].flatMap((e) => {
+            const n = e.querySelector(".map-run-order")?.textContent;
+            return n ? [`${e.querySelector(".map-box-name")?.textContent ?? ""}=${n}`] : [];
+          }),
+        );
+      const rest = await numbers();
+      check("none-at-rest", rest.length === 0, "At rest the map shows no numbers", rest);
+      await s.select("Hire a designer");
+      await s.win.waitForTimeout(300);
+      const picked = await numbers();
+      check(
+        "numbered",
+        picked.join(",") ===
+          "Write the job post=1,Post on LinkedIn=2,Ask Sam for referrals=3,Schedule 3 calls=4",
+        "Picked, its tasks show their run order; sections and the box itself none",
+        picked,
+      );
+      // Resting the pointer on a numbered task keeps its plan's numbers (review of 38.21).
+      await s.win.locator(".map-box", { hasText: "Ask Sam for referrals" }).first().hover();
+      await s.win.waitForTimeout(1200);
+      const pointed = await numbers();
+      check(
+        "kept-on-hover",
+        pointed.length === 4,
+        "Pointing at a numbered task keeps the numbers",
+        pointed,
+      );
+      await s.win.mouse.move(5, 5);
+      await s.select("Budget");
+      await s.win.waitForTimeout(300);
+      const other = await numbers();
+      check("gone", other.length === 0, "Picking a box with no tasks shows none", other);
+      await s.select("Hire a designer");
+      await s.shot("numbered");
+    },
+  },
+  {
+    name: "map-light",
+    about:
+      'A 30-box map after its plan has run differs only in status signs and the ↗ count, and no "2 of 4" stays (38.23)',
+    folder: {
+      open: "Plan.md",
+      files: {
+        "Plan.md":
+          "# Plan\n\n## Area 1\n\n### Note 1a\n\nA line.\n\n### Note 1b\n\nA line.\n\n### Note 1c\n\nA line.\n\n### Note 1d\n\nA line.\n\n## Area 2\n\n### Note 2a\n\nA line.\n\n### Note 2b\n\nA line.\n\n### Note 2c\n\nA line.\n\n### Note 2d\n\nA line.\n\n## Area 3\n\n### Note 3a\n\nA line.\n\n### Note 3b\n\nA line.\n\n### Note 3c\n\nA line.\n\n### Note 3d\n\nA line.\n\n## Area 4\n\n### Note 4a\n\nA line.\n\n### Note 4b\n\nA line.\n\n### Note 4c\n\nA line.\n\n### Note 4d\n\nA line.\n\n## Area 5\n\n### Note 5a\n\nA line.\n\n### Note 5b\n\nA line.\n\n### Note 5c\n\nA line.\n\n### Note 5d\n\nA line.\n\n## Extra\n\nA line.\n\n## Do\n\n### Write One ◌\n\nWrite One.md in this folder: the word one, alone.\n\n### Write Two ◌\n\nWrite Two.md in this folder: the word two, alone.\n",
+      },
+    },
+    async run(s, check) {
+      const boxes = () =>
+        s.win.evaluate(() =>
+          [...document.querySelectorAll(".map-box")].map((e) =>
+            (e as HTMLElement).innerText.replace(/\s+/g, " ").trim(),
+          ),
+        );
+      const before = await boxes();
+      await s.select("Do");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      let rolled = false;
+      for (let n = 0; n < 120 && !/### Write Two ✅/.test(await s.file()); n++) {
+        if ((await boxes()).some((t) => /^Do .*\b\d of 2\b/.test(t))) rolled = true;
+        await s.win.waitForTimeout(1000);
+      }
+      await s.select("Area 1");
+      await s.win.waitForTimeout(500);
+      const after = await boxes();
+      const plain = (t: string) => t.replace(/\s*↗\s*\d+/g, "").trim();
+      check(
+        "count",
+        before.length >= 30 && after.length === before.length,
+        "The map keeps its 30-odd boxes",
+        {
+          before: before.length,
+          after: after.length,
+        },
+      );
+      check(
+        "same",
+        after.map(plain).join("|") === before.map(plain).join("|"),
+        "Each box reads as before, but for the ↗ count",
+        { before, after },
+      );
+      check(
+        "no-roll",
+        !after.some((t) => /\d+ of \d+/.test(t)),
+        'No "2 of 4" stays once the plan ends',
+        after,
+      );
+      check("rolled", rolled, "While it ran, its box said how far on", rolled);
+      await s.shot("after");
+    },
+  },
+  {
     name: "run-nested",
     about:
       "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",

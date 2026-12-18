@@ -392,6 +392,30 @@ Remote, EU hours.
     expect(next.plan(doc, t, ["Ship", "Release", "iOS"]).every((s) => !s.lane)).toBe(true);
   });
 
+  it("numbers a plan's tasks in run order, done ones too, lanes sharing numbers (38.21)", () => {
+    // Mock frame 6: a title-only parent, done tasks, sections between.
+    const hire =
+      "# Q1\n\n## Hire a designer ◐\n\n### Write the job post ✅\n\nFor a senior product designer.\n\n#### Post on LinkedIn ✅\n\n### Sourcing\n\n#### Ask Sam for referrals ◐\n\n### Interview loop\n\n#### Schedule 3 calls ◌\n\n##### Questions\n\n### Budget and hours\n";
+    const t = buildSectionTree(hire, { fileName: "Q1.md" });
+    const named = (doc: string, tr: typeof t, box: string[]) =>
+      [...next.order(doc, tr, box)].map(([i, n]) => [tr.sections[i]?.path.at(-1), n]);
+    expect(named(hire, t, ["Q1", "Hire a designer"])).toEqual([
+      ["Write the job post", 1],
+      ["Post on LinkedIn", 2],
+      ["Ask Sam for referrals", 3],
+      ["Schedule 3 calls", 4],
+    ]);
+    const ship =
+      "# Ship\n\n## Release ⇉\n\n### iOS\n\n#### Build iOS ◌\n\n#### Submit iOS ◌\n\n### Web\n\n#### Deploy web ✅\n\n## Announce ◌\n";
+    const u = buildSectionTree(ship, { fileName: "Ship.md" });
+    expect(named(ship, u, ["Ship"])).toEqual([
+      ["Build iOS", 1],
+      ["Submit iOS", 2],
+      ["Deploy web", 1],
+      ["Announce", 3],
+    ]);
+  });
+
   it("marks an Ask me task to stop before, unless Execute was pressed on it (38.22)", () => {
     const doc = "# Q1\n\n## Post ✋ ◌\n\nPost it.\n\n## Email ◌\n";
     const t = buildSectionTree(doc, { fileName: "Q1.md" });

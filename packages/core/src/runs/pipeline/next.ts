@@ -48,6 +48,11 @@ export type RunNext = {
    * notes; a task with tasks under it runs first only if it has text of its own. ◌ and ⛔ run.
    */
   plan(text: string, tree: SectionTree, box: readonly string[]): PlanStep[];
+  /**
+   * The run order shown on a picked box (38.21): every task its plan runs, done ones too, by
+   * index, numbered from 1; a Together box's lanes share numbers, step for step.
+   */
+  order(text: string, tree: SectionTree, box: readonly string[]): Map<number, number>;
   /** The box's result line from a run's report (38.13): "Done 18 Dec: …"; null for nothing to say. */
   result(outcome: RunOutcome, when: Date): string | null;
   /** A held step's line when the person skipped it or did it by hand (38.11): "Skipped 18 Dec: why". */
@@ -82,6 +87,54 @@ const within = (s: SectionNode, box: readonly string[]) =>
   s.path.length >= box.length && box.every((p, i) => s.path[i] === p);
 const IN_PROGRESS = new Set<SectionStatus>(["in_progress", "quarter", "three_quarters"]);
 
+/** A plan's steps (38.7); with `all`, done ones too, as its run order shows them (38.21). */
+function planSteps(
+  text: string,
+  tree: SectionTree,
+  box: readonly string[],
+  all: boolean,
+): PlanStep[] {
+  const cut: SectionNode[] = [];
+  return tree.sections.flatMap((s) => {
+    const status = s.marks?.status;
+    if (!status || !within(s, box) || cut.some((c) => within(s, c.path))) return [];
+    // A cancelled task takes its branch with it; a done one leaves its tasks to run.
+    if (status === "cancelled") {
+      cut.push(s);
+      return [];
+    }
+    if (status === "done" && !all) return [];
+    // A title-only parent is a heading for its tasks: they do its work.
+    if (tasksUnder(tree.sections, s).length > 0 && sectionText(text, tree, s).trim() === "")
+      return [];
+    // The box Execute was pressed on is the person's ask: it never waits.
+    const own = s.path.length === box.length;
+    // The outermost Together box in the plan above it makes its lane; one inside a lane
+    // runs in order there.
+    const together = tree.sections.find(
+      (t) =>
+        t.marks?.together === "on" &&
+        t.path.length >= box.length &&
+        t.path.length < s.path.length &&
+        within(s, t.path),
+    );
+    const laneTop = together ? s.path.slice(0, together.path.length + 1) : null;
+    const laneBox = laneTop
+      ? tree.sections.find((t) => t.path.length === laneTop.length && within(t, laneTop))
+      : undefined;
+    return [
+      {
+        index: s.index,
+        path: s.path,
+        waits: !own && IN_PROGRESS.has(status),
+        // Execute pressed on it is the Go already.
+        ask: !own && s.marks?.ask === "on",
+        ...(together && laneBox ? { lane: { group: together.index, lane: laneBox.index } } : {}),
+      },
+    ];
+  });
+}
+
 export const next: RunNext = {
   after: (outcome, before) => ({ status: statusAfterRun(outcome, before), then: { kind: "wait" } }),
   goesOn: ({ state, outcome }) =>
@@ -92,46 +145,34 @@ export const next: RunNext = {
       state === "stopped" ||
       (!outcome && state === "needs")
     ),
-  plan: (text, tree, box) => {
-    const cut: SectionNode[] = [];
-    return tree.sections.flatMap((s) => {
-      const status = s.marks?.status;
-      if (!status || !within(s, box) || cut.some((c) => within(s, c.path))) return [];
-      // A cancelled task takes its branch with it; a done one leaves its tasks to run.
-      if (status === "cancelled") {
-        cut.push(s);
-        return [];
+  plan: (text, tree, box) => planSteps(text, tree, box, false),
+  order: (text, tree, box) => {
+    const out = new Map<number, number>();
+    const steps = planSteps(text, tree, box, true);
+    let n = 1;
+    for (let i = 0; i < steps.length;) {
+      const s = steps[i];
+      if (!s) break;
+      const group = s.lane?.group;
+      if (group === undefined) {
+        out.set(s.index, n++);
+        i++;
+        continue;
       }
-      if (status === "done") return [];
-      // A title-only parent is a heading for its tasks: they do its work.
-      if (tasksUnder(tree.sections, s).length > 0 && sectionText(text, tree, s).trim() === "")
-        return [];
-      // The box Execute was pressed on is the person's ask: it never waits.
-      const own = s.path.length === box.length;
-      // The outermost Together box in the plan above it makes its lane; one inside a lane
-      // runs in order there.
-      const together = tree.sections.find(
-        (t) =>
-          t.marks?.together === "on" &&
-          t.path.length >= box.length &&
-          t.path.length < s.path.length &&
-          within(s, t.path),
-      );
-      const laneTop = together ? s.path.slice(0, together.path.length + 1) : null;
-      const laneBox = laneTop
-        ? tree.sections.find((t) => t.path.length === laneTop.length && within(t, laneTop))
-        : undefined;
-      return [
-        {
-          index: s.index,
-          path: s.path,
-          waits: !own && IN_PROGRESS.has(status),
-          // Execute pressed on it is the Go already.
-          ask: !own && s.marks?.ask === "on",
-          ...(together && laneBox ? { lane: { group: together.index, lane: laneBox.index } } : {}),
-        },
-      ];
-    });
+      // A group's lanes: the k-th step of each shares n + k.
+      const seen = new Map<number, number>();
+      let longest = 0;
+      for (; i < steps.length && steps[i]?.lane?.group === group; i++) {
+        const t = steps[i];
+        if (!t?.lane) break;
+        const k = seen.get(t.lane.lane) ?? 0;
+        seen.set(t.lane.lane, k + 1);
+        out.set(t.index, n + k);
+        longest = Math.max(longest, k + 1);
+      }
+      n += longest;
+    }
+    return out;
   },
   result: (outcome, when) => {
     const label = LABEL[outcome.kind];
