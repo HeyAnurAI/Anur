@@ -653,6 +653,72 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-limit",
+    about:
+      "A step that hits a usage limit holds the plan and says when it starts again; at the reset the plan runs it and goes on by itself (38.25)",
+    folder: {
+      open: "Notes.md",
+      files: {
+        "Notes.md":
+          "# Notes\n\n## Words\n\n### Write Alpha ◌\n\nWrite Alpha.md in this folder: the word alpha, alone.\n\n### Write Beta ◌\n\nWrite Beta.md in this folder: the word beta, alone.\n",
+      },
+      // The first turn hits a limit that resets 30 s later.
+      env: { ANUR_CHECK_LIMIT: "30" },
+    },
+    async run(s, check) {
+      await s.select("Words");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      let held = "";
+      for (let n = 0; n < 30 && !/Usage limit/.test(held); n++) {
+        await s.win.waitForTimeout(1000);
+        await s.click(".chat-tab", /Write Alpha/).catch(() => false);
+        held = await s.win.evaluate(
+          () => document.querySelector(".plan-bar-summary")?.textContent ?? "",
+        );
+      }
+      await s.win.locator(".plan-bar-fold").first().click();
+      await s.shot("limit");
+      const doc0 = await s.file();
+      const seen = await s.win.evaluate(() => ({
+        chat: [...document.querySelectorAll(".think-error")].map((e) => e.textContent).join(" "),
+        line: document.querySelector(".plan-current .plan-line-mark")?.getAttribute("aria-label"),
+        roll: document.querySelector(".map-roll")?.textContent,
+      }));
+      check(
+        "held",
+        /^Words · 0 of 2 · Usage limit · starts again \d/.test(held),
+        "The plan's line says it waits for the limit and when it starts again",
+        held,
+      );
+      check(
+        "said",
+        /You've hit your usage limit\. It resets at \d{1,2}:\d\d/.test(seen.chat) &&
+          seen.line === "Waits for the usage limit" &&
+          seen.roll === "0 of 2" &&
+          /### Write Alpha ◌/.test(doc0),
+        "The chat and checklist say it in words; the task is as it was before the run, not blocked",
+        { seen, doc0 },
+      );
+      check(
+        "not-past",
+        !(await s.file()).includes("Write Beta ✅") && !(await s.file()).includes("Write Beta ◐"),
+        "No step after it ran while it waited",
+      );
+      for (let n = 0; n < 120 && !/### Write Beta ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      await s.shot("after");
+      const doc = await s.file();
+      check(
+        "went-on",
+        /### Write Alpha ✅/.test(doc) && /### Write Beta ✅/.test(doc),
+        "At the reset the plan ran the step again and went on, with nothing pressed",
+        doc,
+      );
+    },
+  },
+  {
     name: "plan-order",
     about:
       "Picking a box with tasks under it numbers them in run order, done ones too; at rest the map shows no numbers (38.21)",

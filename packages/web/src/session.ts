@@ -14,6 +14,7 @@ import {
   withIssueMarks,
   type IssueMarks,
   next,
+  usageLimit,
   optionsSoFar,
   readOptions,
   readRunReport,
@@ -659,6 +660,12 @@ export function createSession(
     }
   }
 
+  /** The turn ended on a usage limit (38.25), as its error says. */
+  const limited = (thread: Thread, turn: string) => {
+    const error = thread.items.findLast((i) => i.kind === "error" && i.turn === turn);
+    return error?.kind === "error" && usageLimit.of(error.text) !== null;
+  };
+
   function ended(turn: Turn, how: "done" | "stopped" | "error") {
     const id = turn.thread;
     change(id, () => ({ ended: { turn: turn.id, how } }));
@@ -673,8 +680,9 @@ export function createSession(
       beforeRun.delete(id);
       const reported = thread.outcome?.turn === turn.id ? thread.outcome : null;
       if (reported) setStatus(thread.box, next.after(reported.kind, before).status);
-      else if (how === "error") setStatus(thread.box, "blocked");
-      else if (how === "stopped") setStatus(thread.box, before);
+      else if (how === "error" && !limited(thread, turn.id)) setStatus(thread.box, "blocked");
+      // Stopped, or a usage limit, which isn't blocked (38.25): back to how it was before the run.
+      else if (how !== "done") setStatus(thread.box, before);
     }
     saveNow();
   }

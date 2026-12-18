@@ -476,6 +476,8 @@ export const ThreadView = z.object({
         })
         .nullable()
         .optional(),
+      /** A usage limit stopped it (38.25): when it resets (ISO), or null when unknown. */
+      limit: z.object({ resets: z.string().nullable() }).optional(),
     })
     .nullable()
     .optional(),

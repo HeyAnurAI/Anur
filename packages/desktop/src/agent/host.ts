@@ -20,6 +20,7 @@ import type {
   ToMain,
 } from "./protocol.ts";
 import { selfTest } from "./self-test.ts";
+import { usageLimit } from "@anur/core";
 
 /**
  * The agent host (task 3.1): Anur as an ACP client of the person's own
@@ -761,6 +762,13 @@ export class AgentHost {
       fail(s?.kind === "failed" ? s.reason : "The agent isn't connected.");
       return;
     }
+    // An app eval's usage limit (38.25): ANUR_CHECK_LIMIT seconds to its reset, the first turn only.
+    const checkLimit = process.env.ANUR_SCREENSHOT ? Number(process.env.ANUR_CHECK_LIMIT) : NaN;
+    if (checkLimit > 0 && !checkLimitHit) {
+      checkLimitHit = true;
+      fail(usageLimit.reason(new Date(Date.now() + checkLimit * 1000).toISOString()));
+      return;
+    }
     // A session kept from before this message; one opened for it can't have ended unseen.
     const kept = this.sessions.get(spec.thread)?.agent === spec.agent;
     let ended = false;
@@ -817,7 +825,10 @@ export class AgentHost {
         this.sessions.delete(spec.thread);
         this.lastUsed.delete(spec.thread);
         this.report();
-      } else fail(messageOf(e));
+      } else {
+        const limit = limitOf(e);
+        fail(limit === undefined ? messageOf(e) : usageLimit.reason(limit));
+      }
     } finally {
       this.running.delete(sessionId);
       if (this.sessions.has(spec.thread)) this.lastUsed.set(spec.thread, Date.now());
@@ -1071,6 +1082,7 @@ export const mustReopen = (
   spec: SessionSpec,
   spare: boolean,
 ): boolean => kept.agent === spec.agent && !spare && kept.mcp !== mcpKey(spec);
+let checkLimitHit = false;
 class SignInRequired extends Error {}
 
 /** ACP's "auth required": the agent isn't signed in. */
@@ -1079,6 +1091,23 @@ const signInRequired = (e: unknown) =>
   e !== null &&
   (e as { code?: unknown }).code === acp.RequestError.authRequired().code;
 class CheckFailed extends Error {}
+
+/**
+ * A used-up usage limit (38.25): Claude Code's "Quota exceeded" carries when it resets;
+ * Kiro's monthly limit says only its words. Undefined when it's another failure, too many
+ * requests included, which stays an ordinary error with Retry.
+ */
+export function limitOf(e: unknown): string | null | undefined {
+  if (typeof e !== "object" || e === null) return undefined;
+  const { code, data, message } = e as { code?: unknown; data?: unknown; message?: unknown };
+  if (code === -32003) {
+    const at = (data as { resetsAt?: unknown } | null | undefined)?.resetsAt;
+    return typeof at === "string" && !Number.isNaN(Date.parse(at)) ? at : null;
+  }
+  return typeof message === "string" && /monthly usage limit has been reached/i.test(message)
+    ? null
+    : undefined;
+}
 
 /** ACP's "resource not found" for a prompt: the agent has no such session any more. */
 const sessionGone = (e: unknown) =>

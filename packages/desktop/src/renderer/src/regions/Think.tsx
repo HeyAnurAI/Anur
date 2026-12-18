@@ -24,6 +24,7 @@ import {
   RUNS_AT_ONCE,
   sectionText,
   tasksUnder,
+  usageLimit,
 } from "@anur/core";
 import { aboutName, RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
@@ -104,6 +105,7 @@ import {
   planLines,
   planSummary,
   retryStep,
+  limited,
   stepTasks,
   taskRun,
   useTaskRun,
@@ -1427,6 +1429,42 @@ export function Think({
     },
     [docPath, latestRun],
   );
+  // Steps a usage limit stopped start again at their reset (38.25), earliest first; one with
+  // no time, or limited again with no later reset, waits for Retry, so it never loops.
+  const retriedFor = useRef(new Map<string, number>());
+  const due = (l: { path: string[]; resets: string | null }) => {
+    const at = l.resets ? Date.parse(l.resets) : NaN;
+    return !Number.isNaN(at) && at > (retriedFor.current.get(l.path.join("\u0000")) ?? 0)
+      ? at
+      : null;
+  };
+  const resetAt = limited(tasksNow, threads)
+    .flatMap((l) => due(l) ?? [])
+    .sort((a, b) => a - b)[0];
+  const [resetTick, setResetTick] = useState(0);
+  useEffect(() => {
+    if (resetAt === undefined) return;
+    const timer = setTimeout(
+      () => {
+        const run = taskRun.get();
+        let after = run;
+        for (const l of limited(run, threads)) {
+          const at = due(l);
+          if (!after || at === null || at > Date.now()) continue;
+          retriedFor.current.set(l.path.join("\u0000"), at);
+          after = retryStep(after, l.path);
+        }
+        if (after !== run) taskRun.set(after);
+        // Woken early (a reset past a day away, or a sleeping Mac): look again.
+        else setResetTick((n) => n + 1);
+      },
+      // Fixed at the reset, a little past it for the agent's clock; setTimeout holds ~24 days.
+      Math.min(Math.max(0, resetAt + 5_000 - Date.now()), 86_400_000),
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [resetAt, threads, resetTick]);
   const retryHeld = useCallback(
     (path?: readonly string[] | null) => {
       const run = taskRun.get();
@@ -3038,7 +3076,7 @@ export function Think({
                   </div>
                 ) : (
                   <div key={i} className="think-error" role="alert">
-                    {item.text}
+                    {limitWords(item.text)}
                   </div>
                 )}
               </Fragment>
@@ -3810,4 +3848,10 @@ function SessionIdItem({ id, close }: { id: string; close: () => void }) {
       <span className="truncate">Session {id}</span>
     </button>
   );
+}
+
+/** A usage limit's stop reason as the person reads it (38.25); any other error as it came. */
+function limitWords(text: string): string {
+  const l = usageLimit.of(text);
+  return l ? usageLimit.words(l) : text;
 }

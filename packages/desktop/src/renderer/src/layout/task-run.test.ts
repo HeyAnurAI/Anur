@@ -9,6 +9,7 @@ import {
   fromHere,
   goStep,
   idle,
+  limited,
   passStep,
   planLines,
   planSummary,
@@ -527,5 +528,60 @@ describe("For each: tasks a step adds under itself run next (38.20)", () => {
       "Write Oslo",
     ]);
     expect(grown.together?.[1]?.left).toHaveLength(1);
+  });
+});
+
+describe("A usage limit holds the plan until it resets (38.25)", () => {
+  const p = (...n: string[]) => ["Ship", ...n];
+  const t0 = "2026-12-04T10:00:00.000Z";
+  const resets = "2026-12-04T13:30:00.000Z";
+  const hit = (path: string[], at: string | null = resets) =>
+    ({
+      ...run(path, { state: "failed", detail: "", ask: null, limit: { resets: at } }),
+      startedAt: "2026-12-04T10:00:01.000Z",
+    }) as ThreadView;
+
+  it("holds on the step, says when it starts again, and runs it again on reset", () => {
+    const r = stepTasks({ left: [{ path: invite }, { path: post }], current: null }, [], t0)
+      .run as TaskRun;
+    const held = stepTasks(r, [hit(invite)], t0);
+    expect(held.start).toBeNull();
+    expect(limited(held.run, [hit(invite)])).toEqual([{ path: invite, resets }]);
+    const lines = planLines(held.run as TaskRun, sections, [hit(invite)]);
+    expect(lines.find((l) => l.current)).toMatchObject({ state: "limit", resets });
+    expect(planSummary("Launch day", lines)).toMatch(
+      /^Launch day · 0 of 2 · Usage limit · starts again /,
+    );
+    // What the reset timer does: the step first of what's left, started anew.
+    expect(stepTasks(retryStep(held.run as TaskRun, invite), [hit(invite)], t0).start).toEqual(
+      invite,
+    );
+  });
+
+  it("with no reset time, says so and waits for the person", () => {
+    const r = stepTasks({ left: [{ path: invite }], current: null }, [], t0).run as TaskRun;
+    const held = stepTasks(r, [hit(invite, null)], t0).run as TaskRun;
+    expect(limited(held, [hit(invite, null)])).toEqual([{ path: invite, resets: null }]);
+    expect(planSummary("Launch day", planLines(held, sections, [hit(invite, null)]))).toContain(
+      "Invite the team to the demo hit the usage limit",
+    );
+  });
+
+  it("starts no other lane past a limit; one failing for another reason doesn't stop them", () => {
+    const four: TaskRun = {
+      left: [1, 2, 3, 4].map((n) => ({
+        path: p("Release", `L${String(n)}`),
+        lane: { group: 1, lane: n },
+      })),
+      current: null,
+    };
+    const a = stepTasks(four, [], t0, 2).run as TaskRun;
+    const limitedNow = stepTasks(a, [hit(p("Release", "L1"))], t0, 2);
+    expect(limitedNow.starts ?? []).toEqual([]);
+    const failed = {
+      ...run(p("Release", "L1"), { state: "failed", detail: "", ask: null }),
+      startedAt: "2026-12-04T10:00:01.000Z",
+    } as ThreadView;
+    expect(stepTasks(a, [failed], t0, 2).starts?.map((x) => x.path.at(-1))).toEqual(["L3"]);
   });
 });

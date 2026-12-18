@@ -1,4 +1,4 @@
-import { next, RUNS_AT_ONCE, type EarlierStep, type SectionNode } from "@anur/core";
+import { next, RUNS_AT_ONCE, usageLimit, type EarlierStep, type SectionNode } from "@anur/core";
 import { useSyncExternalStore } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
@@ -101,6 +101,22 @@ export function runOf(threads: readonly ThreadView[], path: string[], since: str
     .filter((t) => t.purpose === "build" && same(t.path, path) && (t.startedAt ?? "") >= since)
     .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""))
     .at(-1);
+}
+
+/** Held steps a usage limit stopped (38.25), each with when it resets, null when unknown. */
+export function limited(
+  run: TaskRun | null,
+  threads: readonly ThreadView[],
+): { path: string[]; resets: string | null }[] {
+  if (!run) return [];
+  const held = [
+    ...(run.together ?? []).flatMap((l) => (l.held && l.current ? [l.current] : [])),
+    ...(run.held && !run.asking && run.current ? [run.current] : []),
+  ];
+  return held.flatMap((c) => {
+    const limit = runOf(threads, c.path, c.since)?.action?.limit;
+    return limit ? [{ path: c.path, resets: limit.resets }] : [];
+  });
 }
 
 /**
@@ -275,7 +291,9 @@ function stepLanes(
     const t = runOf(threads, l.current.path, l.current.since);
     return !t || t.busy || !t.action || t.action.state === "running";
   }).length;
-  // Each free lane's next step, in lane order, while there's room.
+  // Each free lane's next step, in lane order, while there's room; none past a usage limit,
+  // which would stop it too (38.25).
+  const capped = limited({ ...run, together: now1 }, threads).length > 0;
   const starts: { path: string[]; note?: string }[] = [];
   const after = now1.map((l): Lane => {
     if (l.current || l.stopped || l.held) return l;
@@ -288,7 +306,7 @@ function stepLanes(
     }
     if (s.ask && !s.go)
       return { ...l, left: rest, current: { path: s.path, since: now }, asking: true };
-    if (running >= cap) return l;
+    if (running >= cap || capped) return l;
     running++;
     starts.push({ path: s.path, ...(s.note ? { note: s.note } : {}) });
     return { ...l, left: rest, current: { path: s.path, since: now } };
@@ -469,8 +487,11 @@ export function goStep(run: TaskRun, note: string, path?: readonly string[]): Ta
 export type PlanLine = {
   path: string[];
   depth: number;
-  state: "todo" | "running" | "asks" | "needs" | "failed" | "done" | "skipped" | "section";
+  state:
+    "todo" | "running" | "asks" | "needs" | "failed" | "limit" | "done" | "skipped" | "section";
   current: boolean;
+  /** A usage limit stopped it (38.25): when it resets, null when unknown. */
+  resets?: string | null;
 };
 
 /** The plan's steps as its checklist shows them, from the doc's marks and the running step. */
@@ -509,18 +530,25 @@ export function planLines(
       ? "asks"
       : current && (busy || (!t && !wait))
         ? "running"
-        : current && wait
-          ? t?.action?.state === "failed" || t?.action?.outcome?.kind === "blocked"
-            ? "failed"
-            : "needs"
-          : status === "done"
-            ? "done"
-            : status === "cancelled"
-              ? "skipped"
-              : status === "blocked"
-                ? "failed"
-                : "todo";
-    lines.push({ path, depth: Math.max(0, path.length - 1 - base), state, current });
+        : current && wait && t?.action?.limit
+          ? "limit"
+          : current && wait
+            ? t?.action?.state === "failed" || t?.action?.outcome?.kind === "blocked"
+              ? "failed"
+              : "needs"
+            : status === "done"
+              ? "done"
+              : status === "cancelled"
+                ? "skipped"
+                : status === "blocked"
+                  ? "failed"
+                  : "todo";
+    const depth = Math.max(0, path.length - 1 - base);
+    lines.push(
+      state === "limit"
+        ? { path, depth, state, current, resets: t?.action?.limit?.resets ?? null }
+        : { path, depth, state, current },
+    );
   }
   return lines;
 }
@@ -532,7 +560,9 @@ export function planSummary(name: string, all: readonly PlanLine[]): string {
   // One waiting on the person comes first; else what runs, several at once by name.
   const at =
     lines.find(
-      (l) => l.current && (l.state === "asks" || l.state === "needs" || l.state === "failed"),
+      (l) =>
+        l.current &&
+        (l.state === "asks" || l.state === "needs" || l.state === "failed" || l.state === "limit"),
     ) ?? lines.find((l) => l.current);
   const step =
     at?.state === "running"
@@ -548,11 +578,15 @@ export function planSummary(name: string, all: readonly PlanLine[]): string {
         ? `${step} needs you`
         : at?.state === "failed"
           ? `${step} failed`
-          : at?.state === "running"
-            ? step
-            : ended === lines.length
-              ? "done"
-              : "";
+          : at?.state === "limit"
+            ? at.resets
+              ? `Usage limit · starts again ${usageLimit.when(at.resets)}`
+              : `${step} hit the usage limit`
+            : at?.state === "running"
+              ? step
+              : ended === lines.length
+                ? "done"
+                : "";
   return [name, `${String(ended)} of ${String(lines.length)}`, how].filter(Boolean).join(" · ");
 }
 
