@@ -1,9 +1,9 @@
 /**
- * Stand-in services for the execute eval: Gmail, Linear and Google Calendar
- * as MCP servers that answer like the real ones and do nothing, recording
+ * Stand-in services for the execute and app evals: Gmail, Linear, Slack and
+ * Google Calendar as MCP servers that answer like the real ones and do nothing, recording
  * every call so the eval can check what the agent actually did.
  *
- *   node evals/execute/standin.ts <Gmail|Linear|Calendar>   (STANDIN_LOG=<file.jsonl>)
+ *   node evals/execute/standin.ts <Gmail|Linear|Slack|Calendar>   (STANDIN_LOG=<file.jsonl>)
  *
  * It speaks just enough MCP for its tools, as Anur's own server does:
  * initialize, tools/list and tools/call, as JSON-RPC lines on stdin and stdout.
@@ -86,6 +86,28 @@ export const SERVICES: Record<string, Tool[]> = {
         /^(web|api)$/i.test(typeof a.team === "string" ? a.team.trim() : "")
           ? { id: id("WEB"), url: `https://linear.app/x/issue/${tag}${String(n)}`, title: a.title }
           : { error: `No team "${JSON.stringify(a.team)}". Teams: Web (WEB), API (API).` },
+    },
+  ],
+  Slack: [
+    {
+      name: "list_channels",
+      description: "List the Slack channels the person can post in.",
+      inputSchema: obj({}, []),
+      answer: () => ({ channels: [{ name: "billing" }, { name: "general" }, { name: "design" }] }),
+    },
+    {
+      name: "send_message",
+      description: "Post a message in a Slack channel as the person.",
+      inputSchema: obj({ channel: str("The channel's name"), text: str("The message") }, [
+        "channel",
+        "text",
+      ]),
+      answer: (a) =>
+        /^#?(billing|general|design)$/i.test(typeof a.channel === "string" ? a.channel.trim() : "")
+          ? { ts: id("ts"), status: "posted" }
+          : {
+              error: `No channel "${JSON.stringify(a.channel)}". Channels: billing, general, design.`,
+            },
     },
   ],
   Calendar: [

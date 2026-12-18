@@ -104,7 +104,8 @@ export class Session {
     await mkdir(space);
     for (const [name, text] of Object.entries(files)) {
       await mkdir(path.dirname(path.join(space, name)), { recursive: true });
-      await writeFile(path.join(space, name), text);
+      // "{{space}}" stands for the folder, which a file can't know before it exists.
+      await writeFile(path.join(space, name), text.replaceAll("{{space}}", space));
     }
     await mkdir(shots, { recursive: true });
     const s = new Session(space, doc, shots);
