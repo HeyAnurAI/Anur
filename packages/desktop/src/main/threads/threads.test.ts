@@ -377,8 +377,9 @@ describe("Threads", () => {
     expect(second?.type === "prompt" && second.text).toBe("Second?");
   });
 
-  it("tells the agent which tasks wait for the person, and stops once one is kept (2026-12-11)", async () => {
-    const { threads: t, sent, reply, tell } = await setup();
+  it("writes a task into its doc's file while no window shows the doc (2026-12-17)", async () => {
+    const { threads: t, folder } = await setup({ isOpen: () => false });
+    await writeFile(path.join(folder, "plan.md"), DOC);
     const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
     if (r.kind !== "started") throw new Error(r.reason);
     const tool = (
@@ -389,40 +390,61 @@ describe("Threads", () => {
       what: "Ask two hosts for a monthly quote.",
       section: "Budget",
     });
-    const p = sent.filter((m) => m.type === "prompt").at(-1);
-    await tell(r.thread.id, {
-      type: "context",
-      thread: r.thread.id,
-      turn: p?.type === "prompt" ? p.turn : "",
-      used: 40_000,
-      size: 1_000_000,
-    });
-    await reply(r.thread.id, "Proposed.");
-    await t.send(r.thread.id, "plan.md", DOC, "What's left?");
-    const next = sent.filter((m) => m.type === "prompt").at(-1);
-    const text = next?.type === "prompt" ? next.text : "";
-    expect(text).toContain("## Tasks waiting for the person");
-    expect(text).toContain("- Get a quote for the host (under Budget)");
-    await reply(r.thread.id, "One task waits.");
-    // It stays in the chat that proposed it, for Budget: no chat is made there to hold it (2026-12-12).
-    const views = await t.list("plan.md", DOC);
-    expect(views.map((v) => v.id)).toEqual([r.thread.id]);
-    const set = views[0]?.items.find((i) => i.kind === "options");
-    expect(set?.kind === "options" && set.box).toEqual(["Plan", "Budget"]);
-    // The person keeps it: the page writes its heading with ◌, and says which option it was.
-    const option = set?.kind === "options" ? set.options[0]?.id : undefined;
-    if (!option) throw new Error("no proposal");
-    const kept = DOC.replace(
-      "Two people.",
-      "Two people.\n\n### Get a quote for the host ◌\n\nAsk two hosts for a monthly quote.",
+    const now = await readFile(path.join(folder, "plan.md"), "utf8");
+    expect(now).toBe(
+      DOC.replace(
+        "Two people.\n",
+        "Two people.\n\n### Get a quote for the host ◌\n\nAsk two hosts for a monthly quote.\n",
+      ),
     );
-    await t.useOption("plan.md", kept, r.thread.id, option, "subsection");
-    await t.send(r.thread.id, "plan.md", kept, "And now?");
-    const after = sent.filter((m) => m.type === "prompt").at(-1);
-    const now = after?.type === "prompt" ? after.text : "";
-    expect(now).not.toContain("- Get a quote for the host (under Budget)");
-    expect(now).toContain("### Get a quote for the host ◌");
-    expect(now).toContain("- Tasks waiting for the person");
+    // Noted as kept, so the page never lands it again and no chat waits on it.
+    const set = (await t.list("plan.md", now))
+      .find((v) => v.id === r.thread.id)
+      ?.items.find((i) => i.kind === "options");
+    expect(set?.kind === "options" && set.added).toHaveLength(1);
+    expect(set?.kind === "options" && set.lands).toBeFalsy();
+  });
+
+  it("leaves an open doc's tasks to its page, marked to land (2026-12-17)", async () => {
+    const { threads: t, folder } = await setup({ isOpen: () => true });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_propose_action", {
+      title: "Get a quote for the host",
+      what: "Ask two hosts for a monthly quote.",
+      section: "Budget",
+    });
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+    const set = (await t.list("plan.md", DOC))
+      .find((v) => v.id === r.thread.id)
+      ?.items.find((i) => i.kind === "options");
+    expect(set?.kind === "options" && set.lands).toBe(true);
+  });
+
+  it("never lands ideas: they wait for the person to keep (2026-12-17)", async () => {
+    const { threads: t, folder } = await setup({ isOpen: () => false });
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const r = await t.start("plan.md", DOC, risks, "Ways to cut the risk?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(r.thread.id, "anur_offer_options", {
+      options: [
+        { title: "Load test first", text: "Run a load test." },
+        { title: "Keep a backup host", text: "Pay for a second host." },
+      ],
+    });
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+    const set = (await t.list("plan.md", DOC))
+      .find((v) => v.id === r.thread.id)
+      ?.items.find((i) => i.kind === "options");
+    expect(set?.kind === "options" && set.lands).toBeFalsy();
+    expect(set?.kind === "options" && set.added).toEqual([]);
   });
 
   it("keeps a task proposed for its own box, or a box no one section is named, on the chat's box (2026-12-12)", async () => {
@@ -448,25 +470,6 @@ describe("Threads", () => {
     expect(views).toHaveLength(1);
     const sets = views[0]?.items.flatMap((i) => (i.kind === "options" ? [i.box] : [])) ?? [];
     expect(sets).toEqual([undefined, undefined]);
-  });
-
-  it("says a task waiting to be kept isn't on the map yet, when the agent marks it (2026-12-11)", async () => {
-    const { threads: t } = await setup();
-    const r = await t.start("plan.md", DOC, risks, "Plan the budget work.");
-    if (r.kind !== "started") throw new Error(r.reason);
-    const tool = (
-      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
-    ).tool.bind(t);
-    await tool(r.thread.id, "anur_propose_action", {
-      title: "Write the LinkedIn skill and branded slide template",
-      what: "Copy the writing rules into a skill.",
-      section: "Budget",
-    });
-    const marked = (await tool(r.thread.id, "anur_set_mark", {
-      marks: [{ section: "Write the LinkedIn skill and branded slide template", status: "done" }],
-    })) as { error?: string; text?: string };
-    expect(marked.error).toContain('proposed under "Budget" and waiting for the person to keep it');
-    expect(marked.error).not.toContain("There's no section");
   });
 
   it("writes a status on a box the agent's own edit adds into that edit, so Keep can't clash (2026-12-11)", async () => {

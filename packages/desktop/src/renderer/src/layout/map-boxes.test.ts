@@ -91,6 +91,19 @@ describe("the doc map's boxes", () => {
     expect(bs.find((b) => b.id === "t:a")?.parent).toBe(pricing);
   });
 
+  it("never draws tasks waiting to be kept: a chat's or a /plan's land (2026-12-17)", () => {
+    const tasks = options(["x", "y"], { several: true });
+    if (tasks.kind !== "options") throw new Error("not options");
+    const asTasks = { ...tasks, options: tasks.options.map((o) => ({ ...o, task: true })) };
+    const chat = boxes({ threads: [thread("a", PRICING, [asTasks])] });
+    expect(chat.filter((b) => b.kind === "option")).toEqual([]);
+    const plan = boxes({ threads: [{ ...thread("b", PRICING, [tasks]), plans: true }] });
+    expect(plan.filter((b) => b.kind === "option")).toEqual([]);
+    // Ideas still wait for Keep.
+    const ideas = boxes({ threads: [thread("c", PRICING, [tasks])] });
+    expect(ids(ideas.filter((b) => b.kind === "option"))).toEqual(["o:x", "o:y"]);
+  });
+
   it("hangs a thread exploring an option off the heading it became once used", () => {
     const text = PLAN.replace(
       "Free for up to 3 people.\n",
