@@ -141,20 +141,9 @@
   white-space: nowrap;
 }
 
-.map[data-shape="pills"] .map-option.pill.task {
-  border-color: var(--mark-pending);
-  color: var(--slate);
-  font-style: normal;
-}
-
 .map[data-shape="pills"] .map-option.pill:hover,
 .map[data-shape="pills"] .map-option.pill.selected {
   background: var(--blue-wash);
-}
-
-.map[data-shape="pills"] .map-option.pill.task:hover,
-.map[data-shape="pills"] .map-option.pill.task.selected {
-  background: var(--accent-wash);
 }
 
 /* A proposed edit stays text on its line among pills: a straight line, not a pill's ends. */
@@ -163,7 +152,7 @@
 }
 
 /* Hand-drawn pills: the sketched stroke is the outline, so the clean one goes, and the
-   stroke takes its color: a task's status, an idea's blue, an offered task's grey. */
+   stroke takes its color: a task's status, an idea's blue. */
 .map[data-style="hand"][data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"] {
   box-shadow: none;
   --sketch: var(--status);
@@ -178,10 +167,6 @@
 .map[data-style="hand"][data-shape="pills"] .map-option.pill {
   border-color: transparent;
   --sketch: var(--blue);
-}
-
-.map[data-style="hand"][data-shape="pills"] .map-option.pill.task {
-  --sketch: var(--mark-pending);
 }
 
 /* A box with a picture is a card, not a pill: rounded as its thumbnail is, so the picture

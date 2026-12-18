@@ -137,7 +137,7 @@ export const OptionsLine = LineEnvelope.extend({
         text: z.string(),
         /** One line: what sets this option apart, shown on its map box. */
         why: z.string().optional(),
-        /** A task, not an idea: faint with ◌ and its tool, kept as a task (31.12). */
+        /** A task, not an idea: it lands at once as a task with ◌ (31.12, 2026-12-17). */
         task: z.boolean().optional(),
       }),
     )

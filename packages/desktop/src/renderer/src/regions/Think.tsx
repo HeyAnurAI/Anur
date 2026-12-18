@@ -694,8 +694,6 @@ export function Think({
             (it.kind === "proposed-action" &&
               it.path !== null &&
               samePath(it.path, section.path)) ||
-            // Tasks it proposed for this box, still waiting on the person (2026-12-12).
-            (it.kind === "options" && it.box && samePath(it.box, section.path) && waits(it)) ||
             (it.kind === "options" &&
               !it.several &&
               !t.explores &&
@@ -738,8 +736,9 @@ export function Think({
   const stateOf = useCallback(
     (t: ThreadView): ThreadState => {
       if (t.busy) return "running";
-      const offers = t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
-      // A set of parts or tasks with every one kept or dropped waits no more; a choice, until picked.
+      // A /plan's tasks land, never waiting on the person (2026-12-17).
+      const offers = t.plans ? [] : t.items.flatMap((x) => (x.kind === "options" ? [x] : []));
+      // A set of parts with every one kept or dropped waits no more; a choice, until picked.
       const open = offers.filter((x) => !x.several || waits(x));
       const unpicked = open.length > 0 && !open.some((x) => x.used);
       const proposed = previews.some((p) => p.thread === t.id && p.parts.length > 0);
@@ -1575,9 +1574,9 @@ export function Think({
   };
 
   /**
-   * Tasks the person asked for land at once (2026-12-11): a /plan's, or ones asked for in a
-   * chat, are kept as Keep would, every task of a set in one ⌘Z step, and never again once
-   * anything was decided on them (main stops marking the set).
+   * Tasks land at once (2026-12-11, every task since 2026-12-17): put in the page as Keep
+   * would, every task of a set in one ⌘Z step. Main lands them instead while no page shows
+   * the doc, and stops marking a set once anything was decided on it.
    */
   // Tries per set (land-tasks.ts): done once its tasks show as added; a try that found the
   // page not ready (its box not drawn yet) is tried again on the next update.
@@ -2341,7 +2340,7 @@ export function Think({
                   </div>
                 ) : item.kind === "options" ? (
                   // Ideas wait on the map, faint, with Keep · Drop (31.1): the map shows them, so the
-                  // chat doesn't. Tasks it added land at once: one line says what and where (2026-12-12).
+                  // chat doesn't. Tasks land at once: one line says what and where (2026-12-12).
                   (() => {
                     const line = taskLine(item, thread.path);
                     if (!line) return null;

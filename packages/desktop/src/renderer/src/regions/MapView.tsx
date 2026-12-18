@@ -3556,7 +3556,7 @@ export function MapView({
     const adds = note.trim();
     // After this render, so the chat panel has the section under the name just typed.
     window.setTimeout(() => {
-      // /plan (31.7): its tasks, faint under it with their tools, to keep as tasks.
+      // /plan (31.7): its tasks, landing under it as tasks.
       if (run === "plan") {
         window.dispatchEvent(
           new CustomEvent("anur:map-ask", {
@@ -4918,8 +4918,6 @@ export function MapView({
                         : "map-option") +
                 (b.textual ? " textual" : "") +
                 (b.pill ? " pill" : "") +
-                // A task proposed by /plan or a chat, not an idea: drawn in the to-do grey.
-                (b.kind === "option" && (b.thread?.plans || b.option.task) ? " task" : "") +
                 (b.side === -1 ? " left" : "") +
                 (barBeside(b) ? " beside" : "") +
                 (focusBox === b.id || optPick === b.id ? " selected" : "") +
@@ -4982,12 +4980,6 @@ export function MapView({
                 {b.exploring ? (
                   <span className="map-option-spin" role="status" aria-label="Exploring" />
                 ) : null}
-                {/* A task /plan offers (31.7): faint, with ◌ and its tool, as it will be once kept. */}
-                {b.kind === "option" && (b.thread?.plans || b.option.task) ? (
-                  <span className="map-mark status" aria-label="To do">
-                    <StatusIcon status="pending" />
-                  </span>
-                ) : null}
                 {b.fix ? (
                   // A check's fix (31.9): the words it replaces struck, then the new ones, then its source.
                   <>
@@ -5008,16 +5000,6 @@ export function MapView({
                 ) : (
                   <span className="map-box-name">{b.option.title}</span>
                 )}
-                {b.kind === "option" && (b.thread?.plans || b.option.task)
-                  ? (() => {
-                      const tool = taskService(b.option.title);
-                      return tool ? (
-                        <span className="map-task-tool" title={tool.name}>
-                          <ServiceIcon service={tool} />
-                        </span>
-                      ) : null;
-                    })()
-                  : null}
               </div>
               {b.sub && !b.textual && !b.pill ? <div className="map-box-sub">{b.sub}</div> : null}
               {/* Keep · Drop on a check's fix (31.9): that one change used, or set aside. */}

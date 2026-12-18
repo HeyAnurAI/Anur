@@ -554,8 +554,14 @@ export function mapBoxes({
     // set of parts shows those not yet kept or dropped.
     // A set a chat proposed for another box (2026-12-12) is drawn under that box, not its chat's.
     for (const t of threads) {
+      // Tasks are never drawn waiting (2026-12-17): they land, and show as the doc's own boxes.
       const offers = t.items.flatMap((x) =>
-        x.kind === "options" && samePath(x.box ?? t.path, s.path) ? [x] : [],
+        x.kind === "options" &&
+        !t.plans &&
+        !x.options.every((o) => o.task) &&
+        samePath(x.box ?? t.path, s.path)
+          ? [x]
+          : [],
       );
       if (offers.length === 0) continue;
       // From a chat on another box: under this box itself, as no label of that chat is here.
@@ -572,11 +578,7 @@ export function mapBoxes({
       };
       const firsts = offers.filter((x) => familyOf(x) === x);
       // A choice asked again replaces the earlier ask: by its heading, or the section's own.
-      // Tasks proposed one by one (31.12) add up: each set is its own, never an ask again.
-      const keyOf = (x: Offer) =>
-        x.options.every((o) => o.task)
-          ? `t:${x.options[0]?.id ?? ""}`
-          : `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
+      const keyOf = (x: Offer) => `${x.several ? "s" : "h"}:${(x.heading ?? "").toLowerCase()}`;
       const latest = new Map(firsts.map((f) => [keyOf(f), f] as const));
       const exploredIds = new Set(offers.flatMap((x) => x.explored));
       const optionBox = (
@@ -1032,13 +1034,7 @@ export function mapBoxes({
       }
       if (i?.kind === "option" && i.option && !i.fold) {
         // Being explored: a spinner before its name takes room too.
-        const w =
-          textWidth(i.option.title, 0) +
-          (i.exploring ? 20 : 0) +
-          // A task /plan offers (31.7): ◌ before its name, its tool after.
-          (i.thread?.plans || i.option.task
-            ? STATUS_ROOM + (taskService(i.option.title) ? TOOL_ROOM : 0)
-            : 0);
+        const w = textWidth(i.option.title, 0) + (i.exploring ? 20 : 0);
         // A pill too, dashed while it is only offered.
         i.pill = true;
         return { ...n, w: w + PILL_PAD, h: PILL_H };
