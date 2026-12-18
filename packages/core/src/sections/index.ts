@@ -22,6 +22,7 @@ export {
   type TreeLink,
 } from "./tree.ts";
 export { samePath, withoutHeading } from "./paths.ts";
+export { rollUp, rollUpEdits, rolledUp, statusChanged, type RolledUp } from "./roll-up.ts";
 export {
   PRIORITY_SIGN,
   COLOR_SIGN,

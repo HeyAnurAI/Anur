@@ -60,7 +60,7 @@ import {
 import { showLine, shownLine } from "./shown-line.ts";
 import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
-import { marksEdit, next } from "@anur/core";
+import { marksEdit, next, rollUp, rollUpEdits } from "@anur/core";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -1032,13 +1032,25 @@ export function Page({
           i > 0 && x.path.length === section.length && x.path.every((n, k) => n === section[k]),
       );
       const edit = s ? marksEdit(editor.state.doc.toString(), s, { status }) : null;
-      if (edit)
+      if (edit) {
         // The run's, not the person's: ⌘Z doesn't take it back.
         editor.dispatch({
           changes: edit,
           annotations: Transaction.addToHistory.of(false),
           userEvent: "input.marks",
         });
+        // Its parent tasks follow it (38.16), also the run's.
+        const tree = sectionsOf(editor.state, fileName);
+        const ups = s
+          ? rollUpEdits(editor.state.doc.toString(), tree, rollUp(tree, [s.index]))
+          : [];
+        if (ups.length)
+          editor.dispatch({
+            changes: ups,
+            annotations: Transaction.addToHistory.of(false),
+            userEvent: "input.rollup",
+          });
+      }
       // Its result line (38.13), in place of the last one, also the run's.
       if (result) {
         const text = editor.state.doc.toString();

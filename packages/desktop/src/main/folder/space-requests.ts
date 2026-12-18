@@ -295,6 +295,7 @@ export class SpaceRequests {
             doc,
             (rel, t) => ids.locate(rel, t),
             changes,
+            false,
           );
           if (r.text !== null) {
             void ids.saved(doc, r.text);
