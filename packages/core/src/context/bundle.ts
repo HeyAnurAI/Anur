@@ -1,7 +1,13 @@
 import { inputsBlock } from "../threads/captured.ts";
 import { formatPath, type Range } from "../sections/section.ts";
 import { bulletBlock, bulletText, indentLines, sectionText } from "../sections/bullets.ts";
-import { DEEPEST_HEADING, isBullet, type SectionNode, type SectionTree } from "../sections/tree.ts";
+import {
+  DEEPEST_HEADING,
+  isBullet,
+  tasksUnder,
+  type SectionNode,
+  type SectionTree,
+} from "../sections/tree.ts";
 import { marksText } from "../sections/heading-marks.ts";
 
 /**
@@ -146,6 +152,8 @@ export type BundleInput = {
    * work. A run's status comes from its report (anur_report_run), so it isn't told to (2026-12-11).
    */
   chat?: boolean;
+  /** An Execute on a box with tasks under it (38.7): its own part only, its tasks left to their runs. */
+  ownOnly?: boolean;
   findings?: readonly {
     claim: string;
     source: string | null;
@@ -232,6 +240,25 @@ function withMarks(node: SectionNode): string {
   return marks ? `${name} ${marks}` : name;
 }
 
+/**
+ * An Execute on a box with tasks under it (38.7): its own text, notes and sections' text; its
+ * tasks are left out, since each runs after it as its own Execute.
+ */
+function ownPart(text: string, tree: SectionTree, s: SectionNode): string {
+  const own = [slice(text, s.ownRange)];
+  const walk = (i: number) => {
+    const n = tree.sections[i];
+    if (!n || n.marks?.status) return;
+    // A section's own text is context; its tasks are left to their own runs.
+    if (tasksUnder(tree.sections, n).length > 0) {
+      own.push(slice(text, n.ownRange));
+      for (const c of n.children) walk(c);
+    } else own.push(slice(text, n.subtreeRange));
+  };
+  for (const c of s.children) walk(c);
+  return own.filter(Boolean).join("\n\n");
+}
+
 export function buildBundle({
   text,
   tree,
@@ -248,10 +275,12 @@ export function buildBundle({
   extra = [],
   notes = [],
   chat = true,
+  ownOnly = false,
 }: BundleInput): Bundle {
   const section = tree.sections[index];
   if (!section) throw new Error(`no section at index ${String(index)}`);
   const parts: BundlePart[] = [];
+  const parted = ownOnly && !isBullet(section) && tasksUnder(tree.sections, section).length > 0;
 
   const ancestors: number[] = [];
   for (let p = section.parent; p !== null; p = tree.sections[p]?.parent ?? null)
@@ -273,10 +302,14 @@ export function buildBundle({
       parts.push({
         kind: "section",
         label: section.path.at(-1) ?? "",
-        detail: "this section, its text",
+        detail: parted ? "this section, its own part" : "this section, its text",
         // A bullet goes flush left, by its own lines: the last one's range runs on past the list.
         text: expandEmbeds(
-          isBullet(section) ? bulletText(text, section) : slice(text, section.subtreeRange),
+          isBullet(section)
+            ? bulletText(text, section)
+            : parted
+              ? ownPart(text, tree, section)
+              : slice(text, section.subtreeRange),
           embeds,
         ),
       });
@@ -295,7 +328,10 @@ export function buildBundle({
         if (own.has(node.index) && node.index !== index) return [];
         const indent = "  ".repeat(Math.max(0, node.path.length - 1));
         const name = withMarks(node);
-        if (node.index === index) return [`${indent}- **${name}** (this section, given in full)`];
+        if (node.index === index)
+          return [
+            `${indent}- **${name}** (this section, ${parted ? "its own part given" : "given in full"})`,
+          ];
         if (node.index === 0 && above.has(0))
           return [`- ${name} (the doc's title, its text given)`];
         if (above.has(node.index)) return [`${indent}- ${name} (above it, its text given)`];
@@ -383,8 +419,8 @@ export function buildBundle({
     "",
     `This thread is about one section of the doc \`${docPath}\`: **${where}**.`,
     parts.some((p) => p.kind === "full")
-      ? "Below is what this thread works from: the text of the sections above it, this section in full, and the rest of the doc in full. Other threads' chats are left out on purpose."
-      : "Below is what this thread works from: the text of the sections above it, this section in full, and the rest of the doc as an outline, each section's heading and first line. Any section's full text is one call away with Anur's anur_read_section tool. Other threads' chats are left out on purpose.",
+      ? `Below is what this thread works from: the text of the sections above it, ${parted ? "this section's own part (the tasks under it run after it)" : "this section in full"}, and the rest of the doc in full. Other threads' chats are left out on purpose.`
+      : `Below is what this thread works from: the text of the sections above it, ${parted ? "this section's own part (the tasks under it run after it)" : "this section in full"}, and the rest of the doc as an outline, each section's heading and first line. Any section's full text is one call away with Anur's anur_read_section tool. Other threads' chats are left out on purpose.`,
     ...(parts.some((p) => p.kind === "linked")
       ? [
           "It also has the text of the sections this section links to in other docs, one link deep, each labelled with its file: what the section points at is part of what it says.",

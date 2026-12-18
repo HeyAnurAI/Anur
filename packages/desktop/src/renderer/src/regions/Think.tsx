@@ -20,6 +20,8 @@ import {
   type EarlierStep,
   type SectionNode,
   type SectionTree,
+  next,
+  tasksUnder,
 } from "@anur/core";
 import { aboutName, RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
@@ -85,7 +87,7 @@ import { CheckCard, FindingCard, PlanCard } from "./ThinkCards.tsx";
 import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
 import { checkState } from "../layout/check-state.ts";
-import { canExecute, stepTasks, taskRun, tasksUnder, useTaskRun } from "../layout/task-run.ts";
+import { canExecute, stepTasks, taskRun, useTaskRun } from "../layout/task-run.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
@@ -1169,9 +1171,15 @@ export function Think({
         );
         return;
       }
-      const tasks = at && tree ? tasksUnder(tree.sections, at.path) : null;
-      if (at && tasks && tasks.all.length > 0) {
-        if (tasks.waiting.length === 0) {
+      // A box with tasks under it runs them in reading order (38.7); a lone task runs as itself.
+      const node = at && tree ? tree.sections[at.index] : undefined;
+      if (at && tree && node && tasksUnder(tree.sections, node).length > 0) {
+        const going = taskRun.get();
+        const queued = (p: string[]) =>
+          samePath(going?.current?.path ?? null, p) ||
+          !!going?.left.some((l) => samePath(l.path, p));
+        const steps = next.plan(docText(), tree, at.path).filter((s) => !queued(s.path));
+        if (steps.length === 0) {
           window.dispatchEvent(
             new CustomEvent("anur:map-note", {
               detail: `Nothing left to run under “${at.path.at(-1) ?? ""}”: its tasks are done or under way.`,
@@ -1179,7 +1187,9 @@ export function Think({
           );
           return;
         }
-        taskRun.set({ left: tasks.waiting.map((s) => s.path), current: null });
+        const left = steps.map((s) => ({ path: s.path, waits: s.waits }));
+        // A plan already going takes these after its own; it isn't replaced.
+        taskRun.set(going ? { ...going, left: [...going.left, ...left] } : { left, current: null });
         return;
       }
       void start(note?.trim() || "-", "build", undefined, on);

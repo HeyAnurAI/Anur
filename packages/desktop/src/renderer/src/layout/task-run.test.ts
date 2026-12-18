@@ -1,7 +1,7 @@
 import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { canExecute, stepTasks, tasksUnder, type TaskRun } from "./task-run.ts";
+import { canExecute, stepTasks, type TaskRun } from "./task-run.ts";
 
 const DOC = `# Plan
 
@@ -29,19 +29,24 @@ const invite = ["Plan", "Launch day", "Invite the team to the demo"];
 const post = ["Plan", "Launch day", "Post the note in Slack"];
 
 describe("Execute on a box with tasks under it (31.8)", () => {
-  it("runs only the tasks still ◌, in the doc's order", () => {
-    const { all, waiting } = tasksUnder(sections, ["Plan", "Launch day"]);
-    expect(all.map((s) => s.path.at(-1))).toEqual([
-      "Email Arjun the beta link",
-      "Invite the team to the demo",
-      "Post the note in Slack",
-    ]);
-    expect(waiting.map((s) => s.path)).toEqual([invite, post]);
-    expect(tasksUnder(sections, ["Plan", "Pricing"]).all).toEqual([]);
+  // A 🚧 left by a run that ended runs again; one whose run is going is waited on (38.7).
+  it("waits on a task in progress only while its run is going", () => {
+    const r: TaskRun = { left: [{ path: invite, waits: true }, { path: post }], current: null };
+    const stale = stepTasks(r, [], "2026-12-04T10:00:00.000Z");
+    expect(stale.start).toEqual(invite);
+    const going = [
+      {
+        ...run(invite, { state: "running", detail: "", ask: null }, true),
+        startedAt: "2026-12-04T09:58:00.000Z",
+      },
+    ];
+    const held = stepTasks(r, going, "2026-12-04T10:00:00.000Z");
+    expect(held.start).toBeNull();
+    expect(held.run?.current).toEqual({ path: invite, since: "2026-12-04T09:58:00.000Z" });
   });
 
   it("starts the first, waits while it runs, then starts the next", () => {
-    let r: TaskRun | null = { left: [invite, post], current: null };
+    let r: TaskRun | null = { left: [{ path: invite }, { path: post }], current: null };
     const first = stepTasks(r, [], "2026-12-04T10:00:00.000Z");
     expect(first.start).toEqual(invite);
     r = first.run;
@@ -62,7 +67,7 @@ describe("Execute on a box with tasks under it (31.8)", () => {
   // Task 2 couldn't see the link task 1 made (2026-12-05).
   it("hands the next task what the ones before it made", () => {
     const r: TaskRun = {
-      left: [post],
+      left: [{ path: post }],
       current: { path: invite, since: "2026-12-04T10:00:00.000Z" },
     };
     const ended = [
@@ -91,7 +96,7 @@ describe("Execute on a box with tasks under it (31.8)", () => {
 
   it("stops when a task waits on the person or is blocked, so none runs past it", () => {
     const r: TaskRun = {
-      left: [post],
+      left: [{ path: post }],
       current: { path: invite, since: "2026-12-04T10:00:00.000Z" },
     };
     for (const kind of ["needs_you", "blocked"] as const) {

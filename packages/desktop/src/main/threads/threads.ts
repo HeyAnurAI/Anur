@@ -127,6 +127,7 @@ import {
   decisionNamed,
   findingsInReply,
   sectionBody,
+  tasksUnder,
   next,
   runStart,
   type EarlierStep,
@@ -375,6 +376,8 @@ type Live = {
   written: Set<string>;
   /** An Execute or Check run, whose report sets its task's status: it isn't told to mark it too. */
   runs?: boolean;
+  /** An Execute: on a box with tasks under it, its own part only (38.7). */
+  builds?: boolean;
   /**
    * The bundle last sent, piece by piece, so a later turn sends only what changed
    * (bundle-changes.ts); null when the agent may not have it, as after it compacted.
@@ -1393,6 +1396,9 @@ export class Threads {
           host: "doc",
           earlier,
           ...(box ? { sectionText: sectionBody(text, box) } : {}),
+          ...(box && kind === "build"
+            ? { tasksAfter: tasksUnder(at.tree.sections, box).map((t) => t.path.at(-1) ?? "") }
+            : {}),
         })
       : null;
     let shown = start?.shown ?? explore?.shown;
@@ -1534,6 +1540,7 @@ export class Threads {
       if (table) live.embeds.set(target, table);
     }
     live.runs = Boolean(start.purpose);
+    live.builds = start.purpose === "build";
     // The doc as the agent left it last turn, its own edits in it: what it knows of the doc.
     const view = await this.agentView(thread, live);
     // Picked up again, as after a restart: what was last sent is read back, so it isn't sent twice.
@@ -1611,6 +1618,7 @@ export class Threads {
       extra: live.pluginLines ?? [],
       linked: live.linked?.linked ?? [],
       chat: !live.runs,
+      ownOnly: live.builds === true,
       broken: live.linked?.broken ?? [],
       notes: this.notesBeside(rel),
     });

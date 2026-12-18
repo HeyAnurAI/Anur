@@ -3,14 +3,14 @@ import { useSyncExternalStore } from "react";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 
 /**
- * Execute on a box with tasks under it (smart map 31.8): its tasks still ◌ run
- * one after another, top to bottom, each as its own Execute. Whether the next
+ * Execute on a box with tasks under it (38.7): core's `next.plan` picks them in reading
+ * order, and each runs as its own Execute, one after another. Whether the next
  * goes on is the run pipeline's Next stage; each gets what the ones before it
  * made (33.4), through its Context stage.
  */
 export type TaskRun = {
-  /** The tasks still to start, by heading path, in the doc's order. */
-  left: string[][];
+  /** The tasks still to start, by heading path, in reading order; `waits` on one in progress. */
+  left: { path: string[]; waits?: boolean }[];
   /** The one running: its path, and when it was started, to find its chat. */
   current: { path: string[]; since: string } | null;
   /** The tasks that have run, in order, and what each made. */
@@ -19,20 +19,6 @@ export type TaskRun = {
 
 const same = (a: readonly string[] | null | undefined, b: readonly string[]) =>
   !!a && a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** A box's tasks: the boxes right under it with a status, and those still ◌. */
-export function tasksUnder(
-  sections: readonly SectionNode[],
-  box: readonly string[],
-): { all: SectionNode[]; waiting: SectionNode[] } {
-  const all = sections.filter(
-    (s) =>
-      s.path.length === box.length + 1 &&
-      same(s.path.slice(0, box.length), box) &&
-      !!s.marks?.status,
-  );
-  return { all, waiting: all.filter((s) => s.marks?.status === "pending") };
-}
 
 /** Only tasks run (38.30): a task, or a box with a task anywhere under it; a plain box gets Plan. */
 export function canExecute(sections: readonly SectionNode[], box: readonly string[]): boolean {
@@ -78,7 +64,28 @@ export function stepTasks(
   }
   const [step, ...left] = run.left;
   if (!step) return { run: null, start: null, earlier: done };
-  return { run: { left, current: { path: step, since: now }, done }, start: step, earlier: done };
+  // In progress with a run going now: the plan waits on that run, never starts it twice (38.7).
+  const live = step.waits
+    ? threads
+        .filter(
+          (t) =>
+            t.purpose === "build" &&
+            same(t.path, step.path) &&
+            (t.busy || t.action?.state === "running"),
+        )
+        .at(-1)
+    : undefined;
+  if (live)
+    return {
+      run: { left, current: { path: step.path, since: live.startedAt ?? now }, done },
+      start: null,
+      earlier: done,
+    };
+  return {
+    run: { left, current: { path: step.path, since: now }, done },
+    start: step.path,
+    earlier: done,
+  };
 }
 
 /** The task run under way, kept apart from the panel, which is drawn anew per box. */
