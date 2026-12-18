@@ -20,7 +20,13 @@ export type NextStep = {
 };
 
 /** One step of a plan (38.7): a task to run, or one still in progress that the plan waits on. */
-export type PlanStep = { index: number; path: string[]; waits: boolean };
+export type PlanStep = {
+  index: number;
+  path: string[];
+  waits: boolean;
+  /** Ask me ✋ (38.22): the plan stops before it for the person's Go. */
+  ask: boolean;
+};
 
 export type RunNext = {
   after(outcome: RunOutcome["kind"], before: SectionStatus | null): NextStep;
@@ -94,7 +100,15 @@ export const next: RunNext = {
         return [];
       // The box Execute was pressed on is the person's ask: it never waits.
       const own = s.path.length === box.length;
-      return [{ index: s.index, path: s.path, waits: !own && IN_PROGRESS.has(status) }];
+      return [
+        {
+          index: s.index,
+          path: s.path,
+          waits: !own && IN_PROGRESS.has(status),
+          // Execute pressed on it is the Go already.
+          ask: !own && s.marks?.ask === "on",
+        },
+      ];
     });
   },
   result: (outcome, when) => {

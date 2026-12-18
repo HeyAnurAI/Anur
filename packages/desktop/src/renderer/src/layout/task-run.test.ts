@@ -4,6 +4,7 @@ import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
   canExecute,
   fromHere,
+  goStep,
   idle,
   passStep,
   planLines,
@@ -293,8 +294,8 @@ describe("Run from here (38.10)", () => {
 
   it("runs a task from its place on, keeping a step's wait", () => {
     expect(fromHere(plan, { index: 3, path: ["P", "Prep", "B"] }, false)).toEqual([
-      { path: ["P", "Prep", "B"], waits: false },
-      { path: ["P", "Send"], waits: true },
+      { path: ["P", "Prep", "B"], waits: false, ask: false },
+      { path: ["P", "Send"], waits: true, ask: false },
     ]);
   });
 
@@ -304,5 +305,65 @@ describe("Run from here (38.10)", () => {
         s.path.at(-1),
       ),
     ).toEqual(["A", "B", "Send"]);
+  });
+});
+
+describe("Ask me stops the plan before its task (38.22)", () => {
+  const p = (...n: string[]) => ["Plan", "Launch", ...n];
+  const r: TaskRun = {
+    left: [{ path: p("Post"), ask: true }, { path: p("Email") }],
+    current: null,
+    box: ["Plan", "Launch"],
+    all: [p("Post"), p("Email")],
+    doc: "Plan.md",
+  };
+
+  it("stops before it, starting nothing, and stays stopped", () => {
+    const at = stepTasks(r, [], "2026-12-04T10:00:00.000Z");
+    expect(at.start).toBeNull();
+    expect(at.run).toMatchObject({ asking: true, held: true, current: { path: p("Post") } });
+    const still = at.run as TaskRun;
+    expect(stepTasks(still, [], "2026-12-04T10:05:00.000Z").run).toBe(still);
+    expect(planSummary("Launch", planLines(still, [], []))).toBe("Launch · 0 of 2 · Post asks you");
+  });
+
+  it("runs it on Go, with what the person said first", () => {
+    const asked = stepTasks(r, [], "2026-12-04T10:00:00.000Z").run as TaskRun;
+    const go = stepTasks(goStep(asked, "use the shorter text"), [], "2026-12-04T10:01:00.000Z");
+    expect(go.start).toEqual(p("Post"));
+    expect(go.note).toBe("use the shorter text");
+    expect(go.run?.asking).toBe(false);
+  });
+
+  it("goes on to the next on Skip, and Retry doesn't run it", () => {
+    const asked = stepTasks(r, [], "2026-12-04T10:00:00.000Z").run as TaskRun;
+    expect(retryStep(asked)).toBe(asked);
+    const skipped = passStep(asked, "skipped", "not this week");
+    expect(skipped.asking).toBe(false);
+    expect(stepTasks(skipped, [], "2026-12-04T10:01:00.000Z").start).toEqual(p("Email"));
+  });
+
+  it("follows a run the person started on it themselves, as their Go", () => {
+    const asked = stepTasks(r, [], "2026-12-04T10:00:00.000Z").run as TaskRun;
+    const theirs = [
+      {
+        ...run(p("Post"), { state: "running", detail: "", ask: null }, true),
+        startedAt: "2026-12-04T10:02:00.000Z",
+      },
+    ];
+    const step = stepTasks(asked, theirs, "2026-12-04T10:03:00.000Z");
+    expect(step.start).toBeNull();
+    expect(step.run).toMatchObject({ asking: false, held: false, current: { path: p("Post") } });
+  });
+
+  it("waits on a run of it going already, instead of asking", () => {
+    const going = [run(p("Post"), { state: "running", detail: "", ask: null }, true)];
+    const step = stepTasks(
+      { ...r, left: [{ path: p("Post"), ask: true, waits: true }, { path: p("Email") }] },
+      going,
+      "2026-12-04T10:00:00.000Z",
+    );
+    expect(step.start).toBeNull();
+    expect(step.run?.asking).toBeFalsy();
   });
 });

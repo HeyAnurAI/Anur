@@ -74,6 +74,7 @@ const SAID: [line: string, picked: string[], calls: unknown][] = [
   ["mark the blocked ones done", [], [{ id: "box.status", value: "done", targets: ["call"] }]],
   ["make audience high priority", [], [{ id: "box.priority", value: "high", targets: ["aud"] }]],
   ["color audience blue", [], [{ id: "box.color", value: "blue", targets: ["aud"] }]],
+  ["go ahead", [], [{ id: "step.go" }]],
   ["run audience together", [], [{ id: "box.together", value: "on", targets: ["aud"] }]],
   ["ask me before book the launch call", [], [{ id: "box.ask", value: "on", targets: ["call"] }]],
   ["run audience one after another", [], [{ id: "box.together", value: "off", targets: ["aud"] }]],

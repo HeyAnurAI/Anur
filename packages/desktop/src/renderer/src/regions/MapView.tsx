@@ -4392,7 +4392,9 @@ export function MapView({
         const steps = paths.flatMap((p) => {
           const n = tree.sections.find((x) => samePath(x.path, p));
           return n && tasksUnder(tree.sections, n).length > 0
-            ? next.plan(textNow.current(), tree, p).map((s) => ({ path: s.path, waits: s.waits }))
+            ? next
+                .plan(textNow.current(), tree, p)
+                .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask }))
             : [{ path: p }];
         });
         // A plan going on this doc takes them after its own; one held or done gives way.

@@ -3847,3 +3847,35 @@ a.md-link:hover {
   padding: 6px 6px 2px;
   color: var(--graphite);
 }
+.plan-asks .plan-line-mark {
+  color: var(--amber);
+}
+/* An Ask me step, stopped before it runs (38.22). */
+.ask-card {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  font-size: 13px;
+}
+.ask-card-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ask-card-text {
+  max-height: 9em;
+  margin: 0 0 6px;
+  overflow: auto;
+  color: var(--slate);
+  white-space: pre-wrap;
+}
+.ask-card-made {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  color: var(--slate);
+}
+.ask-card .step-controls {
+  margin: 0;
+}

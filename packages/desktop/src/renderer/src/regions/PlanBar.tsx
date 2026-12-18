@@ -77,6 +77,7 @@ export function PlanBar({
 const MARK: Record<PlanLine["state"], string> = {
   todo: "◌",
   running: "◐",
+  asks: "✋",
   needs: "●",
   failed: "!",
   done: "✓",
@@ -86,6 +87,7 @@ const MARK: Record<PlanLine["state"], string> = {
 const WORD: Record<PlanLine["state"], string> = {
   todo: "Still to do",
   running: "Running",
+  asks: "Asks you",
   needs: "Needs you",
   failed: "Failed",
   done: "Done",
@@ -160,5 +162,73 @@ export function StepControls({
         I did it
       </button>
     </div>
+  );
+}
+
+/**
+ * An Ask me step, stopped before it runs (38.22, mock frame 7): the task, its text and what
+ * earlier steps made, then Go or Skip; what the person types first goes to the run with Go.
+ */
+export function AskCard({
+  task,
+  text,
+  earlier,
+  onGo,
+  onSkip,
+}: {
+  task: string;
+  /** The task's own text, as the doc has it. */
+  text: string;
+  /** What steps before it made, newest last. */
+  earlier: readonly string[];
+  onGo: (note: string) => void;
+  onSkip: (note: string) => void;
+}) {
+  const [note, setNote] = useState("");
+  return (
+    <section className="ask-card" aria-label={`${task} asks you first`}>
+      <h3 className="ask-card-title">
+        <span aria-hidden="true">✋</span> {task}
+      </h3>
+      {text.trim() ? <p className="ask-card-text">{text.trim()}</p> : null}
+      {earlier.length ? (
+        <ul className="ask-card-made" aria-label="From earlier steps">
+          {earlier.map((e, i) => (
+            <li key={i}>{e}</li>
+          ))}
+        </ul>
+      ) : null}
+      <form
+        className="step-controls"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onGo(note.trim());
+          setNote("");
+        }}
+      >
+        <input
+          className="step-note"
+          aria-label="Anything to change first"
+          value={note}
+          placeholder="Anything to change first?"
+          onChange={(e) => {
+            setNote(e.target.value);
+          }}
+        />
+        <button type="submit" className="step-control primary">
+          Go
+        </button>
+        <button
+          type="button"
+          className="step-control"
+          onClick={() => {
+            onSkip(note.trim());
+            setNote("");
+          }}
+        >
+          Skip
+        </button>
+      </form>
+    </section>
   );
 }
