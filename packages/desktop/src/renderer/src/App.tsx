@@ -2565,7 +2565,7 @@ export function App() {
           setSettings("general");
         }}
         onPlugins={() => {
-          setSettings("core");
+          setSettings("community");
         }}
         onReport={() => {
           // Through main, which takes the window's screenshot before the dialog draws.
