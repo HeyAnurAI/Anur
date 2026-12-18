@@ -256,7 +256,7 @@ async function connect(socket: AnurSocket) {
           reply: (said.get(s.sessionId) ?? "").slice(before).trim(),
         });
         // Its status, as the app writes it from the run's report (Next stage). The app also shows
-        // 🚧 while it runs; a re-plan picks the step up either way.
+        // ◐ while it runs; a re-plan picks the step up either way.
         {
           const now = await readFile(path.join(cwd, file), "utf8");
           const t = buildSectionTree(now, { fileName: file });

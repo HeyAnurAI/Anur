@@ -16,6 +16,7 @@ describe("sameWork", () => {
 describe("sameTask (2026-12-11)", () => {
   it("is one task whatever its case, spacing or status sign", () => {
     expect(sameTask("Make sample LinkedIn posts ◌", "make sample  linkedin posts")).toBe(true);
+    expect(sameTask("Ship it ◐", "ship it")).toBe(true);
     expect(sameTask("Schedule the draft ✅", "Schedule the draft")).toBe(true);
     expect(sameTask("Schedule the draft", "Schedule the Wednesday draft")).toBe(false);
   });

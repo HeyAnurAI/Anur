@@ -264,6 +264,43 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "status-sign",
+    about:
+      "In progress is written ◐ (38.29), set from the keys as a person sets it; a task written 🚧 before still shows as in progress, its line untouched",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md": "# Launch\n\n## Prep\n\n### Write the tagline ◌\n\n### Book the venue 🚧\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Write the tagline");
+      await s.keys("Meta+s");
+      await s.keys("2");
+      for (let n = 0; n < 20 && !(await s.file()).includes("### Write the tagline ◐"); n++)
+        await s.win.waitForTimeout(250);
+      const after = await s.file();
+      check(
+        "writes-half",
+        after.includes("### Write the tagline ◐"),
+        "In progress is written ◐",
+        after,
+      );
+      check(
+        "old-kept",
+        after.includes("### Book the venue 🚧"),
+        "A task written 🚧 before keeps its line",
+        after,
+      );
+      const marked = await s.win.evaluate(() =>
+        [...document.querySelectorAll(".map-box")]
+          .filter((e) => e.textContent.includes("Book the venue"))
+          .some((e) => e.querySelector(".map-mark.status") !== null),
+      );
+      check("old-reads", marked, "It still shows a status mark on the map", marked);
+    },
+  },
+  {
     name: "run-nested",
     about:
       "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",

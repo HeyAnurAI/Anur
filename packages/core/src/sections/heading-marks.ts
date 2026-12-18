@@ -20,9 +20,9 @@ import { BULLET_LINE, buildSectionTree, isBullet, type SectionNode } from "./tre
  */
 export const STATUS_SIGN: Record<SectionStatus, string> = {
   pending: "◌",
-  in_progress: "🚧",
-  quarter: "🚧",
-  three_quarters: "🚧",
+  in_progress: "◐",
+  quarter: "◐",
+  three_quarters: "◐",
   done: "✅",
   blocked: "⛔",
   cancelled: "❌",
@@ -37,6 +37,8 @@ export const PRIORITY_SIGN: Record<SectionPriority, string> = {
 
 const SIGN_STATUS: Record<string, SectionStatus> = {
   "◌": "pending",
+  "◐": "in_progress",
+  // In progress before 2026-12-18 (Harshit, 38.29): still read, written as ◐ from then on.
   "🚧": "in_progress",
   "✅": "done",
   "⛔": "blocked",

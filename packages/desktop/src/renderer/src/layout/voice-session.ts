@@ -240,13 +240,17 @@ const sounds = (s: string) =>
 
 /** A reply as it should sound, not look: Markdown's marks, code and emoji out. */
 export function spokenText(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`#>|]+/g, "")
-    .replace(/\p{Extended_Pictographic}/gu, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    text
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[*_`#>|]+/g, "")
+      .replace(/\p{Extended_Pictographic}/gu, "")
+      // Status signs that aren't emoji, so they're never read aloud (38.29).
+      .replace(/[◌◐]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 /**

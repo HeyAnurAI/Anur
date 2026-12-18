@@ -58,6 +58,17 @@ describe("marks at the end of a heading", () => {
     expect(marksEdit(text, sec(text, 3), { status: "pending" })).toBeNull();
   });
 
+  it("writes in progress as ◐ and still reads 🚧 (38.29)", () => {
+    expect(splitMarks("Ship it ◐").marks).toEqual({ status: "in_progress" });
+    expect(splitMarks("Ship it 🚧").marks).toEqual({ status: "in_progress" });
+    // Any status written to it, even the same one, is written as ◐.
+    const text = "# Doc\n\n## Ship it 🚧\n";
+    expect(apply(text, marksEdit(text, sec(text, 1), { status: "in_progress" }))).toBe(
+      "# Doc\n\n## Ship it ◐\n",
+    );
+    expect(marksText({ status: "three_quarters" })).toBe("◐");
+  });
+
   it("a setext heading takes them on its first line", () => {
     let text = "Title\n=====\n\nNext\n----\n";
     text = apply(text, marksEdit(text, sec(text, 1), { status: "blocked" }));

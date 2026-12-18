@@ -177,7 +177,7 @@ export function outcomeState(
 
 /**
  * The status a run leaves on its box, the field a person sets by hand: done ✅,
- * blocked ⛔, nothing to do left as it was, anything else still 🚧.
+ * blocked ⛔, nothing to do left as it was, anything else still ◐.
  */
 export function statusAfterRun(
   outcome: RunOutcome["kind"],

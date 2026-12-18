@@ -1489,7 +1489,7 @@ describe("Threads", () => {
     });
   });
 
-  it("sets an Execute's box by how its agent reports the run: waiting to send stays 🚧 (31.6, 31.16)", async () => {
+  it("sets an Execute's box by how its agent reports the run: waiting to send stays ◐ (31.6, 31.16)", async () => {
     const { folder, threads: t, reply } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
@@ -1506,9 +1506,9 @@ describe("Threads", () => {
     await reply(r.thread.id, "Drafted it.");
     const heading = async () =>
       /## Risks.*$/m.exec(await readFile(path.join(folder, "plan.md"), "utf8"))?.[0];
-    for (let n = 0; n < 50 && (await heading()) !== "## Risks 🚧"; n++)
+    for (let n = 0; n < 50 && (await heading()) !== "## Risks ◐"; n++)
       await new Promise((res) => setTimeout(res, 100));
-    expect(await heading()).toBe("## Risks 🚧");
+    expect(await heading()).toBe("## Risks ◐");
     const view = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
     expect(view?.action).toMatchObject({
       state: "needs",
@@ -1638,9 +1638,9 @@ describe("Threads", () => {
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
     if (r.kind !== "started") throw new Error(r.reason);
     const file = () => readFile(path.join(folder, "plan.md"), "utf8");
-    for (let n = 0; n < 50 && !(await file()).includes("## Risks 🚧"); n++)
+    for (let n = 0; n < 50 && !(await file()).includes("## Risks ◐"); n++)
       await new Promise((res) => setTimeout(res, 100));
-    expect(await file()).toContain("## Risks 🚧");
+    expect(await file()).toContain("## Risks ◐");
     const prompt = sent.filter((m) => m.type === "prompt").at(-1);
     if (prompt?.type !== "prompt") throw new Error("nothing was asked");
     await tell(r.thread.id, {
@@ -1650,7 +1650,7 @@ describe("Threads", () => {
       stopReason: "cancelled",
       usage: null,
     });
-    for (let n = 0; n < 50 && (await file()).includes("🚧"); n++)
+    for (let n = 0; n < 50 && (await file()).includes("◐"); n++)
       await new Promise((res) => setTimeout(res, 100));
     expect(await file()).toBe(DOC);
   });
@@ -1665,10 +1665,10 @@ describe("Threads", () => {
     ).tool.bind(t);
     await tool(r.thread.id, "anur_report_run", { outcome: "nothing", note: "Nothing to build." });
     await reply(r.thread.id, "Nothing to do.");
-    // It went 🚧 as it started; with nothing done it goes back to no status at all.
+    // It went ◐ as it started; with nothing done it goes back to no status at all.
     for (
       let n = 0;
-      n < 50 && (await readFile(path.join(folder, "plan.md"), "utf8")).includes("🚧");
+      n < 50 && (await readFile(path.join(folder, "plan.md"), "utf8")).includes("◐");
       n++
     )
       await new Promise((res) => setTimeout(res, 100));
@@ -3824,7 +3824,7 @@ describe("marks an agent sets from the person's terminal", () => {
     expect(at).toEqual([["Plan", "Risks"], ["Plan", "Pricing"], null, null]);
     const now = await readFile(path.join(folder, "plan.md"), "utf8");
     // Sam, added by the first row, is the same person in the second.
-    expect(now).toBe("# Plan\n\n## Risks 🚧 @Sam ⏫\n\nx\n\n## Pricing @Sam 🔺\n\ny\n");
+    expect(now).toBe("# Plan\n\n## Risks ◐ @Sam ⏫\n\nx\n\n## Pricing @Sam 🔺\n\ny\n");
     const outline = await t.outlineOf("plan.md", now);
     expect(outline).toContain("- Risks [");
     expect(outline).toContain("in_progress, owner: Sam, priority: high]");
