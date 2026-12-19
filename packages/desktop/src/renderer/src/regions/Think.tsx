@@ -1927,11 +1927,13 @@ export function Think({
       const d = (
         e as CustomEvent<{ id: string; doc: string | null; name: string; step: string[] | null }>
       ).detail;
+      // Picked to be seen: the panel opens if it's shut, its chat to come in front.
+      window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: { handled: false } }));
       if (d.doc && d.doc !== docPath) {
         showing.current = { id: d.id, step: d.step };
         window.dispatchEvent(
           new CustomEvent("anur:open-path", {
-            // At the waiting step's own box, where its ask card is; else the plan's.
+            // At the waiting step's own box; else the plan's.
             detail: {
               path: d.doc,
               heading: d.step?.at(-1) ?? d.name,
@@ -2078,6 +2080,25 @@ export function Think({
   };
 
   /** A plan stopped before it starts on a tool (38.26): its card, on the plan's box. */
+  /** A plan's step waiting on the person at this box: its Retry, Skip and I did it here too. */
+  const heldControls = (on: readonly string[]) => {
+    if (!docPlans.some((p) => stuck(p).some((w) => samePath(w.path, on)))) return null;
+    if (latestRun(on)?.busy) return null;
+    return (
+      <StepControls
+        onRetry={() => {
+          retryHeld(on);
+        }}
+        onPass={(how, note) => {
+          passHeld(how, note, on);
+        }}
+        tool={toolProblems([{ path: [...on] }], tools)[0] ?? null}
+        onConnect={(url) => {
+          void openWebLink(url);
+        }}
+      />
+    );
+  };
   const checkCard = (on: readonly string[]) => {
     const run = docPlans.find((p) => !!p.check?.length && !!p.box && samePath(p.box, on));
     if (!run?.check?.length || !run.box || !run.id) return null;
@@ -2930,6 +2951,8 @@ export function Think({
       onSend: (m: string) => Promise<boolean>;
     }) => (
       <>
+        {/* A plan's step waiting on the person here (38.11). */}
+        {heldControls(section.path)}
         {/* A plan stopped before it starts on a tool (38.26). */}
         {checkCard(section.path)}
         {/* No agent on: only the way to turn one on, below. */}

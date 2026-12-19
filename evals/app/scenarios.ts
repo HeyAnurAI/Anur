@@ -908,10 +908,14 @@ export const SCENARIOS: readonly Scenario[] = [
             !!b.querySelector('.map-option-spin[aria-label="Working"]'),
         ),
       }));
-      // Stopped at once: the check is what's tested, not the run. Its chat is busy, so Stop ends it.
+      // Stopped at once: the check is what's tested, not the run. From the plan's tab, as a person
+      // does; its chat is busy, so Stop ends it.
+      await s.win.locator(`.chat-tab[role="tab"]`, { hasText: "Exec" }).first().click();
       const stop = s.win.locator(".plan-bar-stop").first();
       for (let n = 0; n < 20 && !(await stop.count()); n++) await s.win.waitForTimeout(500);
       await stop.click();
+      // Back to the box's own view, where the next box's check card shows.
+      await s.win.locator(`.chat-tab[role="tab"]`, { hasText: "New" }).first().click();
       check(
         "no-card",
         !seen.check && seen.started,
