@@ -2,6 +2,7 @@
  * Each doc's plan on the web map (38.8), as the Mac keeps it in app support: in this
  * browser, so a reload picks the plan up where it was. One person's, so never in the
  * space. One tab holds a doc's plan at a time, so two never run it; a closed tab lets go.
+ * Keyed by the space and the doc, as the Mac keys them by folder: a doc's path is its folder's.
  */
 
 /** What keeps the plans: the browser's localStorage, or a stand-in in tests. */
@@ -10,12 +11,17 @@ export type PlanKeep = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export type PlanLocks = {
   request: (
     name: string,
-    options: { ifAvailable: true },
+    options: { signal: AbortSignal },
     held: (lock: unknown) => Promise<void> | undefined,
   ) => Promise<unknown>;
 };
 
 const KEY = "anur.plan\n";
+/** How long a tab waits for another to let go: a reloaded page's lock goes as it unloads. */
+const WAIT_MS = 2000;
+
+/** A doc's plan, by its space (a folder on the Mac, or this browser's) and its path there. */
+export const planKey = (space: string, doc: string) => `${space}\n${doc}`;
 
 export function planStore(keep: PlanKeep, locks: PlanLocks | null) {
   /** The docs whose plan this tab holds. */
@@ -34,16 +40,13 @@ export function planStore(keep: PlanKeep, locks: PlanLocks | null) {
     if (going) return going;
     const asked = new Promise<boolean>((done) => {
       void locks
-        .request(`${KEY}${path}`, { ifAvailable: true }, (lock) => {
-          if (!lock) {
-            done(false);
-            return undefined;
-          }
+        .request(`${KEY}${path}`, { signal: AbortSignal.timeout(WAIT_MS) }, () => {
           held.add(path);
           done(true);
           // Kept while this tab is open.
           return new Promise<void>(() => undefined);
         })
+        // Still held by another tab after the wait.
         .catch(() => {
           done(false);
         });
@@ -67,7 +70,8 @@ export function planStore(keep: PlanKeep, locks: PlanLocks | null) {
         if (plan === null) keep.removeItem(`${KEY}${path}`);
         else keep.setItem(`${KEY}${path}`, plan);
       } catch {
-        // Over the browser's quota: the plan runs on, unkept.
+        // Over the browser's quota: the plan runs on, unkept, and no older one comes back.
+        keep.removeItem(`${KEY}${path}`);
       }
     },
   };

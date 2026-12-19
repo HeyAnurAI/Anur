@@ -22,6 +22,7 @@ import "../../desktop/src/renderer/src/app.css";
 import "./web.css";
 import { App } from "../../desktop/src/renderer/src/App.tsx";
 import { SPACE_CALLS as SPACE_CALL_LIST } from "../../desktop/src/shared/space-calls.ts";
+import { planKey } from "./plan-store.ts";
 import {
   applyTheme,
   followTheme,
@@ -266,6 +267,12 @@ window.anur = {
       );
     const perDoc = PER_DOC[channel];
     if (perDoc) return Promise.resolve(perDoc());
+    // A doc's plan is kept by its space and its path there, as the Mac keeps it by folder.
+    if (channel === "plan:load" || channel === "plan:save")
+      return window.anur.call("folder:current", {}).then((folder) => {
+        const r = request as { path: string };
+        return web.call(channel, { ...r, path: planKey(folder?.path ?? "", r.path) });
+      });
     const ask = () => web.call(channel as never, request as never);
     if (SPACE_CALLS.has(channel)) return bySpace(channel, request as never, ask);
     return ask().catch((e: unknown) => {

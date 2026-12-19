@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planStore, type PlanKeep, type PlanLocks } from "./plan-store.ts";
+import { planKey, planStore, type PlanKeep, type PlanLocks } from "./plan-store.ts";
 
 /** One browser's localStorage. */
 function browser(): PlanKeep {
@@ -15,12 +15,15 @@ function browser(): PlanKeep {
   };
 }
 
-/** One browser's Web Locks, shared by its tabs; `close(tab)` lets go of a tab's locks. */
+/**
+ * One browser's Web Locks, shared by its tabs; `close(tab)` lets go of a tab's locks. One
+ * another tab holds is refused, as the browser's is when the wait runs out.
+ */
 function lockManager() {
   const owner = new Map<string, number>();
   const locksFor = (tab: number): PlanLocks => ({
     request: (name, _options, held) => {
-      if (owner.has(name)) return Promise.resolve(held(null));
+      if (owner.has(name)) return Promise.reject(new DOMException("timed out", "AbortError"));
       owner.set(name, tab);
       return Promise.resolve(held({ name }));
     },
@@ -69,14 +72,30 @@ describe("a doc's plan, kept in this browser (38.8)", () => {
     expect(await tab.load("/f/A.md")).toBe("{}");
   });
 
-  it("a browser over its quota runs on without keeping it", async () => {
-    const keep: PlanKeep = {
-      getItem: () => null,
+  it("a browser over its quota runs on, and no older plan comes back", async () => {
+    const kept = browser();
+    const tab = planStore(kept, null);
+    await tab.save("/f/A.md", '{"old":1}');
+    const full: PlanKeep = {
+      ...kept,
       setItem: () => {
         throw new Error("QuotaExceededError");
       },
-      removeItem: () => undefined,
     };
-    await expect(planStore(keep, null).save("/f/A.md", "{}")).resolves.toBeUndefined();
+    await expect(planStore(full, null).save("/f/A.md", '{"new":1}')).resolves.toBeUndefined();
+    expect(await tab.load("/f/A.md")).toBeNull();
+  });
+
+  it("the same doc in two spaces is two plans", async () => {
+    const keep = browser();
+    const locks = lockManager();
+    const one = planStore(keep, locks.locksFor(1));
+    await one.save(planKey("/Users/me/Trip", "README.md"), '{"trip":1}');
+    expect(keep.getItem(`anur.plan\n${planKey("/Users/me/Work", "README.md")}`)).toBeNull();
+    // Another tab on the other space isn't held back by the first.
+    const two = planStore(keep, locks.locksFor(2));
+    await two.save(planKey("/Users/me/Work", "README.md"), '{"work":1}');
+    expect(await two.load(planKey("/Users/me/Work", "README.md"))).toBe('{"work":1}');
+    expect(await one.load(planKey("/Users/me/Trip", "README.md"))).toBe('{"trip":1}');
   });
 });
