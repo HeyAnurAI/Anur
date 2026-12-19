@@ -1373,7 +1373,7 @@ export function Think({
     const t = tick(tasksNow, {
       doc: docPath,
       tree,
-      text: tree ? docText() : "",
+      text: docText,
       threads,
       now: new Date().toISOString(),
       cap: runsAtOnce,

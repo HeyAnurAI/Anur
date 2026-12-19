@@ -105,7 +105,8 @@ export function tick(
   o: {
     doc: string | null;
     tree: SectionTree | null;
-    text: string;
+    /** The doc's text, read only when a step's added tasks are looked for. */
+    text: () => string;
     threads: readonly ThreadView[];
     now: string;
     cap: number;
@@ -150,7 +151,7 @@ export function tick(
   const grown = tree
     ? addSteps(run, (p) =>
         next
-          .plan(o.text, tree, p)
+          .plan(o.text(), tree, p)
           .filter((s) => !samePath(s.path, p))
           .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask })),
       )

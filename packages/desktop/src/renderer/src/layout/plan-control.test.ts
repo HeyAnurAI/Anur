@@ -116,8 +116,31 @@ describe("Execute on a box (38.7)", () => {
   });
 });
 
+describe("Execute on a box, more cases", () => {
+  it("adds another box's tasks after the plan going, with no check before start", () => {
+    const going = launch().run as TaskRun;
+    const r = executeBox(going, {
+      doc,
+      text: DOC,
+      tree,
+      box: ["Plan", "Ship"],
+      tools: [{ name: "Sentry", state: "sign-in" }],
+    });
+    expect(r.run?.left.map((x) => x.path.at(-1))).toEqual([
+      "Write the tagline",
+      "Write the announcement",
+      "Write the thank-you",
+      "Build iOS",
+      "Build web",
+    ]);
+    expect(r.run).toMatchObject({ box: ["Plan", "Launch"], doc });
+    expect(r.run?.check).toBeUndefined();
+    expect(r.says).toEqual([]);
+  });
+});
+
 describe("A plan's next move (38.7)", () => {
-  const at = { doc, tree, text: DOC, threads: [] as ThreadView[], now: T0, cap: 3 };
+  const at = { doc, tree, text: () => DOC, threads: [] as ThreadView[], now: T0, cap: 3 };
 
   it("starts the first step of a new plan, a fresh one", () => {
     const t = tick(launch().run, at);
@@ -171,6 +194,48 @@ describe("A plan's next move (38.7)", () => {
   });
 });
 
+describe("A plan's next move, more cases", () => {
+  const at = { doc, tree, text: () => DOC, threads: [] as ThreadView[], now: T0, cap: 3 };
+
+  it("is no longer fresh once a step has started", () => {
+    const first = tick(launch().run, at);
+    expect(tick(first.run, at).fresh).toBe(false);
+  });
+
+  it("runs the tasks a step added under its own box next, before the rest (38.20)", () => {
+    const text = DOC.replace(
+      "Write Tagline.md.",
+      "Write Tagline.md.\n\n#### Short tagline ◌\n\n#### Long tagline ◌",
+    );
+    const grown = buildSectionTree(text, { fileName: "Plan.md" });
+    const running: TaskRun = {
+      left: [{ path: announce, ask: true }, { path: thanks }],
+      current: { path: tagline, since: T0 },
+      all: [tagline, announce, thanks],
+      doc,
+      box: ["Plan", "Launch"],
+    };
+    const t = tick(running, { ...at, tree: grown, text: () => text });
+    expect(t).toMatchObject({ changed: true, start: null });
+    expect(t.run?.left.map((x) => x.path.at(-1))).toEqual([
+      "Short tagline",
+      "Long tagline",
+      "Write the announcement",
+      "Write the thank-you",
+    ]);
+  });
+
+  it("holds a lane whose box is gone and starts the other (38.19)", () => {
+    const ship = executeBox(null, { doc, text: DOC, tree, box: ["Plan", "Ship"], tools: [] }).run;
+    const renamed = buildSectionTree(DOC.replace("Build web", "Deploy web"), {
+      fileName: "Plan.md",
+    });
+    const t = tick(ship, { ...at, tree: renamed });
+    expect(t.starts.map((x) => x.at.path.at(-1))).toEqual(["Build iOS"]);
+    expect(t.run?.together?.some((l) => l.held)).toBe(true);
+  });
+});
+
 describe("A lone Execute's added tasks run as a plan (38.20)", () => {
   const text = `# Plan\n\n## Cities ◌\n\nOne task per city.\n\n### Write Pune ◌\n\n### Write Lima ◌\n`;
   const t3 = buildSectionTree(text, { fileName: "Plan.md" });
@@ -195,6 +260,37 @@ describe("A lone Execute's added tasks run as a plan (38.20)", () => {
 
   it("runs nothing when its chat proposed no task", () => {
     expect(adoptAdded(null, ended(false), { doc, text, tree: t3 })).toBeNull();
+  });
+
+  it("runs nothing for a chat that failed, or for a plan's own step", () => {
+    const failed = chat(
+      ["Plan", "Cities"],
+      { state: "failed" },
+      {
+        items: [
+          { kind: "options", box: null, options: [{ task: true }] },
+        ] as unknown as ThreadView["items"],
+      },
+    );
+    expect(adoptAdded(null, failed, { doc, text, tree: t3 })).toBeNull();
+    const own: TaskRun = { left: [], current: null, all: [["Plan", "Cities"]], doc };
+    expect(adoptAdded(own, ended(true), { doc, text, tree: t3 })).toBeNull();
+  });
+
+  it("adds them after the plan going on this doc", () => {
+    const going: TaskRun = {
+      left: [{ path: ["Plan", "Other"] }],
+      current: { path: ["Plan", "Now"], since: T0 },
+      all: [
+        ["Plan", "Other"],
+        ["Plan", "Now"],
+      ],
+      doc,
+      box: ["Plan"],
+    };
+    const run = adoptAdded(going, ended(true), { doc, text, tree: t3 });
+    expect(run?.left.map((x) => x.path.at(-1))).toEqual(["Other", "Write Pune", "Write Lima"]);
+    expect(run?.box).toEqual(["Plan"]);
   });
 });
 
@@ -230,6 +326,15 @@ describe("Run from here (38.10)", () => {
     expect(r?.run).toMatchObject({ doc, box: ["Plan", "Launch"] });
     expect(r?.says).toEqual([]);
   });
+
+  it("runs a box outside the plan going as its own, and nothing for a path not on the map", () => {
+    const r = runFromHere(null, thanks, { doc, text: DOC, tree, busy: () => undefined });
+    expect(r?.run).toMatchObject({ box: ["Plan", "Launch"], left: [{ path: thanks }] });
+    expect(
+      runFromHere(null, ["Plan", "Gone"], { doc, text: DOC, tree, busy: () => undefined }),
+    ).toBeNull();
+    expect(runFromHere(null, ["Plan"], { doc, text: DOC, tree, busy: () => undefined })).toBeNull();
+  });
 });
 
 describe("A waiting step's controls (38.11, 38.22)", () => {
@@ -263,6 +368,13 @@ describe("A waiting step's controls (38.11, 38.22)", () => {
     expect(r?.run.held).toBeFalsy();
   });
 
+  it("I did it marks the step done", () => {
+    expect(passed(held, "done", "Sent it myself", null, new Date(T0))).toMatchObject({
+      section: tagline,
+      status: "done",
+    });
+  });
+
   it("Retry runs the held step again; Go starts the asking one", () => {
     expect(retried(held, null)?.held).toBeFalsy();
     expect(goNow(asking, "shorter", null)?.left[0]).toMatchObject({
@@ -287,6 +399,12 @@ describe("A usage limit's reset (38.25)", () => {
     expect(after?.held).toBeFalsy();
     // Limited again with the same reset: it waits for Retry, never loops.
     expect(nextReset(held, [hit], retriedAt)).toBeUndefined();
+  });
+
+  it("waits for Retry when the limit gives no reset time", () => {
+    expect(
+      nextReset(held, [chat(tagline, { state: "failed", limit: { resets: null } })], new Map()),
+    ).toBeUndefined();
   });
 });
 
