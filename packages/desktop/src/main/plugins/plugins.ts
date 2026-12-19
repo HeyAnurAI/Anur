@@ -43,6 +43,7 @@ export type PanelPieceView =
       detail?: string;
       choices?: { value: string; label: string }[];
       value: Value;
+      needs?: "voice";
     };
 /** A plugin's panel on the left: its name, its ribbon icon and its pieces. */
 export type PanelView = { plugin: string; name: string; icon: string; pieces: PanelPieceView[] };
@@ -73,6 +74,10 @@ export type PluginsDeps = {
   person: (folder: string) => Promise<{ name: string; handle: string | null }>;
   path: () => Promise<string>;
   status: (folder: string, plugin: string, s: PluginStatus | null) => void;
+  /** Anur's voice, in the voice the person picked; absent where the app has none (Connect's host). */
+  voice?: { ready: () => Promise<boolean>; speak: (text: string) => Promise<Uint8Array | null> };
+  /** One question to the person's agent for a folder, with no tools; absent where none runs. */
+  ask?: (folder: string, text: string, timeoutMs?: number) => Promise<string | null>;
   /** A plugin's panel changed, or went (null); absent where no window draws panels. */
   panel?: (folder: string, plugin: string, panel: PanelView | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
@@ -173,6 +178,7 @@ export class Plugins {
           ...(def.detail ? { detail: def.detail } : {}),
           ...(def.type === "choice" ? { choices: def.choices } : {}),
           value: this.value(folder, p, def.key),
+          ...(piece.needs ? { needs: piece.needs } : {}),
         },
       ];
     });
@@ -309,6 +315,12 @@ export class Plugins {
         this.d.panel?.(folder, p.id, this.panelView(folder, p));
       },
       page: () => this.pageOf(folder),
+      voice: this.d.voice ?? {
+        ready: () => Promise.resolve(false),
+        speak: () => Promise.resolve(null),
+      },
+      ask: (text: string, opts?: { timeoutMs?: number }) =>
+        this.d.ask?.(folder, text, opts?.timeoutMs).catch(() => null) ?? Promise.resolve(null),
       notify: (text: string, tone: "info" | "warn" = "info") => {
         this.d.notify(folder, text, tone);
       },

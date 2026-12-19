@@ -361,6 +361,8 @@ function askAction(win: BrowserWindow, call: ActionCall): Promise<ActionDone> {
 }
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
 let voice: Voice | null = null;
+/** The voice picked in Settings → Voice, as the page last told it: plugins speak in it too. */
+let pickedVoice: string | undefined;
 /** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-calls.ts). */
 const voiceOf = voiceCalls(() => voice);
 /** Ends the startup profile, which must not be running while voice's models are (startup-profile.ts). */
@@ -2251,6 +2253,10 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return voiceOf.listen(r);
   },
   "voice:speak": (r) => voiceOf.speak(r),
+  "voice:picked": ({ voice: name }) => {
+    pickedVoice = name;
+    return {};
+  },
   "intent:ask": async ({ system, text, warm }, { webContentsId }) => {
     const folder = folders.current(webContentsId);
     const t = folder ? threadsFor(folder) : null;
@@ -3842,6 +3848,20 @@ void app.whenReady().then(async () => {
     panel: (f, plugin, panel) => {
       for (const [id, win] of windows)
         if (folders.current(id)?.path === f) send(win, "plugin:panel", { plugin, panel });
+    },
+    voice: {
+      ready: () => Promise.resolve(voice?.status().speak === "ready"),
+      speak: async (text) => {
+        const { wav } = await voiceOf.speak({ text, voice: pickedVoice });
+        return wav ? Buffer.from(wav, "base64") : null;
+      },
+    },
+    ask: async (f, text, timeoutMs) => {
+      const folder = [...windows.keys()]
+        .map((id) => folders.current(id))
+        .find((x) => x?.path === f);
+      const t = folder ? threadsFor(folder) : null;
+      return t ? t.askOnce(text, timeoutMs, true) : null;
     },
     notify: (f, text, tone) => {
       for (const [id, win] of windows)

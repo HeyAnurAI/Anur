@@ -372,6 +372,13 @@ export function spaceHost(options: {
     panel: (f, plugin, panel) => {
       toPage(f, "plugin:panel", { plugin, panel });
     },
+    // Voice is Connect's app's, out of this host's sight: plugins here have none.
+    ask: async (f, text, timeoutMs) => {
+      const client = pageOf(f);
+      const folder = client === null ? null : folders.current(client);
+      const t = folder ? threadsFor(folder) : null;
+      return t ? t.askOnce(text, timeoutMs, true) : null;
+    },
     notify: (f, text, tone) => {
       toPage(f, "plugin:notify", { plugin: "", text, tone });
     },
