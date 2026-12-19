@@ -1219,7 +1219,7 @@ body.resizing-rows * {
   margin-right: 6px;
   border-radius: 50%;
   background: var(--amber);
-  vertical-align: 1px;
+  vertical-align: middle;
 }
 .ribbon-button.needs-you {
   position: relative;
