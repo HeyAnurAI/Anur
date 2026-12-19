@@ -10,7 +10,7 @@ export const RUN_ACTION = "anur_run_action";
 
 export const RUN_ACTION_DESCRIPTION = `Do something in the app itself, as the person's own click or key would: change how the map looks, go to a box, fold it, mark it, color it, add or rename a box, start a plan or a deeper look. Use it whenever the person asks for one of these, instead of describing how; then say what was done in a few words. Actions (those "on boxes" take \`boxes\`, the headings they act on; with none given, the boxes the person has picked):\n${ACTIONS.map(
   (a) =>
-    `${a.id}${a.target === "boxes" ? " (on boxes)" : ""}${a.values ? ` [${a.values.map((v) => v.value).join(", ")}]` : ""}${a.text ? " (takes text)" : a.adds ? " (text: what the person adds about how, if anything)" : ""}: ${a.does}`,
+    `${a.id}${a.target === "boxes" ? " (on boxes)" : a.names ? " (boxes: optional)" : ""}${a.values ? ` [${a.values.map((v) => v.value).join(", ")}]` : ""}${a.text ? " (takes text)" : a.adds ? " (text: what the person adds about how, if anything)" : ""}: ${a.does}`,
 ).join("\n")}`;
 
 export const RunActionInput = z

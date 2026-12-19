@@ -33,11 +33,18 @@ export type ThreadHooks = {
   openExternal: (url: string) => Promise<void>;
   /** The open doc, put back by an Undo through its page, so ⌘Z covers the Undo too. */
   replaceDoc: (client: number, page: EventPayload<"doc:replace">) => void;
+  /**
+   * Runs at once across this host (Design - Several Plans): how many may run, and how many
+   * Execute chats run now, in every folder. A plan's step past them waits.
+   */
+  runs?: { allowed: () => number; running: () => number };
 };
 
 const NO_CHATS = "Chats need a doc in a folder Anur can write to.";
 
 export function threadRequests(h: ThreadHooks): ThreadHandlers {
+  /** Plan steps asked to start and not yet running, counted against the cap meanwhile. */
+  let starting = 0;
   const threadsOf = (client: number) => {
     const folder = h.folderOf(client);
     return { folder, t: folder ? h.threadsFor(folder) : null };
@@ -47,6 +54,9 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       const { t } = threadsOf(client);
       return { threads: t ? await t.list(doc, text) : [] };
     },
+    "runs:free": () => ({
+      free: h.runs ? Math.max(0, h.runs.allowed() - h.runs.running() - starting) : 1,
+    }),
     "thread:recent": async ({ all }, client) => {
       const { t } = threadsOf(client);
       return {
@@ -75,29 +85,38 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
         private: privately,
         privateLocked,
         about,
+        capped,
       },
       client,
     ) => {
       const { folder, t } = threadsOf(client);
       if (!folder || !t || !h.threadable(folder, doc)) return { kind: "refused", reason: NO_CHATS };
-      const r = await t.start(
-        doc,
-        text,
-        section,
-        message,
-        agent,
-        options,
-        purpose,
-        branch,
-        files ?? [],
-        undefined,
-        asked ?? false,
-        plan ?? false,
-        earlier ?? [],
-        byVoice ? { seen: seen ?? "", style, page: onPage ?? false } : false,
-        privateLocked ? "locked" : (privately ?? false),
-        about,
-      );
+      // A plan's step waits while every run is in use, in any folder or window.
+      if (capped && h.runs && h.runs.running() + starting >= h.runs.allowed())
+        return { kind: "waits" };
+      if (capped) starting++;
+      const r = await t
+        .start(
+          doc,
+          text,
+          section,
+          message,
+          agent,
+          options,
+          purpose,
+          branch,
+          files ?? [],
+          undefined,
+          asked ?? false,
+          plan ?? false,
+          earlier ?? [],
+          byVoice ? { seen: seen ?? "", style, page: onPage ?? false } : false,
+          privateLocked ? "locked" : (privately ?? false),
+          about,
+        )
+        .finally(() => {
+          if (capped) starting--;
+        });
       if (byVoice && r.kind === "started") h.told.started(r.thread.id, seen ?? "");
       // A proposed action run from the map: its box points at the Build now.
       if (fromAction && r.kind === "started")

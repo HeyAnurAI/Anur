@@ -32,6 +32,11 @@ export type ActionSpec = {
   adds?: true;
   /** It asks first: never run from a typed line or by an agent without the person's yes. */
   asks?: true;
+  /**
+   * An app action that may name a box: with several plans running, the plan's box or the
+   * step's says which (Design - Several Plans). Unnamed, it acts on the plan in front.
+   */
+  names?: true;
 };
 
 const v = (value: string, ...says: string[]): ActionValue => ({ value, says: [value, ...says] });
@@ -348,40 +353,45 @@ export const ACTIONS: readonly ActionSpec[] = [
   {
     id: "plan.stop",
     name: "Stop plan",
-    does: "Stop the plan that's running: its running step stops and no later step starts.",
+    does: "Stop the plan that's running: its running step stops and no later step starts. With several running, name the plan's box.",
     target: "app",
+    names: true,
     says: ["stop the plan", "stop plan", "stop running the plan"],
     changes: "doc",
   },
   {
     id: "step.retry",
     name: "Retry",
-    does: "Run a plan's step that failed or waits on the person again, as it was.",
+    does: "Run a plan's step that failed or waits on the person again, as it was. With several plans waiting, name the step's box.",
     target: "app",
+    names: true,
     says: ["retry the step", "retry that step", "run that step again"],
     changes: "doc",
   },
   {
     id: "step.skip",
     name: "Skip",
-    does: "Skip a plan's step that failed or waits on the person, with why in text, and go on to the next.",
+    does: "Skip a plan's step that failed or waits on the person, with why in text, and go on to the next. With several plans waiting, name the step's box.",
     target: "app",
+    names: true,
     says: ["skip the step", "skip this step", "skip that step"],
     changes: "doc",
   },
   {
     id: "step.done",
     name: "I did it",
-    does: "Mark a plan's waiting step done by hand, with a note or link in text the next step gets, and go on.",
+    does: "Mark a plan's waiting step done by hand, with a note or link in text the next step gets, and go on. With several plans waiting, name the step's box.",
     target: "app",
+    names: true,
     says: ["i did it", "i did that step", "mark the step done"],
     changes: "doc",
   },
   {
     id: "step.go",
     name: "Go",
-    does: "Run a plan's Ask me step that's waiting for the go-ahead, with any change in text the run gets first.",
+    does: "Run a plan's Ask me step that's waiting for the go-ahead, with any change in text the run gets first. With several plans waiting, name the step's box.",
     target: "app",
+    names: true,
     says: ["go", "go ahead", "go ahead with it", "yes run it"],
     changes: "doc",
   },
@@ -589,6 +599,23 @@ export function runAction(call: ActionCall): ActionResult {
 }
 
 const isHex = (s: string | undefined) => !!s && /^#[0-9a-f]{6}$/.test(s);
+
+/** A box's heading path by its ID on the open map, as the map knows it (for actions that name one). */
+let boxPath: ((id: string) => string[] | null) | null = null;
+export function provideBoxPath(f: (id: string) => string[] | null): () => void {
+  boxPath = f;
+  return () => {
+    if (boxPath === f) boxPath = null;
+  };
+}
+/** The first named box's heading path, or null. */
+export const namedPath = (call: ActionCall): string[] | null => {
+  for (const id of call.targets ?? []) {
+    const path = boxPath?.(id);
+    if (path) return path;
+  }
+  return null;
+};
 
 /** Several at once, as one step for ⌘Z; stops at the first that can't run. */
 export function runActions(calls: readonly ActionCall[]): ActionResult {

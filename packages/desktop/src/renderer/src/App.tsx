@@ -1939,8 +1939,8 @@ export function App() {
         ...(loadNewChatPrivacy(window.localStorage) === "private" ? { private: true } : {}),
       })
       .then((r) => {
-        if (r.kind === "refused") {
-          tell(r.reason);
+        if (r.kind !== "started") {
+          if (r.kind === "refused") tell(r.reason);
           return;
         }
         // A map of dropped notes alone is named by its file until the agent names it.

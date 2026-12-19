@@ -1550,6 +1550,11 @@ const threadRequests = threadRequestsFor({
   threadsFor,
   versionsFor,
   threadable,
+  // Runs at once across every window and folder (Design - Several Plans).
+  runs: {
+    allowed: () => appSettings.get().runsAtOnce,
+    running: () => [...threads.values()].reduce((n, t) => n + t.runningBuilds(), 0),
+  },
   permission: (request, option) => {
     hub.send({ type: "permission", request, option });
   },
@@ -2559,6 +2564,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { options: await hub.choicesWith(agent, cwd, picks) };
   },
   "thread:start": (req, { webContentsId }) => threadRequests["thread:start"](req, webContentsId),
+  "runs:free": (req, { webContentsId }) => threadRequests["runs:free"](req, webContentsId),
   "thread:send": (req, { webContentsId }) => threadRequests["thread:send"](req, webContentsId),
   "preview:list": (req, { webContentsId }) => threadRequests["preview:list"](req, webContentsId),
   "preview:update": (req, { webContentsId }) =>

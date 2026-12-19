@@ -12,6 +12,8 @@ import {
   pathsOf,
   remap,
   recheck,
+  requeue,
+  queuedNext,
   skipChecked,
   passStep,
   planLines,
@@ -639,5 +641,95 @@ describe("a plan kept by section ID (38.8)", () => {
     expect(moved.left).toEqual([{ path: post }]);
     expect(pathsOf(moved)).toContainEqual(renamed);
     expect(pathsOf(moved)).not.toContainEqual(invite);
+  });
+});
+
+describe("A step waits for a free run (Design - Several Plans)", () => {
+  const T = "2026-12-19T10:00:00.000Z";
+  const plan: TaskRun = {
+    left: [{ path: post }],
+    current: { path: invite, since: T },
+    all: [invite, post],
+  };
+
+  it("goes back to the front of its plan, Go given, and the plan says since when", () => {
+    const back = requeue(plan, invite, T);
+    expect(back).toMatchObject({ current: null, queued: T });
+    expect(back.left.map((s) => s.path)).toEqual([invite, post]);
+    expect(back.left[0]?.go).toBe(true);
+    // Turned away again later: it still waits from the first time.
+    const retriedRun = stepTasks(back, [], T).run;
+    if (!retriedRun) throw new Error("no plan");
+    const again = requeue(
+      { ...retriedRun, current: { path: invite, since: "2026-12-19T10:05:00.000Z" } },
+      invite,
+      "2026-12-19T10:05:00.000Z",
+    );
+    expect(again.queued).toBe(T);
+  });
+
+  it("reads as waiting for a free run in its checklist and its line", () => {
+    const back = requeue(plan, invite, T);
+    const lines = planLines(back, sections, []);
+    expect(lines.find((l) => l.path.join() === invite.join())?.state).toBe("queued");
+    expect(planSummary("Launch day", lines)).toBe("Launch day · 0 of 2 · Waits for a free run");
+  });
+
+  it("starts the step again when asked, and stops waiting once its run is going", () => {
+    const back = requeue(plan, invite, T);
+    const tried = stepTasks(back, [], T);
+    expect(tried.start).toEqual(invite);
+    if (!tried.run) throw new Error("no plan");
+    // Its chat, started after the step was asked to start.
+    const started = {
+      ...run(invite, { state: "running", detail: "", ask: null }, true),
+      startedAt: "2026-12-19T10:00:05.000Z",
+    } as RunView;
+    const going = stepTasks(tried.run, [started], T);
+    expect(going.run?.queued).toBeNull();
+  });
+
+  it("puts a lane's step back in its lane", () => {
+    const lanes: TaskRun = {
+      left: [],
+      current: null,
+      together: [
+        { left: [], current: { path: invite, since: T } },
+        { left: [], current: { path: post, since: T } },
+      ],
+    };
+    const back = requeue(lanes, post, T);
+    expect(back.together?.[1]).toMatchObject({ current: null, left: [{ path: post, go: true }] });
+    expect(queuedNext(back)).toEqual([post]);
+  });
+});
+
+describe("A step turned away keeps what it was given (Design - Several Plans)", () => {
+  const T = "2026-12-19T10:00:00.000Z";
+  it("keeps the person's Go note", () => {
+    const plan: TaskRun = { left: [], current: { path: invite, since: T } };
+    expect(requeue(plan, invite, T, "shorter, please").left[0]).toMatchObject({
+      path: invite,
+      go: true,
+      note: "shorter, please",
+    });
+  });
+
+  it("stops waiting once every lane's next step has started", () => {
+    const back = requeue(
+      {
+        left: [],
+        current: null,
+        together: [
+          { left: [], current: { path: invite, since: T } },
+          { left: [], current: { path: post, since: T } },
+        ],
+      },
+      post,
+      T,
+    );
+    const again = stepTasks(back, [], T, 3);
+    expect(again.starts?.map((s) => s.path)).toEqual([post]);
+    expect(again.run?.queued).toBeNull();
   });
 });

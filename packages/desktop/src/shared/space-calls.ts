@@ -5,6 +5,7 @@ export const THREAD_CALLS = [
   "thread:list",
   "thread:recent",
   "thread:start",
+  "runs:free",
   "thread:send",
   "thread:stop",
   "thread:step-status",

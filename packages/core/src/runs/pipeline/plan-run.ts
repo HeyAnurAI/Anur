@@ -65,6 +65,13 @@ export type Lane = {
 };
 
 export type TaskRun = {
+  /** Which plan, among several at once (Design - Several Plans). */
+  id?: string;
+  /**
+   * Its next step waits for a free run, since then: the host's runs are all in use. Plans
+   * waiting go in the order they began, longest first.
+   */
+  queued?: string | null;
   /** The tasks still to start, by heading path, in reading order; `waits` on one in progress. */
   left: Step[];
   /** The one running: its path, and when it was started, to find its chat. */
@@ -180,9 +187,12 @@ export function stepTasks(
     run = { ...run, asking: false, held: false };
   }
   if (run.current) {
-    const t = runOf(threads, run.current.path, run.current.since);
+    const cur = run.current;
+    const t = runOf(threads, cur.path, cur.since);
     // Not started yet, or its chat gone: wait, held or not.
     if (!t) return { run, start: null, earlier: done };
+    // Its run started: no longer waiting for a free one.
+    if (run.queued) run = { ...run, queued: null };
     // Working, a reply to a held step included: wait.
     if (t.busy || !t.action || t.action.state === "running")
       return { run, start: null, earlier: done };
@@ -195,7 +205,7 @@ export function stepTasks(
     done = [
       ...done,
       {
-        task: run.current.path.at(-1) ?? "",
+        task: cur.path.at(-1) ?? "",
         outcome: t.action.outcome?.kind ?? null,
         note: t.action.outcome?.note ?? t.action.detail,
         reply: t.lastReply ?? "",
@@ -352,6 +362,10 @@ function stepLanes(
     return stepTasks(out, threads, now, cap);
   }
   const waiting = running === 0 && after.some((l) => l.held || l.asking);
+  // Turned away earlier and every lane's next step started since: no longer waiting for a run.
+  const stillQueued =
+    !!run.queued && after.some((l) => !l.current && !l.held && !l.stopped && l.left.length > 0);
+  if (run.queued && !stillQueued) run = { ...run, queued: null };
   const changed =
     starts.length > 0 ||
     done !== before ||
@@ -501,6 +515,45 @@ export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
   return run.current && same(run.current.path, path) ? { ...run, held: true } : run;
 }
 
+/**
+ * A step whose start the host turned away, every run in use (Design - Several Plans): back at
+ * the front of its plan or lane, Go already given, and the plan waiting for a free run since
+ * it first waited.
+ */
+export function requeue(
+  run: TaskRun,
+  path: readonly string[],
+  now: string,
+  /** What the person said with Go, kept for when it starts. */
+  note?: string,
+): TaskRun {
+  const back: Step = { path: [...path], go: true, ...(note ? { note } : {}) };
+  const queued = run.queued ?? now;
+  if (run.together)
+    return {
+      ...run,
+      queued,
+      together: run.together.map((l) =>
+        l.current && same(l.current.path, path)
+          ? { ...l, current: null, left: [back, ...l.left] }
+          : l,
+      ),
+    };
+  return run.current && same(run.current.path, path)
+    ? { ...run, queued, current: null, left: [back, ...run.left] }
+    : run;
+}
+
+/** The steps a plan waiting for a free run would start next: its own, or each free lane's. */
+export function queuedNext(run: TaskRun): string[][] {
+  if (!run.queued) return [];
+  if (run.together)
+    return run.together.flatMap((l) =>
+      !l.current && !l.held && l.left[0] ? [l.left[0].path] : [],
+    );
+  return !run.current && run.left[0] ? [run.left[0].path] : [];
+}
+
 /** A change to the lane whose step waits at `path`, or the first that waits. */
 function inLane(run: TaskRun, path: readonly string[] | undefined, f: (l: Lane) => Lane): TaskRun {
   const lanes = run.together ?? [];
@@ -541,7 +594,16 @@ export type PlanLine = {
   path: string[];
   depth: number;
   state:
-    "todo" | "running" | "asks" | "needs" | "failed" | "limit" | "done" | "skipped" | "section";
+    | "todo"
+    | "running"
+    | "asks"
+    | "needs"
+    | "failed"
+    | "limit"
+    | "queued"
+    | "done"
+    | "skipped"
+    | "section";
   current: boolean;
   /** A usage limit stopped it (38.25): when it resets, null when unknown. */
   resets?: string | null;
@@ -555,6 +617,7 @@ export function planLines(
 ): PlanLine[] {
   const now = currents(run);
   const waits = stuck(run);
+  const next = queuedNext(run);
   const all = run.all ?? [
     ...now.map((c) => c.path),
     ...(run.together ?? []).flatMap((l) => l.left.map((x) => x.path)),
@@ -581,21 +644,23 @@ export function planLines(
     const busy = !!t && (t.busy || t.action?.state === "running");
     const state: PlanLine["state"] = wait?.asking
       ? "asks"
-      : current && (busy || (!t && !wait))
-        ? "running"
-        : current && wait && t?.action?.limit
-          ? "limit"
-          : current && wait
-            ? t?.action?.state === "failed" || t?.action?.outcome?.kind === "blocked"
-              ? "failed"
-              : "needs"
-            : status === "done"
-              ? "done"
-              : status === "cancelled"
-                ? "skipped"
-                : status === "blocked"
-                  ? "failed"
-                  : "todo";
+      : !current && next.some((q) => same(q, path))
+        ? "queued"
+        : current && (busy || (!t && !wait))
+          ? "running"
+          : current && wait && t?.action?.limit
+            ? "limit"
+            : current && wait
+              ? t?.action?.state === "failed" || t?.action?.outcome?.kind === "blocked"
+                ? "failed"
+                : "needs"
+              : status === "done"
+                ? "done"
+                : status === "cancelled"
+                  ? "skipped"
+                  : status === "blocked"
+                    ? "failed"
+                    : "todo";
     const depth = Math.max(0, path.length - 1 - base);
     lines.push(
       state === "limit"
@@ -639,7 +704,9 @@ export function planSummary(name: string, all: readonly PlanLine[]): string {
               ? step
               : ended === lines.length
                 ? "done"
-                : "";
+                : lines.some((l) => l.state === "queued")
+                  ? "Waits for a free run"
+                  : "";
   return [name, `${String(ended)} of ${String(lines.length)}`, how].filter(Boolean).join(" · ");
 }
 

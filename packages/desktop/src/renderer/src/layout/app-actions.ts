@@ -49,7 +49,9 @@ export function provideAppActions(own: {
                 ...(ask.text === null ? {} : { text: ask.text }),
                 ...(spec.target === "boxes"
                   ? { targets: targets.length ? targets : [...seen.picked] }
-                  : {}),
+                  : spec.names && targets.length
+                    ? { targets }
+                    : {}),
               },
             ]);
     if (done.ok) {

@@ -2194,6 +2194,11 @@ export const ipcContract = {
     }),
   },
   /** Start a thread on a section with its first message (3.5). */
+  /** Runs free now across this host, for a plan waiting for one (Design - Several Plans). */
+  "runs:free": {
+    request: z.object({}).strict(),
+    response: z.object({ free: z.number().int() }),
+  },
   "thread:start": {
     request: z
       .object({
@@ -2248,11 +2253,15 @@ export const ipcContract = {
         fromAction: z
           .object({ thread: z.string().max(200), action: z.string().max(200) })
           .optional(),
+        /** A plan's step (Design - Several Plans): it waits while every run is in use. */
+        capped: z.boolean().optional(),
       })
       .strict(),
     response: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("started"), thread: ThreadView }),
       z.object({ kind: z.literal("refused"), reason: z.string() }),
+      /** Every run in use: a plan's step waits for a free one. */
+      z.object({ kind: z.literal("waits") }),
     ]),
   },
   /** Send the next message in a thread. */
