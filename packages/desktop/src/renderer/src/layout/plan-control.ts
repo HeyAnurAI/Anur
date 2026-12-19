@@ -2,6 +2,7 @@ import { next, samePath, tasksUnder, type EarlierStep, type SectionTree } from "
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
   addSteps,
+  dropSteps,
   currents,
   fromHere,
   going,
@@ -154,6 +155,32 @@ export function tick(
   if (!run || run.ended || (run.doc && run.doc !== o.doc)) return none;
   const fresh = !run.done?.length && !currents(run).length && !run.together;
   const tree = o.tree;
+  // A task marked ❌ while the plan runs, or a box above it, is left out before it starts.
+  const cancelled = (tree?.sections ?? []).filter((s) => s.marks?.status === "cancelled");
+  const cut = cancelled.length
+    ? dropSteps(run, (p) =>
+        cancelled.some(
+          (c) => c.path.length <= p.length && samePath(c.path, p.slice(0, c.path.length)),
+        ),
+      )
+    : run;
+  if (cut !== run) {
+    const before = [...run.left, ...(run.together ?? []).flatMap((l) => l.left)];
+    const after = [...cut.left, ...(cut.together ?? []).flatMap((l) => l.left)];
+    const names = before
+      .filter((s) => !after.includes(s))
+      .map((s) => `“${s.path.at(-1) ?? ""}”`)
+      .join(", ");
+    return {
+      ...none,
+      fresh,
+      changed: true,
+      run: cut,
+      says: [
+        `${names} ${before.length - after.length === 1 ? "is" : "are"} cancelled, so the plan goes on without ${before.length - after.length === 1 ? "it" : "them"}.`,
+      ],
+    };
+  }
   // Tasks a running step added under its own box run after it (38.20).
   // As the plan would take them: cancelled branches cut (no lane inside one).
   const grown = tree

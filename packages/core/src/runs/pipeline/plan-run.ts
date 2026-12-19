@@ -461,6 +461,18 @@ export function addSteps(run: TaskRun, under: (path: string[]) => Step[]): TaskR
   return { ...run, left: [...add, ...run.left], all: [...all, ...add.map((s) => s.path)] };
 }
 
+/** Steps still to start that `out` says go, a lane's too: a task marked ❌ while the plan runs. */
+export function dropSteps(run: TaskRun, out: (path: readonly string[]) => boolean): TaskRun {
+  const keep = (l: readonly Step[]) => l.filter((s) => !out(s.path));
+  const left = keep(run.left);
+  const together = run.together?.map((l) => ({ ...l, left: keep(l.left) }));
+  const same =
+    left.length === run.left.length &&
+    (run.together ?? []).every((l, i) => l.left.length === together?.[i]?.left.length);
+  if (same) return run;
+  return { ...run, left, ...(together ? { together } : {}) };
+}
+
 /** A step whose start was refused holds there, never waiting on a chat that won't come. */
 export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
   if (run.together)
