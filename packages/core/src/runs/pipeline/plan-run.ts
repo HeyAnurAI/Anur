@@ -421,8 +421,8 @@ export function passStep(
     : run.current?.path;
   if (!at) return run;
   const step: EarlierStep = {
+    // No path: a skip's line reads skipped from its ❌, never as nothing to do.
     task: at.at(-1) ?? "",
-    path: [...at],
     outcome: how === "done" ? "done" : "nothing",
     note: note || (how === "done" ? "Done by hand." : "Skipped."),
     reply: "",
@@ -625,10 +625,10 @@ export function planLines(
                 ? "done"
                 : status === "cancelled" || cut(path)
                   ? "skipped"
-                  : status === "blocked"
-                    ? "failed"
-                    : idle.some((d) => d.path && same(d.path, path))
-                      ? "done"
+                  : idle.some((d) => d.path && same(d.path, path))
+                    ? "done"
+                    : status === "blocked"
+                      ? "failed"
                       : "todo";
     const depth = Math.max(0, path.length - 1 - base);
     lines.push(
@@ -713,5 +713,6 @@ export function remap(run: TaskRun, to: (path: readonly string[]) => string[] | 
         }
       : {}),
     ...(run.check ? { check: run.check.map(step) } : {}),
+    ...(run.done ? { done: run.done.map((d) => (d.path ? { ...d, path: at(d.path) } : d)) } : {}),
   };
 }

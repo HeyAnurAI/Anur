@@ -251,6 +251,28 @@ describe("a step that found nothing to do (2026-12-19)", () => {
     expect(planSummary("Week", lines)).toBe("Week · 2 of 2 · done");
   });
 
+  it("counts a ⛔ step that found nothing to do as through too, and keeps it through a rename", () => {
+    const blocked = { ...plan, left: [{ path: reply }] };
+    const a = stepTasks(blocked, [], T).run as TaskRun;
+    const none = run(reply, {
+      state: "done",
+      detail: "",
+      ask: null,
+      outcome: { kind: "nothing", note: "", send: null },
+    });
+    const b = stepTasks(a, [none], T).run as TaskRun;
+    const marked = buildSectionTree(doc.replace("customers ◌", "customers ⛔"), {
+      fileName: "Plan.md",
+    }).sections;
+    expect(planLines(b, marked, [none])[0]?.state).toBe("done");
+    const renamed = ["Plan", "Week", "Reply to buyers"];
+    const moved = remap(b, (p) => (p.join("/") === reply.join("/") ? renamed : null));
+    const after = buildSectionTree(doc.replace("Reply to customers", "Reply to buyers"), {
+      fileName: "Plan.md",
+    }).sections;
+    expect(planLines(moved, after, [])[0]?.state).toBe("done");
+  });
+
   it("a skipped step still reads skipped", () => {
     const a = stepTasks(plan, [], T).run as TaskRun;
     const held = { ...a, held: true };
