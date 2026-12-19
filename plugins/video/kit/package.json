@@ -1,0 +1,20 @@
+{
+  "name": "anur-video-kit",
+  "private": true,
+  "type": "module",
+  "description": "Draws the Video plugin's scenes: a script and its timings in, an MP4 out.",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "sample": "node render.mjs sample.json out/sample.mp4"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.549",
+    "@remotion/cli": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "4.0.549",
+    "typescript": "^5.9.0"
+  }
+}

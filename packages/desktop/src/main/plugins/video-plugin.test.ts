@@ -5,7 +5,13 @@ import { PanelPieces, type PanelPiece, type PluginContext } from "@anur/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { captions } from "../../../../../plugins/video/src/captions.ts";
 import { activate, type Needs } from "../../../../../plugins/video/src/index.ts";
-import { joinWavs, timeline, wavSeconds } from "../../../../../plugins/video/src/narration.ts";
+import {
+  joinWavs,
+  spread,
+  timeline,
+  trimQuiet,
+  wavSeconds,
+} from "../../../../../plugins/video/src/narration.ts";
 import {
   checkScript,
   clearSceneKinds,
@@ -225,7 +231,7 @@ function host(settings: Record<string, string | boolean> = {}) {
   return { ctx, panels, statuses, runs, last, texts, has, buttons, setPage };
 }
 
-/** Needs that work: a script as given, a second of voice per chunk, a render that writes the file. */
+/** Needs that work: a script as given, a second of voice per beat, a render that writes the file. */
 function needs(over: Partial<Needs> = {}): Needs & { proposals: unknown[] } {
   const proposals: unknown[] = [];
   return {
@@ -268,6 +274,41 @@ const files = (dir: string) => {
   }
 };
 
+describe("a beat spoken whole", () => {
+  it("loses the quiet around it, and shares its length among its chunks", () => {
+    // 16-bit, 1000 samples a second: half a second quiet, one loud, most of a second quiet.
+    const samples = new Int16Array(2400);
+    samples.fill(9000, 500, 1500);
+    const bytes = new Uint8Array(44 + samples.byteLength);
+    const v = new DataView(bytes.buffer);
+    const put = (at: number, t: string) => {
+      for (let i = 0; i < 4; i++) bytes[at + i] = t.charCodeAt(i);
+    };
+    put(0, "RIFF");
+    v.setUint32(4, bytes.length - 8, true);
+    put(8, "WAVE");
+    put(12, "fmt ");
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, 1000, true);
+    v.setUint32(28, 2000, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    put(36, "data");
+    v.setUint32(40, samples.byteLength, true);
+    bytes.set(new Uint8Array(samples.buffer), 44);
+    expect(wavSeconds(bytes)).toBeCloseTo(2.4);
+    expect(wavSeconds(trimQuiet(bytes))).toBeCloseTo(1.12);
+    // All quiet: left as it was, never emptied.
+    const quiet = bytes.slice();
+    quiet.fill(0, 44);
+    expect(wavSeconds(trimQuiet(quiet))).toBeCloseTo(2.4);
+    // Twice the letters, twice the time.
+    expect(spread(["one", "twotwo"], 3)).toEqual([1, 2]);
+  });
+});
+
 describe("the video plugin's panel", () => {
   it("makes a video of the page in front: ready, making, then done with its files", async () => {
     const h = host();
@@ -284,7 +325,7 @@ describe("the video plugin's panel", () => {
     });
     expect(n.proposals).toEqual([{ page: "plans/Onboarding Plan.md", text: DOC, seconds: 15 }]);
     expect(h.panels.some((x) => x.some((y) => y.type === "steps"))).toBe(true);
-    expect(h.statuses).toContain("Video: voicing 2 of 3");
+    expect(h.statuses).toContain("Video: voicing 2 of 2");
     expect(h.statuses.at(-1)).toBeNull();
     const dir = path.join(base, "Team Space");
     expect(files(dir).map((f) => f.replace(/ \d{4}-\d\d-\d\d \d{4}/, ""))).toEqual([
@@ -339,7 +380,7 @@ describe("the video plugin's panel", () => {
       const p = activate(h.ctx, { needs: n, base });
       await p.actions?.make?.();
       await vi.waitFor(() => {
-        expect(h.statuses.at(-1)).toMatch(at === "voicing" ? /voicing 1 of 3/ : /drawing/);
+        expect(h.statuses.at(-1)).toMatch(at === "voicing" ? /voicing 1 of 2/ : /drawing/);
       });
       await p.actions?.stop?.();
       expect(h.buttons()).toEqual(["Make video"]);

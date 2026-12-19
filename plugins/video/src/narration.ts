@@ -1,7 +1,8 @@
 /**
- * Narration's timing. Anur's voice gives one WAV per line and no word timings,
- * so each chunk is spoken on its own and its WAV's length is its time on screen.
- * Pure: bytes in, bytes and seconds out.
+ * Narration's timing. Anur's voice gives one WAV per line and no word timings.
+ * A beat is spoken whole, so it sounds like one sentence, and its length is
+ * shared among its chunks by how much each says. Pure: bytes in, bytes and
+ * seconds out.
  */
 import { WORDS_PER_SECOND, words, type Beat } from "./script.ts";
 
@@ -60,6 +61,72 @@ export function wavSeconds(bytes: Uint8Array): number {
 /** The pauses narration leaves: between chunks of a beat, and between beats. */
 export type Gaps = { chunk: number; beat: number };
 export const GAPS: Gaps = { chunk: 0.25, beat: 0.6 };
+/** Spoken whole, a beat has its own pauses inside: only the one between beats is added. */
+export const SPOKEN_GAPS: Gaps = { chunk: 0, beat: 0.6 };
+
+/** A WAV file from a format block and its samples, in order. */
+function writeWav(fmtChunk: Uint8Array, parts: Uint8Array[]): Uint8Array {
+  const dataSize = parts.reduce((n, p) => n + p.length, 0);
+  const fmtSize = fmtChunk.length;
+  const out = new Uint8Array(12 + 8 + fmtSize + (fmtSize % 2) + 8 + dataSize);
+  const v = new DataView(out.buffer);
+  const put = (at: number, s: string) => {
+    for (let i = 0; i < 4; i++) out[at + i] = s.charCodeAt(i);
+  };
+  put(0, "RIFF");
+  v.setUint32(4, out.length - 8, true);
+  put(8, "WAVE");
+  put(12, "fmt ");
+  v.setUint32(16, fmtSize, true);
+  out.set(fmtChunk, 20);
+  let at = 20 + fmtSize + (fmtSize % 2);
+  put(at, "data");
+  v.setUint32(at + 4, dataSize, true);
+  at += 8;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/**
+ * A line without the quiet before and after it, but for `keep` seconds each
+ * side: the voice leaves most of a second after every line. 16-bit and float
+ * sound only; any other comes back as it was.
+ */
+export function trimQuiet(bytes: Uint8Array, keep = 0.06): Uint8Array {
+  const w = readWav(bytes);
+  const { blockAlign, bitsPerSample, format, sampleRate } = w.fmt;
+  const v = new DataView(w.data.buffer, w.data.byteOffset, w.data.byteLength);
+  const pcm16 = (format === 1 || format === 0xfffe) && bitsPerSample === 16;
+  const float = format === 3 && bitsPerSample === 32;
+  if (!pcm16 && !float) return bytes;
+  const frames = w.data.length / blockAlign;
+  // Louder than a hundredth of full scale, on any channel.
+  const loud = (f: number) => {
+    for (let at = f * blockAlign; at < (f + 1) * blockAlign; at += bitsPerSample / 8)
+      if (Math.abs(pcm16 ? v.getInt16(at, true) / 32768 : v.getFloat32(at, true)) > 0.01)
+        return true;
+    return false;
+  };
+  let from = 0;
+  while (from < frames && !loud(from)) from++;
+  if (from === frames) return bytes;
+  let to = frames - 1;
+  while (to > from && !loud(to)) to--;
+  const pad = Math.round(keep * sampleRate);
+  const a = Math.max(0, from - pad);
+  const b = Math.min(frames, to + 1 + pad);
+  return writeWav(w.fmtChunk, [w.data.subarray(a * blockAlign, b * blockAlign)]);
+}
+
+/** A beat's spoken length shared among its chunks, by the letters each has. */
+export function spread(chunks: string[], seconds: number): number[] {
+  const sizes = chunks.map((c) => Math.max(1, c.replace(/[^\p{L}\p{N}]/gu, "").length));
+  const all = sizes.reduce((n, x) => n + x, 0);
+  return sizes.map((x) => (seconds * x) / all);
+}
 
 const sameFormat = (a: WavFormat, b: WavFormat) =>
   a.format === b.format &&
@@ -87,28 +154,7 @@ export function joinWavs(beats: Uint8Array[][], gaps: Gaps = GAPS): Uint8Array {
       parts.push(w.data);
     });
   });
-  const dataSize = parts.reduce((n, p) => n + p.length, 0);
-  const fmtSize = first.fmtChunk.length;
-  const out = new Uint8Array(12 + 8 + fmtSize + (fmtSize % 2) + 8 + dataSize);
-  const v = new DataView(out.buffer);
-  const put = (at: number, s: string) => {
-    for (let i = 0; i < 4; i++) out[at + i] = s.charCodeAt(i);
-  };
-  put(0, "RIFF");
-  v.setUint32(4, out.length - 8, true);
-  put(8, "WAVE");
-  put(12, "fmt ");
-  v.setUint32(16, fmtSize, true);
-  out.set(first.fmtChunk, 20);
-  let at = 20 + fmtSize + (fmtSize % 2);
-  put(at, "data");
-  v.setUint32(at + 4, dataSize, true);
-  at += 8;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
-  }
-  return out;
+  return writeWav(first.fmtChunk, parts);
 }
 
 export type Span = { start: number; end: number };

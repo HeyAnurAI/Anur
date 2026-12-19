@@ -14,7 +14,19 @@ import type {
   PluginPage,
 } from "../../../packages/core/src/index.ts";
 import { captions } from "./captions.ts";
-import { joinWavs, timeline, wavSeconds, type Timeline } from "./narration.ts";
+import {
+  GAPS,
+  joinWavs,
+  SPOKEN_GAPS,
+  spread,
+  timeline,
+  trimQuiet,
+  wavSeconds,
+  type Timeline,
+} from "./narration.ts";
+import { readAnswer, scriptPrompt } from "./propose.ts";
+import { kitMissing, renderWithKit } from "./render.ts";
+import { registerKinds } from "./scenes.ts";
 import { checkScript, type Script } from "./script.ts";
 import {
   beside,
@@ -43,7 +55,7 @@ export type RenderJob = {
   signal: AbortSignal;
 };
 
-/** What this plugin needs from Anur that the plugin contract doesn't give yet. */
+/** What a video is made with: Anur's voice, the person's agent and the video maker. Tests bring their own. */
 export type Needs = {
   /** One line spoken as a WAV, or null when the voice is off. */
   speak(text: string): Promise<Uint8Array | null>;
@@ -52,20 +64,27 @@ export type Needs = {
   propose(input: ProposeInput): Promise<unknown>;
   /** Writes the MP4 at `out`. */
   render(job: RenderJob): Promise<void>;
+  /** Why a video can't be drawn here, as a sentence; null when it can. */
+  renderReady?(): Promise<string | null>;
 };
 
-const NEEDS = ["speak", "voiceReady", "propose", "render"] as const;
+/** A script's wait for the agent: a long doc and a three-minute video take a while. */
+const ASK_MS = 240_000;
 
-/** The abilities the host's context has, by the names `Needs` gives them. */
-export function needsFrom(ctx: PluginContext): Partial<Needs> {
-  const c = ctx as unknown as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const k of NEEDS) {
-    const f = c[k];
-    if (typeof f === "function")
-      out[k] = (...args: unknown[]) => (f as (...a: unknown[]) => unknown).apply(ctx, args);
-  }
-  return out;
+/** What a video is made with in the app: the context's voice and agent, and the video maker on this Mac. */
+export function needsFrom(ctx: PluginContext): Needs {
+  return {
+    speak: (text) => ctx.voice.speak(text),
+    voiceReady: () => ctx.voice.ready(),
+    propose: async (input) => {
+      const answer = await ctx.ask(scriptPrompt(input), { timeoutMs: ASK_MS });
+      if (answer === null)
+        throw new Error("your agent didn't answer. Check it's connected, then try again.");
+      return readAnswer(answer);
+    },
+    render: renderWithKit(),
+    renderReady: () => kitMissing(),
+  };
 }
 
 type View =
@@ -83,7 +102,7 @@ type View =
 /** A sentence to show the person, not a fault. */
 class Said extends Error {}
 
-/** The chunk being voiced, counted from 1, and how many there are. */
+/** The beat being voiced, counted from 1, and how many there are. */
 const speaking = ([done, of]: [number, number]) => [Math.min(done + 1, of), of];
 
 type Step = Extract<PanelPiece, { type: "steps" }>["steps"][number];
@@ -95,6 +114,7 @@ export function activate(
   opts: { needs?: Partial<Needs>; base?: string } = {},
 ): PluginInstance {
   const needs = opts.needs ?? needsFrom(ctx);
+  registerKinds();
   const folder = videoFolder(opts.base ?? defaultBase(), ctx.folder);
   let view: View = { at: "ready" };
   let notes: string[] = [];
@@ -199,7 +219,7 @@ export function activate(
         ? { type: "text", label: "Of the page in front", value: cut(pageName(page.path), 400) }
         : { type: "text", value: "Open a page to make a video of it." },
       { type: "setting", key: "length" },
-      { type: "setting", key: "narration" },
+      { type: "setting", key: "narration", needs: "voice" },
       ...cant.map((c): PanelPiece => ({ type: "text", value: c })),
       ...(page && cant.length === 0
         ? [
@@ -270,6 +290,8 @@ export function activate(
         throw new Said("Anur's voice is off. Turn it on, or turn Narration off.");
       const render = needs.render;
       if (!render) throw new Said("Anur can't draw videos here yet.");
+      const cant = await needs.renderReady?.();
+      if (cant) throw new Said(cant);
       show();
       const seconds = Number(ctx.setting<string>("length")) || 15;
       const script = "script" in from ? from.script : await propose(from.page, seconds, signal);
@@ -282,26 +304,25 @@ export function activate(
         if (!speak)
           throw new Said("Anur's voice isn't here yet. Turn Narration off for a silent video.");
         making.step = 1;
-        making.voiced = [0, script.beats.reduce((n, b) => n + b.chunks.length, 0)];
+        making.voiced = [0, script.beats.length];
         show();
+        // A beat is spoken whole, as one sentence; its chunks share its length.
         const wavs: Uint8Array[][] = [];
+        lengths = [];
         for (const beat of script.beats) {
-          const said: Uint8Array[] = [];
-          for (const chunk of beat.chunks) {
-            const wav = await speak(chunk);
-            stopped();
-            if (!wav)
-              throw new Said("Anur's voice went off while voicing. Turn it on and make it again.");
-            said.push(wav);
-            making.voiced = [making.voiced[0] + 1, making.voiced[1]];
-            show();
-          }
-          wavs.push(said);
+          const wav = await speak(beat.say);
+          stopped();
+          if (!wav)
+            throw new Said("Anur's voice went off while voicing. Turn it on and make it again.");
+          const line = trimQuiet(wav);
+          wavs.push([line]);
+          lengths.push(spread(beat.chunks, wavSeconds(line)));
+          making.voiced = [making.voiced[0] + 1, making.voiced[1]];
+          show();
         }
-        lengths = wavs.map((b) => b.map(wavSeconds));
-        audio = joinWavs(wavs);
+        audio = joinWavs(wavs, SPOKEN_GAPS);
       }
-      const t = timeline(script.beats, lengths);
+      const t = timeline(script.beats, lengths, narration ? SPOKEN_GAPS : GAPS);
 
       await mkdir(folder, { recursive: true });
       temp = await mkdtemp(path.join(folder, ".making-"));

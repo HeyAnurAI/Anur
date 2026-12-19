@@ -1,0 +1,53 @@
+/**
+ * What the person's agent is asked for a script, and its answer read back as
+ * JSON. The scene kinds reach the agent only here, in the one question a
+ * video asks; no chat carries them.
+ */
+import { catalogue } from "./scenes.ts";
+import { wordsFor } from "./script.ts";
+
+/** The most of a doc sent to the agent, in characters. */
+export const MAX_DOC_CHARS = 24_000;
+
+const SHAPE = `{"version":1,"title":"2 to 6 words","understanding":{"idea":"the one idea, in a sentence","parts":[{"id":"a","name":"1 to 3 words"}],"relations":[{"from":"a","to":"b","how":"a few words"}],"mistaken":"what people get wrong about it"},"beats":[{"id":"b1","say":"one spoken sentence","chunks":["the same words","cut into three","short pieces"]}],"scenes":{"b1":{"kind":"..."}}}`;
+
+/** The question for a video of `seconds` about a page; `problems` when its last script was refused. */
+export function scriptPrompt(input: {
+  page: string;
+  text: string;
+  seconds: number;
+  problems?: string[];
+}): string {
+  const fix = input.problems?.length
+    ? `\nYour last script was refused. Fix these:\n${input.problems.map((p) => `- ${p}`).join("\n")}\n`
+    : "";
+  return `Write the script for a ${String(input.seconds)}-second video that explains the document below to someone who hasn't read it. Explain what it means; never read it aloud.
+
+Return only JSON, in this shape:
+${SHAPE}
+
+- Fill "understanding" first: every beat and scene comes from it.
+- At most ${String(wordsFor(input.seconds))} spoken words in all, plain spoken English, in your own words: no sentence from the document. Say numbers as people say them.
+- A beat is one sentence in three chunks, and has one scene. The scene changes once on each chunk, in the order its fields are listed.
+- Pick each scene's kind by what its beat means. Where the document has a concrete example, play it out.
+- Text on screen is a few words: each field's limit is in characters.
+
+Scene kinds:
+${catalogue()}
+${fix}
+Document (${input.page}):
+${input.text.slice(0, MAX_DOC_CHARS)}`;
+}
+
+/** The JSON in an agent's answer, whatever it wrote around it; null when there is none. */
+export function readAnswer(answer: string | null): unknown {
+  if (!answer) return null;
+  const from = answer.indexOf("{");
+  const to = answer.lastIndexOf("}");
+  if (from < 0 || to <= from) return null;
+  try {
+    return JSON.parse(answer.slice(from, to + 1)) as unknown;
+  } catch {
+    return null;
+  }
+}
