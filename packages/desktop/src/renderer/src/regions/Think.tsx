@@ -21,6 +21,7 @@ import {
   type SectionNode,
   type SectionTree,
   next,
+  sectionText,
   tasksUnder,
 } from "@anur/core";
 import { aboutName, RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
@@ -91,6 +92,7 @@ import { checkState } from "../layout/check-state.ts";
 import {
   canExecute,
   fromHere,
+  goStep,
   idle,
   passStep,
   planLines,
@@ -101,7 +103,7 @@ import {
   useTaskRun,
   type TaskRun,
 } from "../layout/task-run.ts";
-import { PlanBar, StepControls } from "./PlanBar.tsx";
+import { AskCard, PlanBar, StepControls } from "./PlanBar.tsx";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
@@ -1210,7 +1212,7 @@ export function Think({
           );
           return;
         }
-        const left = steps.map((s) => ({ path: s.path, waits: s.waits }));
+        const left = steps.map((s) => ({ path: s.path, waits: s.waits, ask: s.ask }));
         taskRun.set(
           going
             ? {
@@ -1237,9 +1239,27 @@ export function Think({
   useEffect(() => {
     // Only on its own doc, where its chats and boxes are; a finished one waits for the next.
     if (!tasksNow || tasksNow.ended || (tasksNow.doc && tasksNow.doc !== docPath)) return;
+    // An Ask me step whose box is gone (renamed or deleted): passed by, said on the map.
+    const asked = tasksNow.asking ? tasksNow.current?.path : undefined;
+    if (asked && tree && !tree.sections.some((s) => samePath(s.path, asked))) {
+      window.dispatchEvent(
+        new CustomEvent("anur:map-note", {
+          detail: `“${asked.at(-1) ?? ""}” is gone from the map, so the plan went on without it.`,
+        }),
+      );
+      taskRun.set(passStep(tasksNow, "skipped", "Its box is gone."));
+      return;
+    }
     const step = stepTasks(tasksNow, threads, new Date().toISOString());
     if (step.run === tasksNow) return;
     taskRun.set(step.run);
+    // Stopped before an Ask me step (38.22): said where the person looks, map and voice.
+    if (step.run?.asking && !tasksNow.asking && step.run.current)
+      window.dispatchEvent(
+        new CustomEvent("anur:map-note", {
+          detail: `“${step.run.current.path.at(-1) ?? ""}” asks you first: Go or Skip in its panel.`,
+        }),
+      );
     const path = step.start;
     if (!path) return;
     const node = tree?.sections.find((x) => samePath(x.path, path));
@@ -1248,7 +1268,7 @@ export function Think({
       return;
     }
     void start(
-      "-",
+      step.note ?? "-",
       "build",
       undefined,
       { index: node.index, path: node.path },
@@ -1322,7 +1342,7 @@ export function Think({
           return { ok: true, says: "Stopped the plan" };
         },
         "step.retry": () => {
-          const why = heldWhy();
+          const why = taskRun.get()?.asking ? "It hasn't run yet: say go." : heldWhy();
           if (why) return { ok: false, why };
           retryHeld();
           return { ok: true, says: "Running the step again" };
@@ -1333,14 +1353,22 @@ export function Think({
           passHeld("skipped", call.text?.trim() ?? "");
           return { ok: true, says: "Skipped the step" };
         },
+        "step.go": (call) => {
+          const run = taskRun.get();
+          if (!run?.asking) return { ok: false, why: "No step is waiting for a Go." };
+          if (run.doc && run.doc !== docPath)
+            return { ok: false, why: `Open ${run.doc} to answer its waiting step.` };
+          taskRun.set(goStep(run, call.text?.trim() ?? ""));
+          return { ok: true, says: `Running ${run.current?.path.at(-1) ?? "it"}` };
+        },
         "step.done": (call) => {
-          const why = heldWhy();
+          const why = taskRun.get()?.asking ? "It hasn't run yet: say go, or skip it." : heldWhy();
           if (why) return { ok: false, why };
           passHeld("done", call.text?.trim() ?? "");
           return { ok: true, says: "Marked the step done" };
         },
       }),
-    [stopPlan, retryHeld, passHeld, heldWhy],
+    [stopPlan, retryHeld, passHeld, heldWhy, docPath],
   );
   // Run from here (38.10): a task and every task after it in its plan, to the plan's end.
   useEffect(() => {
@@ -1402,6 +1430,29 @@ export function Think({
           if (t) openChat(t.id);
         }}
         onStop={stopPlan}
+      />
+    );
+  };
+
+  /** An Ask me step stopped before it (38.22): its card, in the plan's chats and on its box. */
+  const askCard = (run: TaskRun | null) => {
+    if (!run?.asking || !run.current || !tree || (run.doc && run.doc !== docPath)) return null;
+    const at = run.current.path;
+    const node = tree.sections.find((s) => samePath(s.path, at));
+    if (!node) return null;
+    return (
+      <AskCard
+        key={at.join("\u0000")}
+        task={at.at(-1) ?? ""}
+        text={sectionText(docText(), tree, node)}
+        earlier={(run.done ?? []).slice(-3).map((d) => `${d.task}: ${d.note}`)}
+        onGo={(note) => {
+          const now = taskRun.get();
+          if (now) taskRun.set(goStep(now, note));
+        }}
+        onSkip={(note) => {
+          passHeld("skipped", note);
+        }}
       />
     );
   };
@@ -2233,6 +2284,10 @@ export function Think({
       onSend: (m: string) => Promise<boolean>;
     }) => (
       <>
+        {/* An Ask me step on this box, stopped before it runs (38.22). */}
+        {tasksNow?.current && samePath(tasksNow.current.path, section.path)
+          ? askCard(tasksNow)
+          : null}
         {/* No agent on: only the way to turn one on, below. */}
         {webAgent || agentsOn?.length === 0 ? null : notConnected(newAgent)}
         {error ? <p className="think-error">{error}</p> : null}
@@ -2963,7 +3018,9 @@ export function Think({
                 </svg>
               </button>
             ) : null}
+            {planBar(tasksNow, thread) ? askCard(tasksNow) : null}
             {tasksNow?.held &&
+            !tasksNow.asking &&
             tasksNow.current &&
             thread.purpose === "build" &&
             !thread.busy &&

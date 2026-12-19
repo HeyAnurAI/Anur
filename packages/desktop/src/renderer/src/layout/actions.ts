@@ -378,6 +378,14 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "doc",
   },
   {
+    id: "step.go",
+    name: "Go",
+    does: "Run a plan's Ask me step that's waiting for the go-ahead, with any change in text the run gets first.",
+    target: "app",
+    says: ["go", "go ahead", "go ahead with it", "yes run it"],
+    changes: "doc",
+  },
+  {
     id: "box.execute",
     name: "Execute",
     does: 'Have the agent carry out a task, in a chat of its own: it does not wait, so another can be asked for at once. What the person adds about how, such as "only as a draft" or "don\'t send it", goes in text, in their words.',

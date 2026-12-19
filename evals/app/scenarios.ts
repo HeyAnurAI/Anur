@@ -519,6 +519,70 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-ask",
+    about:
+      "A plan stops before a task marked Ask me: nothing of it runs before Go, its card shows what it will do, and Go with a note runs it with the note (38.22)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch\n\n## Prep\n\n### Write the tagline ◌\n\nWrite Tagline.md in this folder: a one-line tagline for Anur, a desktop app where a doc and its mind map are one. The line alone.\n\n### Post the tagline ✋ ◌\n\nWrite Posted.md in this folder: the tagline from Tagline.md, word for word.\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      for (let n = 0; n < 120 && !/### Write the tagline ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      // Time it would take to start, had it not stopped.
+      await s.win.waitForTimeout(8000);
+      const before = await s.file();
+      const posted = await s.file("Posted.md").catch(() => null);
+      check(
+        "stopped",
+        before.includes("### Post the tagline ✋ ◌") && posted === null,
+        "Nothing of the Ask me task runs before Go",
+        { posted, before },
+      );
+      await s.select("Post the tagline");
+      await s.win.waitForTimeout(600);
+      const card = await s.win.evaluate(
+        () => document.querySelector(".ask-card")?.textContent ?? "",
+      );
+      check(
+        "card",
+        card.includes("Post the tagline") && card.includes("Posted.md") && card.includes("Go"),
+        "Its card shows the task and what it will do, with Go and Skip",
+        card,
+      );
+      await s.shot("asks");
+      await s.win.evaluate(() => {
+        document.querySelector<HTMLInputElement>(".ask-card .step-note")?.focus();
+      });
+      await s.typeText("Then add a second line: Alpha.");
+      await s.keys("Enter");
+      for (let n = 0; n < 120 && !/### Post the tagline ✋ ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      const out = (await s.file("Posted.md").catch(() => "")).trim();
+      // Without the frontmatter Anur may add to a file it sees.
+      const tagline = (await s.file("Tagline.md").catch(() => ""))
+        .replace(/^---\n[\s\S]*?\n---\n/, "")
+        .trim();
+      check(
+        "went",
+        after.includes("### Post the tagline ✋ ✅") &&
+          !!tagline &&
+          out.includes(tagline.split("\n")[0] ?? "") &&
+          /alpha/i.test(out),
+        "Go runs it, with the note given before Go",
+        { out, tagline },
+      );
+    },
+  },
+  {
     name: "run-nested",
     about:
       "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",
