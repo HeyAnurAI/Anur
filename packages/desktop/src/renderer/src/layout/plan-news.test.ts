@@ -29,16 +29,15 @@ describe("what a plan tells the person (38.24)", () => {
     const one = (state: PlanLine["state"], resets?: string) =>
       planNews("Launch", before, [line("Cover", state, true, resets)], false, at("Cover"))?.body;
     expect(one("failed")).toBe("Cover failed");
-    expect(one("asks")).toBe("Cover asks you before it runs");
     expect(one("limit", "2030-01-02T08:30:00Z")).toMatch(
       /^Cover hit the usage limit; the plan starts again at /,
     );
   });
 
   it("says every step that stopped at once, in one", () => {
-    const lanes = [line("Cover", "asks", true), line("Copy", "asks", true)];
+    const lanes = [line("Cover", "needs", true), line("Copy", "failed", true)];
     expect(planNews("Launch", before, lanes, false, at("Cover", "Copy"))?.body).toBe(
-      "Cover asks you before it runs · Copy asks you before it runs",
+      "Cover needs you · Copy failed",
     );
   });
 

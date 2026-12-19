@@ -387,15 +387,6 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "doc",
   },
   {
-    id: "step.go",
-    name: "Go",
-    does: "Run a plan's Ask me step that's waiting for the go-ahead, with any change in text the run gets first. With several plans waiting, name the step's box.",
-    target: "app",
-    names: true,
-    says: ["go", "go ahead", "go ahead with it", "yes run it"],
-    changes: "doc",
-  },
-  {
     id: "box.execute",
     name: "Execute",
     does: 'Have the agent carry out a task, in a chat of its own: it does not wait, so another can be asked for at once. What the person adds about how, such as "only as a draft" or "don\'t send it", goes in text, in their words.',
@@ -446,18 +437,6 @@ export const ACTIONS: readonly ActionSpec[] = [
       v("off", "one after another", "in order"),
     ],
     says: ["run {box} {value}", "run the tasks under {box} {value}", "make {box} run {value}"],
-    changes: "doc",
-  },
-  {
-    id: "box.ask",
-    name: "Ask me",
-    does: "A plan stops before this task and waits for the person's Go. Only a task takes it.",
-    target: "boxes",
-    values: [
-      v("on", "ask me", "ask me first", "check with me"),
-      v("off", "don't ask", "no need to ask"),
-    ],
-    says: ["{value} before {box}", "{value} on {box}"],
     changes: "doc",
   },
   {

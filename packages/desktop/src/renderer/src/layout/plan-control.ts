@@ -4,7 +4,6 @@ import {
   addSteps,
   currents,
   fromHere,
-  goStep,
   going,
   holdAt,
   holding,
@@ -90,7 +89,6 @@ export function executeBox(
   const left: Step[] = steps.map((s) => ({
     path: s.path,
     waits: s.waits,
-    ask: s.ask,
     ...(s.lane ? { lane: s.lane } : {}),
   }));
   // A task whose tool the agent has but can't use now stops it before it starts (38.26).
@@ -119,8 +117,7 @@ export function executeBox(
 }
 
 /**
- * The plan's next move (38.7): an Ask me step whose box is gone passed by, tasks a step added
- * taken in (38.20), then core's step. What starts, each with its box; a step whose box is gone
+ * The plan's next move (38.7): tasks a step added taken in (38.20), then core's step. What starts, each with its box; a step whose box is gone
  * holds the plan there, and a plain step whose box is gone ends it.
  */
 export function tick(
@@ -157,26 +154,14 @@ export function tick(
   if (!run || run.ended || (run.doc && run.doc !== o.doc)) return none;
   const fresh = !run.done?.length && !currents(run).length && !run.together;
   const tree = o.tree;
-  // An Ask me step whose box is gone (renamed or deleted): passed by, said on the map.
-  const gone = stuck(run).find(
-    (w) => w.asking && tree && !tree.sections.some((s) => samePath(s.path, w.path)),
-  );
-  if (gone)
-    return {
-      ...none,
-      fresh,
-      changed: true,
-      run: passStep(run, "skipped", "Its box is gone.", gone.path),
-      says: [`“${gone.path.at(-1) ?? ""}” is gone from the map, so the plan went on without it.`],
-    };
   // Tasks a running step added under its own box run after it (38.20).
-  // As the plan would take them: cancelled branches cut, Ask me kept (no lane inside one).
+  // As the plan would take them: cancelled branches cut (no lane inside one).
   const grown = tree
     ? addSteps(run, (p) =>
         next
           .plan(o.text(), tree, p)
           .filter((s) => !samePath(s.path, p))
-          .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask })),
+          .map((s) => ({ path: s.path, waits: s.waits })),
       )
     : run;
   if (grown !== run) return { ...none, fresh, changed: true, run: grown };
@@ -184,12 +169,6 @@ export function tick(
   if (step.run === run) return { ...none, fresh };
   let after = step.run;
   const says: Said = [];
-  // Stopped before an Ask me step (38.22): said where the person looks, map and voice.
-  const wasAsking = stuck(run).filter((w) => w.asking);
-  const asks = stuck(after).find(
-    (w) => w.asking && !wasAsking.some((x) => samePath(x.path, w.path)),
-  );
-  if (asks) says.push(`“${asks.path.at(-1) ?? ""}” asks you first: Go or Skip in its panel.`);
   const nodeOf = (p: readonly string[]) => tree?.sections.find((x) => samePath(x.path, p));
   // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
   const starts: { at: At; note?: string }[] = [];
@@ -231,7 +210,7 @@ export function adoptAdded(
   const left = next
     .plan(o.text, o.tree, at)
     .filter((s) => !samePath(s.path, at) && !holding(list, s.path, o.doc))
-    .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask }));
+    .map((s) => ({ path: s.path, waits: s.waits }));
   if (!left.length) return null;
   return { id: o.id, left, current: null, box: at, all: left.map((l) => l.path), doc: o.doc };
 }
@@ -294,21 +273,15 @@ export function runFromHere(
   };
 }
 
-/** Why a waiting step can't take this control now; null when it can (38.11, 38.22). */
+/** Why a waiting step can't take this control now; null when it can (38.11). */
 export function whyHeld(
   run: TaskRun | null,
-  kind: "retry" | "skip" | "done" | "go",
   path: readonly string[] | null | undefined,
   o: { doc: string | null; busy: (path: readonly string[]) => boolean },
 ): string | null {
-  // The step this control is for, among lanes held and asking at once (38.19).
-  const w = waitingAt(run, path, kind === "go" ? true : kind === "skip" ? undefined : false);
-  if (!run || !w) {
-    const any = waitingAt(run, path);
-    if (kind === "go") return "No step is waiting for a Go.";
-    if (any?.asking) return "It hasn't run yet: say go, or skip it.";
-    return "No step is waiting.";
-  }
+  // The step this control is for, among lanes held at once (38.19).
+  const w = waitingAt(run, path);
+  if (!run || !w) return "No step is waiting.";
   if (!o.doc || (run.doc && run.doc !== o.doc))
     return `Open ${run.doc ?? "its doc"} to answer its waiting step.`;
   if (o.busy(w.path)) return "Its chat is working; wait for it to finish.";
@@ -323,7 +296,7 @@ export function passed(
   path: readonly string[] | null | undefined,
   now: Date,
 ): { run: TaskRun; section: string[]; status: "done" | "cancelled"; result: string } | null {
-  const w = waitingAt(run, path, how === "done" ? false : undefined);
+  const w = waitingAt(run, path);
   if (!w) return null;
   return {
     run: passStep(run, how, note, w.path),
@@ -335,13 +308,8 @@ export function passed(
 
 /** Retry on a held step: the plan after, or null when none waits. */
 export function retried(run: TaskRun, path: readonly string[] | null | undefined) {
-  const w = waitingAt(run, path, false);
+  const w = waitingAt(run, path);
   return w ? retryStep(run, w.path) : null;
-}
-/** Go on an Ask me step, with what the person typed first: the plan after, or null. */
-export function goNow(run: TaskRun, note: string, path: readonly string[] | null | undefined) {
-  const w = waitingAt(run, path, true);
-  return w ? goStep(run, note, w.path) : null;
 }
 
 /**
@@ -396,6 +364,22 @@ export function keep(
   return { json: JSON.stringify({ run, ids: kept }), ids: kept };
 }
 
+/** A plan kept while stopped at an Ask me step (removed 2026-12-19): the step goes back first, to run. */
+function noAskMe(run: TaskRun): TaskRun {
+  type Lane = NonNullable<TaskRun["together"]>[number];
+  const go = <L extends Lane | TaskRun>(l: L): L => {
+    const old = l as L & { asking?: boolean };
+    if (!old.asking) return l;
+    const { asking: _, ...rest } = old;
+    const back = old.current
+      ? { left: [{ path: old.current.path }, ...old.left], current: null, held: false }
+      : {};
+    return { ...rest, ...back } as L;
+  };
+  const out = go(run);
+  return run.together ? { ...out, together: run.together.map(go) } : out;
+}
+
 /** A kept plan, its steps placed by ID on the doc as it is now; null when it can't be read. */
 export function restore(
   json: string,
@@ -410,7 +394,7 @@ export function restore(
   }
   const byId = new Map([...(ids ?? new Map<string, string>())].map(([p, id]) => [id, p]));
   return {
-    run: remap({ ...kept.run, doc }, (p) => {
+    run: remap({ ...noAskMe(kept.run), doc }, (p) => {
       const at = byId.get(kept.ids[key(p)] ?? "");
       return at ? at.split("\u0000") : null;
     }),
@@ -470,22 +454,17 @@ export function chatPlan(
 }
 
 /**
- * The plan a control acts on (Retry, Skip, I did it, Go): the one whose step it names, else the
+ * The plan a control acts on (Retry, Skip, I did it): the one whose step it names, else the
  * plan in front if a step of its waits, else the one plan with such a step.
  */
 export function controlPlan(
   list: readonly TaskRun[],
-  kind: "retry" | "skip" | "done" | "go",
   path: readonly string[] | null | undefined,
   front: TaskRun | null,
 ): TaskRun | null {
-  const asking = kind === "go" ? true : kind === "skip" ? undefined : false;
-  if (path)
-    return (
-      list.find((p) => waitingAt(p, path, asking)) ?? list.find((p) => waitingAt(p, path)) ?? null
-    );
-  if (front && waitingAt(front, null, asking)) return front;
-  const waiting = list.filter((p) => waitingAt(p, null, asking));
+  if (path) return list.find((p) => waitingAt(p, path)) ?? null;
+  if (front && waitingAt(front, null)) return front;
+  const waiting = list.filter((p) => waitingAt(p, null));
   return waiting.length === 1 ? (waiting[0] ?? null) : null;
 }
 
@@ -559,7 +538,6 @@ function takeIn(
     .map((s) => ({
       path: s.path,
       waits: s.waits,
-      ask: s.ask,
       ...(s.lane ? { lane: s.lane } : {}),
     }));
   // Its other tasks need their tools as Execute does (38.26): with one that can't start, not yet.
@@ -576,8 +554,7 @@ function takeIn(
   const lanes = under.map((p) => ({
     left: p.left,
     current: p.current,
-    // An Ask me step stopped at is `asking` alone in a lane: Go clears it, and a lane `held` too would never start again.
-    ...(p.asking ? { asking: true } : p.held ? { held: true } : {}),
+    ...(p.held ? { held: true } : {}),
   }));
   const queued = under.flatMap((p) => (p.queued ? [p.queued] : [])).sort()[0];
   const run: TaskRun = {

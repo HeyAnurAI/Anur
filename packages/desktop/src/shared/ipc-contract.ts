@@ -1939,9 +1939,8 @@ export const ipcContract = {
         due: DueDate.nullable().optional(),
         /** Its color on the map (36.3). */
         color: SectionColor.nullable().optional(),
-        /** Together ⇉ and Ask me ✋ (38.18). */
+        /** Together ⇉ (38.18). */
         together: z.literal("on").nullable().optional(),
-        ask: z.literal("on").nullable().optional(),
       })
       .strict(),
     response: z.object({ ok: z.boolean() }),

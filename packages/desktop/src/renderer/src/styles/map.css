@@ -169,7 +169,7 @@
   font-size: 15px;
   font-weight: 700;
 }
-/* Together ⇉ and Ask me ✋ (38.18): a glyph only, its name on hover. */
+/* Together ⇉ (38.18): a glyph only, its name on hover. */
 .map-run-sign {
   flex: none;
   color: var(--slate);
@@ -1042,11 +1042,11 @@
   background: none;
 }
 /* The text's own editor can't run beside a float, so its first line leaves the room itself. */
-.map-peek-small:not(:has(.map-peek-run, .map-peek-go)) > .map-peek-new:has(~ .map-peek-edit) {
+.map-peek-small:not(:has(.map-peek-run)) > .map-peek-new:has(~ .map-peek-edit) {
   /* Its height and its pixel down, taken back: it takes no room of its own. */
   margin-bottom: -19.75px;
 }
-.map-peek-small:not(:has(.map-peek-run, .map-peek-go)) .map-peek-edit .cm-content::before {
+.map-peek-small:not(:has(.map-peek-run)) .map-peek-edit .cm-content::before {
   float: right;
   width: 62px;
   height: 1.5em;
@@ -2367,22 +2367,6 @@
 }
 .map-peek-act.primary:hover {
   background: color-mix(in srgb, var(--ink) 85%, var(--sheet));
-}
-.map-peek-go .map-peek-acts {
-  margin: 8px 0 0;
-}
-/* Below New chat, which takes its own line over it. */
-.map-peek-small > .map-peek-go {
-  clear: both;
-}
-/* An Ask me step the plan stopped before (38.22): amber, as a step that needs you. */
-.map-box.waits-go {
-  border-color: var(--mark-progress);
-}
-.map-box.waits-go .map-run-sign {
-  padding: 1px 3px;
-  border-radius: 5px;
-  background: var(--amber-wash);
 }
 /* A plan's box, while it runs: how far on, "2 of 4" (38.23); under the box, so a short name keeps its width. */
 .map-roll {

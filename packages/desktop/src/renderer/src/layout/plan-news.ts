@@ -8,7 +8,6 @@ const same = (a: readonly string[], b: readonly string[]) => a.join("\u0000") ==
 
 function said(l: PlanLine): string {
   const step = l.path.at(-1) ?? "";
-  if (l.state === "asks") return `${step} asks you before it runs`;
   if (l.state === "needs") return `${step} needs you`;
   if (l.state === "failed") return `${step} failed`;
   return l.resets
@@ -18,7 +17,7 @@ function said(l: PlanLine): string {
 
 /**
  * What the person is told when a plan stops for them or ends (38.24, PRD § Being told):
- * steps newly waiting on them (`waiting`, the plan's held and asking steps), failed or limited,
+ * steps newly waiting on them (`waiting`, the plan's held steps), failed or limited,
  * all in one; or the plan done. Null when nothing new happened, so nothing is said twice.
  */
 export function planNews(

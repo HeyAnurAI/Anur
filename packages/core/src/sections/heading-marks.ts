@@ -46,10 +46,10 @@ const SIGN_STATUS: Record<string, SectionStatus> = {
 };
 /** How a plan runs at a box (38.18), signs picked by Harshit on 2026-12-17. */
 export const TOGETHER_SIGN = "⇉";
-export const ASK_SIGN = "✋";
-const SIGN_RUN: Record<string, "together" | "ask"> = {
+/** Ask me, removed 2026-12-19: read and dropped, so an old heading's words stay its own. */
+const RETIRED_SIGNS = ["✋"];
+const SIGN_RUN: Record<string, "together"> = {
   [TOGETHER_SIGN]: "together",
-  [ASK_SIGN]: "ask",
 };
 const SIGN_PRIORITY = Object.fromEntries(
   Object.entries(PRIORITY_SIGN).map(([k, v]) => [v, k as SectionPriority]),
@@ -72,6 +72,7 @@ const SIGN_COLOR = Object.fromEntries(
   Object.entries(COLOR_SIGN).map(([k, v]) => [v, k as NamedColor]),
 ) as Record<string, NamedColor>;
 const SIGNS = [
+  ...RETIRED_SIGNS,
   ...Object.keys(SIGN_RUN),
   ...Object.keys(SIGN_STATUS),
   ...Object.keys(SIGN_PRIORITY),
@@ -108,7 +109,10 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       const priority = SIGN_PRIORITY[sign];
       const color = SIGN_COLOR[sign];
       const run = SIGN_RUN[sign];
-      if (run && !marks[run]) marks[run] = "on";
+      if (RETIRED_SIGNS.includes(sign)) {
+        // Only before another mark, as Ask me was written; last, it is the person's own word.
+        if (Object.keys(marks).length === 0) break;
+      } else if (run && !marks[run]) marks[run] = "on";
       else if (status && !marks.status) marks.status = status;
       else if (priority && !marks.priority) marks.priority = priority;
       else if (color && !marks.color) marks.color = color;
@@ -162,7 +166,6 @@ export function ownerWritable(owner: string): boolean {
 export function marksText(marks: SectionMarks): string {
   return [
     marks.together ? TOGETHER_SIGN : undefined,
-    marks.ask ? ASK_SIGN : undefined,
     marks.status ? STATUS_SIGN[marks.status] : undefined,
     // An owner that wouldn't read back is left out, or its text would join the heading's name.
     marks.owner && ownerWritable(marks.owner)
@@ -239,10 +242,8 @@ export function marksEdit(text: string, s: SectionNode, patch: MarksPatch): Text
   const color = pick("color");
   const issue = pick("issue");
   const together = pick("together");
-  const ask = pick("ask");
   const next: SectionMarks = {
     ...(together ? { together } : {}),
-    ...(ask ? { ask } : {}),
     ...(status ? { status } : {}),
     ...(owner ? { owner } : {}),
     ...(priority ? { priority } : {}),

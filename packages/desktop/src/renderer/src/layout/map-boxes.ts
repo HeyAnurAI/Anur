@@ -970,14 +970,7 @@ export function mapBoxes({
     if (
       !i ||
       ((!m ||
-        (!m.status &&
-          !m.owner &&
-          !m.priority &&
-          !m.due &&
-          !m.color &&
-          !m.issue &&
-          !m.together &&
-          !m.ask)) &&
+        (!m.status && !m.owner && !m.priority && !m.due && !m.color && !m.issue && !m.together)) &&
         !ran &&
         !working)
     )
@@ -989,9 +982,8 @@ export function mapBoxes({
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.due ? dueRoom(dueLabel(m.due)) : 0) +
       (m?.status ? STATUS_ROOM : 0) +
-      // Together ⇉ and Ask me ✋ after its name (38.18).
+      // Together ⇉ after its name (38.18).
       (m?.together ? SIGN_ROOM : 0) +
-      (m?.ask ? SIGN_ROOM : 0) +
       issueRoom(m?.issue) +
       // A task's tool, after its name (31.3).
       (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +

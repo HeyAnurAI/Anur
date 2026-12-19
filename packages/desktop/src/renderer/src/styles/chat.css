@@ -3850,10 +3850,7 @@ a.md-link:hover {
   padding: 6px 6px 2px;
   color: var(--graphite);
 }
-.plan-asks .plan-line-mark {
-  color: var(--amber);
-}
-/* An Ask me step, stopped before it runs (38.22). */
+/* The check before start's card (38.26). */
 .ask-card {
   margin: 0 0 8px;
   padding: 10px 12px;

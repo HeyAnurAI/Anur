@@ -267,14 +267,9 @@ export function StylePanel({
         />
       ) : null}
       <h3>Plan</h3>
-      {/* How a plan runs here (38.18); Ask me stops before a task, so it's for tasks only. */}
+      {/* How a plan runs here (38.18). */}
       <div className="style-row" role="group" aria-label="Plan">
-        {(
-          [
-            ["together", "⇉", "Together", true],
-            ["ask", "✋", "Ask me", marks.every((m) => !!m.status || m.ask === "on")],
-          ] as const
-        ).map(([k, sign, label, can]) => {
+        {([["together", "⇉", "Together", true]] as const).map(([k, sign, label, can]) => {
           const on = shared(k) === "on";
           return (
             <button

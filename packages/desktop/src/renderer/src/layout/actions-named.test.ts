@@ -12,7 +12,7 @@ describe("A plan's actions may name a box (Design - Several Plans)", () => {
   });
 
   it("stays app-wide, so voice runs it at once, and tells the agent a box may be named", () => {
-    for (const id of ["plan.stop", "step.go", "step.retry", "step.skip", "step.done"]) {
+    for (const id of ["plan.stop", "step.retry", "step.skip", "step.done"]) {
       expect(actionById(id)).toMatchObject({ target: "app", names: true });
       expect(RUN_ACTION_DESCRIPTION).toContain(`${id} (boxes: optional)`);
     }

@@ -39,12 +39,10 @@ export type ToolProblem = {
  * goes on is the run pipeline's Next stage; each gets what the ones before it
  * made (33.4), through its Context stage.
  */
-/** A step still to run: Ask me stops before it (38.22) until Go, which may bring a note. */
+/** A step still to run, with what the person said for it when it was put back. */
 export type Step = {
   path: string[];
   waits?: boolean;
-  ask?: boolean;
-  go?: boolean;
   note?: string;
   /** Under a Together box (38.19): its lane. */
   lane?: { group: number; lane: number };
@@ -58,8 +56,6 @@ export type Lane = {
   current: Current | null;
   /** Its step ended needing the person or failed: this lane holds, the others run on. */
   held?: boolean;
-  /** Its step is an Ask me one, not started (38.22). */
-  asking?: boolean;
   /** The person stopped its run: the plan ends once the other lanes do. */
   stopped?: boolean;
 };
@@ -85,8 +81,6 @@ export type TaskRun = {
   all?: string[][];
   /** The current step ended waiting on the person or failed: the plan holds on it (38.11). */
   held?: boolean;
-  /** The current step is an Ask me one, not started: it waits for Go or Skip (38.22). */
-  asking?: boolean;
   /** Every step has run: the checklist shows it done until another plan starts. */
   ended?: boolean;
   /** The doc it runs in: it steps only while that doc is open. */
@@ -97,26 +91,20 @@ export type TaskRun = {
   check?: ToolProblem[] | null;
 };
 
-/** A step the plan stands at that waits on the person: held or asking, in order. */
-export function stuck(run: TaskRun | null): { path: string[]; asking: boolean }[] {
+/** The steps the plan stands at that wait on the person, in order. */
+export function stuck(run: TaskRun | null): { path: string[] }[] {
   if (!run) return [];
   if (run.together)
-    return run.together.flatMap((l) =>
-      l.current && (l.held || l.asking) ? [{ path: l.current.path, asking: !!l.asking }] : [],
-    );
-  return run.held && run.current ? [{ path: run.current.path, asking: !!run.asking }] : [];
+    return run.together.flatMap((l) => (l.current && l.held ? [{ path: l.current.path }] : []));
+  return run.held && run.current ? [{ path: run.current.path }] : [];
 }
 
 /** The waiting step a control acts on: the one at `path`, else the first (38.19). */
 export function waitingAt(
   run: TaskRun | null,
   path?: readonly string[] | null,
-  /** Only one asking first (Go), or only one held (Retry, I did it). */
-  asking?: boolean,
-): { path: string[]; asking: boolean } | undefined {
-  return stuck(run).find(
-    (w) => (!path || same(w.path, path)) && (asking === undefined || w.asking === asking),
-  );
+): { path: string[] } | undefined {
+  return stuck(run).find((w) => !path || same(w.path, path));
 }
 
 /** The steps under way now, one or one a lane, with when each started. */
@@ -153,7 +141,7 @@ export function limited(
   if (!run) return [];
   const held = [
     ...(run.together ?? []).flatMap((l) => (l.held && l.current ? [l.current] : [])),
-    ...(run.held && !run.asking && run.current ? [run.current] : []),
+    ...(run.held && run.current ? [run.current] : []),
   ];
   return held.flatMap((c) => {
     const limit = runOf(threads, c.path, c.since)?.action?.limit;
@@ -181,13 +169,6 @@ export function stepTasks(
   if (run.check?.length) return { run, start: null, earlier: run.done ?? [] };
   if (run.together) return stepLanes(run, run.together, threads, now, cap);
   let done = run.done ?? [];
-  if (run.asking && run.current) {
-    // Stopped before an Ask me step: nothing of it runs before Go. One the person ran
-    // themselves since (Execute on it) is their Go: the plan follows that run.
-    if (!runOf(threads, run.current.path, run.current.since))
-      return { run, start: null, earlier: done };
-    run = { ...run, asking: false, held: false };
-  }
   if (run.current) {
     const cur = run.current;
     const t = runOf(threads, cur.path, cur.since);
@@ -259,20 +240,6 @@ export function stepTasks(
         )
         .at(-1)
     : undefined;
-  // Ask me stops before it, unless a run of it is going already, which the plan waits on.
-  if (step.ask && !step.go && !live)
-    return {
-      run: {
-        ...run,
-        left,
-        current: { path: step.path, since: now },
-        held: true,
-        asking: true,
-        done,
-      },
-      start: null,
-      earlier: done,
-    };
   if (live)
     return {
       run: {
@@ -315,7 +282,6 @@ function stepLanes(
   const now1 = lanes.map((l): Lane => {
     if (!l.current || l.stopped) return l;
     const t = runOf(threads, l.current.path, l.current.since);
-    if (l.asking) return t ? { ...l, asking: false, held: false } : l;
     if (!t || t.busy || !t.action || t.action.state === "running") return l;
     if (t.action.state === "stopped") return { left: [], current: null, stopped: true };
     if (!next.goesOn(t.action) || (l.held && !t.action.outcome))
@@ -333,7 +299,7 @@ function stepLanes(
   });
   // Lanes whose step runs now, or was started and has no chat yet.
   running = now1.filter((l) => {
-    if (!l.current || l.held || l.asking || l.stopped) return false;
+    if (!l.current || l.held || l.stopped) return false;
     const t = runOf(threads, l.current.path, l.current.since);
     return !t || t.busy || !t.action || t.action.state === "running";
   }).length;
@@ -350,8 +316,6 @@ function stepLanes(
       running++;
       return { ...l, left: rest, current: { path: s.path, since: going.startedAt ?? now } };
     }
-    if (s.ask && !s.go)
-      return { ...l, left: rest, current: { path: s.path, since: now }, asking: true };
     if (running >= cap || capped) return l;
     running++;
     starts.push({ path: s.path, ...(s.note ? { note: s.note } : {}) });
@@ -363,7 +327,7 @@ function stepLanes(
     if (after.some((l) => l.stopped)) return { run: null, start: null, earlier: done };
     return stepTasks(out, threads, now, cap);
   }
-  const waiting = running === 0 && after.some((l) => l.held || l.asking);
+  const waiting = running === 0 && after.some((l) => l.held);
   // Turned away earlier and every lane's next step started since: no longer waiting for a run.
   const stillQueued =
     !!run.queued && after.some((l) => !l.current && !l.held && !l.stopped && l.left.length > 0);
@@ -391,21 +355,14 @@ export function fromHere(
     index: number;
     path: string[];
     waits: boolean;
-    ask?: boolean;
     lane?: { group: number; lane: number };
   }[],
   box: { index: number; path: readonly string[] },
   hasTasks: boolean,
 ): Step[] {
-  // The box asked for runs at once; an Ask me step after it still stops (38.22).
   const from = plan
     .filter((s) => s.index >= box.index)
-    .map((s) => ({
-      path: s.path,
-      waits: s.waits,
-      ask: !!s.ask && s.index !== box.index,
-      ...(s.lane ? { lane: s.lane } : {}),
-    }));
+    .map((s) => ({ path: s.path, waits: s.waits, ...(s.lane ? { lane: s.lane } : {}) }));
   const again = !hasTasks && !from.some((s) => same(s.path, box.path));
   return again ? [{ path: [...box.path], waits: false }, ...from] : from;
 }
@@ -442,7 +399,7 @@ export function retryStep(run: TaskRun, path?: readonly string[]): TaskRun {
         ? { ...l, left: [{ path: l.current.path }, ...l.left], current: null, held: false }
         : l,
     );
-  return run.current && !run.asking
+  return run.current
     ? { ...run, left: [{ path: run.current.path }, ...run.left], current: null, held: false }
     : run;
 }
@@ -468,14 +425,13 @@ export function passStep(
     reply: "",
   };
   if (run.together) {
-    const out = inLane(run, at, (l) => ({ ...l, current: null, held: false, asking: false }));
+    const out = inLane(run, at, (l) => ({ ...l, current: null, held: false }));
     return { ...out, done: [...(run.done ?? []), step] };
   }
   return {
     ...run,
     current: null,
     held: false,
-    asking: false,
     done: [...(run.done ?? []), step],
   };
 }
@@ -511,7 +467,7 @@ export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
     return {
       ...run,
       together: run.together.map((l) =>
-        l.current && same(l.current.path, path) && !l.asking ? { ...l, held: true } : l,
+        l.current && same(l.current.path, path) ? { ...l, held: true } : l,
       ),
     };
   return run.current && same(run.current.path, path) ? { ...run, held: true } : run;
@@ -519,17 +475,16 @@ export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
 
 /**
  * A step whose start the host turned away, every run in use (Design - Several Plans): back at
- * the front of its plan or lane, Go already given, and the plan waiting for a free run since
- * it first waited.
+ * the front of its plan or lane, and the plan waiting for a free run since it first waited.
  */
 export function requeue(
   run: TaskRun,
   path: readonly string[],
   now: string,
-  /** What the person said with Go, kept for when it starts. */
+  /** What the person said for it, kept for when it starts. */
   note?: string,
 ): TaskRun {
-  const back: Step = { path: [...path], go: true, ...(note ? { note } : {}) };
+  const back: Step = { path: [...path], ...(note ? { note } : {}) };
   const queued = run.queued ?? now;
   if (run.together)
     return {
@@ -559,36 +514,9 @@ export function queuedNext(run: TaskRun): string[][] {
 /** A change to the lane whose step waits at `path`, or the first that waits. */
 function inLane(run: TaskRun, path: readonly string[] | undefined, f: (l: Lane) => Lane): TaskRun {
   const lanes = run.together ?? [];
-  const i = lanes.findIndex(
-    (l) => !!l.current && (l.held || l.asking) && (!path || same(l.current.path, path)),
-  );
+  const i = lanes.findIndex((l) => !!l.current && l.held && (!path || same(l.current.path, path)));
   if (i < 0) return run;
   return { ...run, together: lanes.map((l, k) => (k === i ? f(l) : l)), held: false };
-}
-
-/** Go on an Ask me step (38.22): it runs now, with what the person said before Go. */
-export function goStep(run: TaskRun, note: string, path?: readonly string[]): TaskRun {
-  if (run.together)
-    return inLane(run, path, (l) =>
-      l.asking && l.current
-        ? {
-            ...l,
-            left: [
-              { path: l.current.path, go: true, ...(note.trim() ? { note: note.trim() } : {}) },
-              ...l.left,
-            ],
-            current: null,
-            asking: false,
-          }
-        : l,
-    );
-  if (!run.asking || !run.current) return run;
-  const step: Step = {
-    path: run.current.path,
-    go: true,
-    ...(note.trim() ? { note: note.trim() } : {}),
-  };
-  return { ...run, left: [step, ...run.left], current: null, held: false, asking: false };
 }
 
 /** One line of a plan's checklist (38.10): a step, how far in, and how it stands. */
@@ -596,16 +524,7 @@ export type PlanLine = {
   path: string[];
   depth: number;
   state:
-    | "todo"
-    | "running"
-    | "asks"
-    | "needs"
-    | "failed"
-    | "limit"
-    | "queued"
-    | "done"
-    | "skipped"
-    | "section";
+    "todo" | "running" | "needs" | "failed" | "limit" | "queued" | "done" | "skipped" | "section";
   current: boolean;
   /** A usage limit stopped it (38.25): when it resets, null when unknown. */
   resets?: string | null;
@@ -644,9 +563,8 @@ export function planLines(
     const status = sections.find((s) => same(s.path, path))?.marks?.status;
     const t = at ? runOf(threads, path, at.since) : undefined;
     const busy = !!t && (t.busy || t.action?.state === "running");
-    const state: PlanLine["state"] = wait?.asking
-      ? "asks"
-      : !current && next.some((q) => same(q, path))
+    const state: PlanLine["state"] =
+      !current && next.some((q) => same(q, path))
         ? "queued"
         : current && (busy || (!t && !wait))
           ? "running"
@@ -680,9 +598,7 @@ export function planSummary(name: string, all: readonly PlanLine[]): string {
   // One waiting on the person comes first; else what runs, several at once by name.
   const at =
     lines.find(
-      (l) =>
-        l.current &&
-        (l.state === "asks" || l.state === "needs" || l.state === "failed" || l.state === "limit"),
+      (l) => l.current && (l.state === "needs" || l.state === "failed" || l.state === "limit"),
     ) ?? lines.find((l) => l.current);
   const step =
     at?.state === "running"
@@ -692,23 +608,21 @@ export function planSummary(name: string, all: readonly PlanLine[]): string {
           .join(", ")
       : (at?.path.at(-1) ?? "");
   const how =
-    at?.state === "asks"
-      ? `${step} asks you`
-      : at?.state === "needs"
-        ? `${step} needs you`
-        : at?.state === "failed"
-          ? `${step} failed`
-          : at?.state === "limit"
-            ? at.resets
-              ? `Usage limit · starts again ${usageLimit.when(at.resets)}`
-              : `${step} hit the usage limit`
-            : at?.state === "running"
-              ? step
-              : ended === lines.length
-                ? "done"
-                : lines.some((l) => l.state === "queued")
-                  ? "Waits for a free run"
-                  : "";
+    at?.state === "needs"
+      ? `${step} needs you`
+      : at?.state === "failed"
+        ? `${step} failed`
+        : at?.state === "limit"
+          ? at.resets
+            ? `Usage limit · starts again ${usageLimit.when(at.resets)}`
+            : `${step} hit the usage limit`
+          : at?.state === "running"
+            ? step
+            : ended === lines.length
+              ? "done"
+              : lines.some((l) => l.state === "queued")
+                ? "Waits for a free run"
+                : "";
   return [name, `${String(ended)} of ${String(lines.length)}`, how].filter(Boolean).join(" · ");
 }
 

@@ -433,11 +433,13 @@ Remote, EU hours.
     ]);
   });
 
-  it("marks an Ask me task to stop before, unless Execute was pressed on it (38.22)", () => {
+  it("takes a task with an old Ask me ✋ like any other: no stop, its name without the sign", () => {
     const doc = "# Q1\n\n## Post ✋ ◌\n\nPost it.\n\n## Email ◌\n";
     const t = buildSectionTree(doc, { fileName: "Q1.md" });
-    expect(next.plan(doc, t, ["Q1"]).map((s) => s.ask)).toEqual([true, false]);
-    expect(next.plan(doc, t, ["Q1", "Post"])[0]).toMatchObject({ ask: false });
+    expect(next.plan(doc, t, ["Q1"])).toEqual([
+      { index: 1, path: ["Q1", "Post"], waits: false },
+      { index: 2, path: ["Q1", "Email"], waits: false },
+    ]);
   });
 
   it("drops a cancelled task's branch, and never makes the pressed box wait", () => {

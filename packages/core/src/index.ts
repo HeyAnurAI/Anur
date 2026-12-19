@@ -41,7 +41,6 @@ export {
   DUE_SIGN,
   STATUS_SIGN,
   TOGETHER_SIGN,
-  ASK_SIGN,
   headingParts,
   marksEdit,
   marksText,

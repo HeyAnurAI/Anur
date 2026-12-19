@@ -7,7 +7,6 @@ import {
   controlPlan,
   executeAfter,
   executeBox,
-  goNow,
   keep,
   lostSteps,
   nextReset,
@@ -21,7 +20,7 @@ import {
   whyHeld,
   withPlan,
 } from "./plan-control.ts";
-import type { TaskRun } from "./task-run.ts";
+import { stuck, type TaskRun } from "./task-run.ts";
 
 const DOC = `# Plan
 
@@ -31,7 +30,7 @@ const DOC = `# Plan
 
 Write Tagline.md.
 
-### Write the announcement ✋ ◌
+### Write the announcement ◌
 
 Write Announcement.md.
 
@@ -87,11 +86,10 @@ const launch = () => {
 };
 
 describe("Execute on a box (38.7), several plans at once (Design - Several Plans)", () => {
-  it("makes a plan of its tasks, in reading order, Ask me kept, with its own ID", () => {
+  it("makes a plan of its tasks, in reading order, with its own ID", () => {
     const r = launch();
     expect(r).toMatchObject({ changed: true, focus: "p1" });
     expect(r.run?.left.map((s) => s.path)).toEqual([tagline, announce, thanks]);
-    expect(r.run?.left[1]?.ask).toBe(true);
     expect(r.run).toMatchObject({ id: "p1", box: ["Plan", "Launch"], doc, current: null });
   });
 
@@ -156,32 +154,6 @@ describe("A plan's next move (38.7)", () => {
     );
   });
 
-  it("stops before an Ask me step and says so, starting nothing", () => {
-    const first = tick(launch().run, at);
-    const done = chat(tagline, { state: "done", outcome: { kind: "done", note: "Wrote it" } });
-    const t = tick(first.run, { ...at, threads: [done] });
-    expect(t.start).toBeNull();
-    expect(t.run).toMatchObject({ asking: true, current: { path: announce } });
-    expect(t.says).toEqual(["“Write the announcement” asks you first: Go or Skip in its panel."]);
-    // Asked already: said once, nothing more on the next move.
-    expect(tick(t.run, { ...at, threads: [done] }).says).toEqual([]);
-  });
-
-  it("passes an Ask me step whose box is gone, and says so", () => {
-    const asking: TaskRun = {
-      left: [{ path: thanks }],
-      current: { path: ["Plan", "Launch", "Gone"], since: T0 },
-      held: true,
-      asking: true,
-      doc,
-      box: ["Plan", "Launch"],
-    };
-    const t = tick(asking, at);
-    expect(t.changed).toBe(true);
-    expect(t.says[0]).toBe("“Gone” is gone from the map, so the plan went on without it.");
-    expect(t.run?.asking).toBeFalsy();
-  });
-
   it("starts a Together box's lanes at once, each with its box (38.19)", () => {
     const ship = execute([], ["Plan", "Ship"]).plans[0] ?? null;
     const t = tick(ship, at);
@@ -214,7 +186,7 @@ describe("A plan's next move, more cases", () => {
     );
     const grown = buildSectionTree(text, { fileName: "Plan.md" });
     const running: TaskRun = {
-      left: [{ path: announce, ask: true }, { path: thanks }],
+      left: [{ path: announce }, { path: thanks }],
       current: { path: tagline, since: T0 },
       all: [tagline, announce, thanks],
       doc,
@@ -312,7 +284,7 @@ describe("Run from here (38.10)", () => {
   });
 });
 
-describe("A waiting step's controls (38.11, 38.22)", () => {
+describe("A waiting step's controls (38.11)", () => {
   const held: TaskRun = {
     left: [{ path: thanks }],
     current: { path: tagline, since: T0 },
@@ -320,20 +292,17 @@ describe("A waiting step's controls (38.11, 38.22)", () => {
     doc,
     box: ["Plan", "Launch"],
   };
-  const asking: TaskRun = { ...held, current: { path: announce, since: T0 }, asking: true };
   const o = { doc, busy: () => false };
 
   it("says why a control can't act now", () => {
-    expect(whyHeld(null, "retry", null, o)).toBe("No step is waiting.");
-    expect(whyHeld(held, "go", null, o)).toBe("No step is waiting for a Go.");
-    expect(whyHeld(asking, "retry", null, o)).toBe("It hasn't run yet: say go, or skip it.");
-    expect(whyHeld(held, "retry", null, { doc: "Other.md", busy: () => false })).toBe(
+    expect(whyHeld(null, null, o)).toBe("No step is waiting.");
+    expect(whyHeld(held, null, { doc: "Other.md", busy: () => false })).toBe(
       "Open Plan.md to answer its waiting step.",
     );
-    expect(whyHeld(held, "retry", null, { doc, busy: () => true })).toBe(
+    expect(whyHeld(held, null, { doc, busy: () => true })).toBe(
       "Its chat is working; wait for it to finish.",
     );
-    expect(whyHeld(held, "retry", null, o)).toBeNull();
+    expect(whyHeld(held, null, o)).toBeNull();
   });
 
   it("Skip marks the step cancelled with its line, and the plan goes on", () => {
@@ -350,14 +319,9 @@ describe("A waiting step's controls (38.11, 38.22)", () => {
     });
   });
 
-  it("Retry runs the held step again; Go starts the asking one", () => {
+  it("Retry runs the held step again", () => {
     expect(retried(held, null)?.held).toBeFalsy();
-    expect(goNow(asking, "shorter", null)?.left[0]).toMatchObject({
-      path: announce,
-      go: true,
-      note: "shorter",
-    });
-    expect(goNow(held, "", null)).toBeNull();
+    expect(retried(held, null)?.left[0]).toEqual({ path: tagline });
   });
 });
 
@@ -395,6 +359,47 @@ describe("A plan kept through a restart and a rename (38.8)", () => {
     const back = restore(kept.json, doc, now);
     expect(back?.run.left.at(-1)?.path).toEqual(["Plan", "Launch", "Thank the testers"]);
     expect(restore("not json", doc, now)).toBeNull();
+  });
+
+  it("runs a step a plan kept before Ask me was removed was stopped at, a lane's too", () => {
+    const ids = new Map(tree.sections.map((s, i) => [s.path.join("\u0000"), `id${String(i)}`]));
+    const keptIds = Object.fromEntries([...ids].map(([p, id]) => [p, id]));
+    const old = (run: object) => JSON.stringify({ run, ids: keptIds });
+    const one = restore(
+      old({
+        left: [{ path: thanks }],
+        current: { path: announce, since: T0 },
+        held: true,
+        asking: true,
+      }),
+      doc,
+      ids,
+    )?.run;
+    expect(one).toMatchObject({ current: null, held: false });
+    expect(one?.left.map((l) => l.path)).toEqual([announce, thanks]);
+    expect(stuck(one ?? null)).toEqual([]);
+    expect(
+      tick(one ?? null, { doc, tree, text: () => DOC, threads: [], now: T0, cap: 3 }).start?.at
+        .path,
+    ).toEqual(announce);
+    const lanes = restore(
+      old({
+        left: [],
+        current: null,
+        together: [
+          { left: [], current: { path: announce, since: T0 }, asking: true },
+          { left: [], current: { path: thanks, since: T0 }, held: true },
+        ],
+      }),
+      doc,
+      ids,
+    )?.run;
+    expect(lanes?.together?.[0]).toEqual({
+      left: [{ path: announce }],
+      current: null,
+      held: false,
+    });
+    expect(lanes?.together?.[1]).toMatchObject({ held: true, current: { path: thanks } });
   });
 
   it("finds a step renamed while the plan runs", () => {
@@ -436,17 +441,16 @@ describe("Several plans: which plan, and steps never twice (Design - Several Pla
   });
 
   it("acts on the plan whose step waits, not the one in front that doesn't", () => {
-    const asking: TaskRun = {
+    const waits: TaskRun = {
       id: "p2",
       left: [],
       current: { path: thanks, since: T0 },
       held: true,
-      asking: true,
       doc,
     };
-    expect(controlPlan([p1, asking], "go", null, p1)?.id).toBe("p2");
-    expect(controlPlan([p1, asking], "go", null, asking)?.id).toBe("p2");
-    expect(controlPlan([p1, { ...asking, id: "p3" }, asking], "go", null, p1)).toBeNull();
+    expect(controlPlan([p1, waits], null, p1)?.id).toBe("p2");
+    expect(controlPlan([p1, waits], null, waits)?.id).toBe("p2");
+    expect(controlPlan([p1, { ...waits, id: "p3" }, waits], null, p1)).toBeNull();
   });
 
   it("Run from here leaves out a step another plan holds", () => {
@@ -579,19 +583,17 @@ Change the prices.
     ]);
   });
 
-  it("starts a taken-in plan's Ask me step on Go, its lane not held for good", () => {
+  it("keeps a taken-in plan's held step held, and Retry starts it in its lane", () => {
     const a = at(week, "a").plans.map((p) => ({
       ...p,
       current: { path: draft, since: T0 },
       left: p.left.slice(1),
       held: true,
-      asking: true,
     }));
     const q = at(["Q1", "Q1 launch"], "q", a).plans[0];
-    expect(q?.together?.[0]).toMatchObject({ asking: true });
-    expect(q?.together?.[0]?.held).toBeUndefined();
-    const gone = q ? goNow(q, "", draft) : null;
-    const t = tick(gone, { doc: "Q1.md", tree: q1, text: () => Q1, threads: [], now: T0, cap: 3 });
+    expect(q?.together?.[0]).toMatchObject({ held: true });
+    const again = q ? retried(q, draft) : null;
+    const t = tick(again, { doc: "Q1.md", tree: q1, text: () => Q1, threads: [], now: T0, cap: 3 });
     expect(t.starts.map((x) => x.at.path.at(-1))).toEqual(["Write the draft"]);
   });
 
