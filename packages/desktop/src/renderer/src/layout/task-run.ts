@@ -105,7 +105,7 @@ export type PlanSaid = {
   name: string;
   /** Its fold line: "Launch week · 2 of 4 · Cover image needs you". */
   says: string;
-  /** A step waits on the person: asks, needs you, failed or the usage limit. */
+  /** A step waits on the person: needs you, failed or the usage limit. */
   needsYou: boolean;
   /** It waits for a free run. */
   waits: boolean;

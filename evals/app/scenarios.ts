@@ -908,12 +908,10 @@ export const SCENARIOS: readonly Scenario[] = [
             !!b.querySelector('.map-option-spin[aria-label="Working"]'),
         ),
       }));
-      // Stopped at once: the check is what's tested, not the run.
-      await s.win
-        .locator(".plan-bar-stop")
-        .first()
-        .click()
-        .catch(() => undefined);
+      // Stopped at once: the check is what's tested, not the run. Its chat is busy, so Stop ends it.
+      const stop = s.win.locator(".plan-bar-stop").first();
+      for (let n = 0; n < 20 && !(await stop.count()); n++) await s.win.waitForTimeout(500);
+      await stop.click();
       check(
         "no-card",
         !seen.check && seen.started,

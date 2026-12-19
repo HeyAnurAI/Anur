@@ -1905,7 +1905,7 @@ export function Think({
   const showPlan = useCallback(
     (id: string, step: string[] | null) => {
       const run = plans.of(id);
-      // The waiting step's own box, where its ask card is too; else the plan's.
+      // The waiting step's own box; else the plan's.
       const box = step ?? run?.box ?? null;
       if (box && run?.doc)
         window.dispatchEvent(

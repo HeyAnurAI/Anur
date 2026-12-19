@@ -20,7 +20,7 @@ import {
   whyHeld,
   withPlan,
 } from "./plan-control.ts";
-import type { TaskRun } from "./task-run.ts";
+import { stuck, type TaskRun } from "./task-run.ts";
 
 const DOC = `# Plan
 
@@ -359,6 +359,47 @@ describe("A plan kept through a restart and a rename (38.8)", () => {
     const back = restore(kept.json, doc, now);
     expect(back?.run.left.at(-1)?.path).toEqual(["Plan", "Launch", "Thank the testers"]);
     expect(restore("not json", doc, now)).toBeNull();
+  });
+
+  it("runs a step a plan kept before Ask me was removed was stopped at, a lane's too", () => {
+    const ids = new Map(tree.sections.map((s, i) => [s.path.join("\u0000"), `id${String(i)}`]));
+    const keptIds = Object.fromEntries([...ids].map(([p, id]) => [p, id]));
+    const old = (run: object) => JSON.stringify({ run, ids: keptIds });
+    const one = restore(
+      old({
+        left: [{ path: thanks }],
+        current: { path: announce, since: T0 },
+        held: true,
+        asking: true,
+      }),
+      doc,
+      ids,
+    )?.run;
+    expect(one).toMatchObject({ current: null, held: false });
+    expect(one?.left.map((l) => l.path)).toEqual([announce, thanks]);
+    expect(stuck(one ?? null)).toEqual([]);
+    expect(
+      tick(one ?? null, { doc, tree, text: () => DOC, threads: [], now: T0, cap: 3 }).start?.at
+        .path,
+    ).toEqual(announce);
+    const lanes = restore(
+      old({
+        left: [],
+        current: null,
+        together: [
+          { left: [], current: { path: announce, since: T0 }, asking: true },
+          { left: [], current: { path: thanks, since: T0 }, held: true },
+        ],
+      }),
+      doc,
+      ids,
+    )?.run;
+    expect(lanes?.together?.[0]).toEqual({
+      left: [{ path: announce }],
+      current: null,
+      held: false,
+    });
+    expect(lanes?.together?.[1]).toMatchObject({ held: true, current: { path: thanks } });
   });
 
   it("finds a step renamed while the plan runs", () => {

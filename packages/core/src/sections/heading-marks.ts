@@ -110,7 +110,8 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       const color = SIGN_COLOR[sign];
       const run = SIGN_RUN[sign];
       if (RETIRED_SIGNS.includes(sign)) {
-        // Nothing to set.
+        // Only before another mark, as Ask me was written; last, it is the person's own word.
+        if (Object.keys(marks).length === 0) break;
       } else if (run && !marks[run]) marks[run] = "on";
       else if (status && !marks.status) marks.status = status;
       else if (priority && !marks.priority) marks.priority = priority;

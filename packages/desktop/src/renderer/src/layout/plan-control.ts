@@ -364,6 +364,22 @@ export function keep(
   return { json: JSON.stringify({ run, ids: kept }), ids: kept };
 }
 
+/** A plan kept while stopped at an Ask me step (removed 2026-12-19): the step goes back first, to run. */
+function noAskMe(run: TaskRun): TaskRun {
+  type Lane = NonNullable<TaskRun["together"]>[number];
+  const go = <L extends Lane | TaskRun>(l: L): L => {
+    const old = l as L & { asking?: boolean };
+    if (!old.asking) return l;
+    const { asking: _, ...rest } = old;
+    const back = old.current
+      ? { left: [{ path: old.current.path }, ...old.left], current: null, held: false }
+      : {};
+    return { ...rest, ...back } as L;
+  };
+  const out = go(run);
+  return run.together ? { ...out, together: run.together.map(go) } : out;
+}
+
 /** A kept plan, its steps placed by ID on the doc as it is now; null when it can't be read. */
 export function restore(
   json: string,
@@ -378,7 +394,7 @@ export function restore(
   }
   const byId = new Map([...(ids ?? new Map<string, string>())].map(([p, id]) => [id, p]));
   return {
-    run: remap({ ...kept.run, doc }, (p) => {
+    run: remap({ ...noAskMe(kept.run), doc }, (p) => {
       const at = byId.get(kept.ids[key(p)] ?? "");
       return at ? at.split("\u0000") : null;
     }),

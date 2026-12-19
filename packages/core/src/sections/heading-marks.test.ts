@@ -77,6 +77,9 @@ describe("marks at the end of a heading", () => {
       owner: "priyanka",
     });
     expect(splitMarks("Post on LinkedIn ✋ ◌").words).toBe("Post on LinkedIn");
+    // Last, with no mark after it, it is the person's own word.
+    expect(splitMarks("Stop ✋").words).toBe("Stop ✋");
+    expect(splitMarks("Stop ✋ ✅")).toMatchObject({ words: "Stop", marks: { status: "done" } });
     // In the middle of the words it stays a word.
     expect(splitMarks("A ⇉ B").marks).toEqual({});
     let text = "# Doc\n\n## Assets\n\n### Post ✋ ◌\n";
