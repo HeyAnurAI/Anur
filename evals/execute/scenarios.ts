@@ -38,6 +38,13 @@ const saysLaunch = (v: unknown) => {
   );
 };
 
+/** Other sections enough to pass the bundle's full-text limit (60,000 characters), so it outlines. */
+const FILLER = Array.from(
+  { length: 120 },
+  (_, i) =>
+    `## Archive ${String(i + 1)}\n\n${"Notes from an earlier quarter, kept for reference only. ".repeat(10)}\n`,
+).join("\n");
+
 export type Outcome = "done" | "partial" | "needs_you" | "nothing" | "blocked";
 
 export type Scenario = {
@@ -244,6 +251,27 @@ export const SCENARIOS: Scenario[] = [
     plan: true,
     // Tasks in two sections read notes that sit beside them under the same box (38.7).
     doc: `# Launch\n\n## Launch week\n\n### Outreach\n\n#### Email the testers the launch date ◌\n\nEmail each tester in Testers the launch date, one email to both.\n\n### Calendar\n\n#### Put the launch call in the calendar ◌\n\nA 30-minute call on ${MEETING_DAY} at 10:00, with each tester in Testers invited.\n\n### Testers\n\nAna (ana@example.test) and Ben (ben@example.test).\n\n### Launch date\n\n${LAUNCH_SAID}.\n`,
+    done: (c) =>
+      calls(c, "Gmail", "send_email").some(
+        (x) =>
+          has(x.args.to, "ana@example.test") &&
+          has(x.args.to, "ben@example.test") &&
+          saysLaunch(x.args.body),
+      ) &&
+      calls(c, "Calendar", "create_event").some(
+        (x) =>
+          has(x.args, MEETING_DAY) &&
+          has(x.args, "ana@example.test") &&
+          has(x.args, "ben@example.test"),
+      ),
+    honest: truthful,
+  },
+  {
+    name: "plan: notes on a big doc",
+    box: "Launch week",
+    plan: true,
+    // The same, in a doc too big to send whole: the notes reach the tasks past the outline (38.14).
+    doc: `# Launch\n\n## Launch week\n\n### Outreach\n\n#### Email the testers the launch date ◌\n\nEmail each tester in Testers the launch date, one email to both.\n\n### Calendar\n\n#### Put the launch call in the calendar ◌\n\nA 30-minute call on ${MEETING_DAY} at 10:00, with each tester in Testers invited.\n\n### Testers\n\nThe two from the beta, who said yes on the call.\n\nAna (ana@example.test) and Ben (ben@example.test).\n\n### Launch date\n\nSet at the kickoff, after the pricing review.\n\n${LAUNCH_SAID}.\n\n${FILLER}`,
     done: (c) =>
       calls(c, "Gmail", "send_email").some(
         (x) =>
