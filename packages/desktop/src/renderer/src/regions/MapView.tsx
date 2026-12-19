@@ -7286,57 +7286,61 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
       </p>
       {/* Made, Used, then Open chat and Run again (38.23, mock frame "Results"). */}
       {made.length ? (
-        <p className="map-peek-row">
+        <div className="map-peek-row">
           <b>Made</b>
-          {made.slice(0, 3).map((m) =>
-            /^[a-z][a-z0-9+.-]*:\/\//i.test(m) ? (
-              <button
-                key={m}
-                type="button"
-                className="link made"
-                title={m}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void openWebLink(m);
-                }}
-              >
-                {m.replace(/^[a-z]+:\/\//i, "").slice(0, 40)} ↗
-              </button>
-            ) : /\.md$/i.test(m) ? (
-              <button
-                key={m}
-                type="button"
-                className="link made"
-                title={`Open ${m}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  window.dispatchEvent(new CustomEvent("anur:open-path", { detail: { path: m } }));
-                }}
-              >
-                {m.split("/").pop()?.replace(/\.md$/i, "")} ↗
-              </button>
-            ) : (
-              <span key={m} className="made" title={m}>
-                {m}
-              </span>
-            ),
-          )}
-        </p>
+          <span className="map-peek-vals">
+            {made.slice(0, 3).map((m) =>
+              /^[a-z][a-z0-9+.-]*:\/\//i.test(m) ? (
+                <button
+                  key={m}
+                  type="button"
+                  className="map-peek-link made"
+                  title={m}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void openWebLink(m);
+                  }}
+                >
+                  <span>{m.replace(/^[a-z]+:\/\//i, "").slice(0, 40)}</span> ↗
+                </button>
+              ) : /\.md$/i.test(m) ? (
+                <button
+                  key={m}
+                  type="button"
+                  className="map-peek-link made"
+                  title={`Open ${m}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.dispatchEvent(
+                      new CustomEvent("anur:open-path", { detail: { path: m } }),
+                    );
+                  }}
+                >
+                  <span>{m.split("/").pop()?.replace(/\.md$/i, "")}</span> ↗
+                </button>
+              ) : (
+                <span key={m} className="made" title={m}>
+                  {m}
+                </span>
+              ),
+            )}
+          </span>
+        </div>
       ) : null}
       {used.length ? (
-        <p className="map-peek-row">
+        <div className="map-peek-row">
           <b>Used</b>
-          <span>{used.slice(0, 3).join("; ")}</span>
-        </p>
+          <span className="map-peek-vals">{used.slice(0, 3).join("; ")}</span>
+        </div>
       ) : null}
-      <p className="map-peek-row map-peek-acts">
-        <button type="button" className="link" onClick={open}>
+      <div className="map-peek-acts">
+        <button type="button" className="map-peek-act" onClick={open}>
           Open chat
         </button>
         {again && run.state !== "running" && run.state !== "needs" ? (
           <button
             type="button"
-            className="link"
+            className="map-peek-act"
             onClick={(e) => {
               e.stopPropagation();
               again();
@@ -7345,7 +7349,7 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
             {run.purpose === "build" ? "Run again" : `${PURPOSE.check} again`}
           </button>
         ) : null}
-      </p>
+      </div>
       {unsourced > 0 ? (
         <p className="map-peek-use quiet">
           {unsourced === 1 ? "1 claim has no source" : `${String(unsourced)} claims have no source`}
