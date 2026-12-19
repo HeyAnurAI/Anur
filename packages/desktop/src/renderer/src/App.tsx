@@ -226,6 +226,9 @@ export function App() {
   const [version, setVersion] = useState<string | null>(null);
   const [folder, setFolder] = useState<FolderState | null>(null);
   const [tabs, setTabs] = useState<Tabs>(noTabs);
+  /** The tabs now, for handlers set up once. */
+  const tabsNow = useRef(tabs);
+  tabsNow.current = tabs;
   /** Bumped when a tab is pressed, so the sidebar reveals its doc even if it was already in focus. */
   const [reveal, setReveal] = useState(0);
   /** The doc in the active tab. */
@@ -759,18 +762,25 @@ export function App() {
     window.addEventListener("click", onPress, true);
     // A doc named in a thread, such as one an agent made (15.6), opens in this tab.
     const onOpen = (e: Event) => {
-      const { path, heading, newTab, view } = (
+      const { path, heading, newTab, view, existing } = (
         e as CustomEvent<{
           path: string;
           heading?: string | null;
           newTab?: boolean;
           /** Opened on this view, as My tasks opens a task on the map; else the one in front. */
           view?: "page" | "map";
+          /** A tab showing it already comes to front, as a plan's line in the status bar opens it. */
+          existing?: boolean;
         }>
       ).detail;
       // A linked section (8.3) opens where it is.
       if (heading) setPendingHeading({ path, heading });
       linkedAt.current = { path, view: view ?? centerNow.current };
+      const shown = existing ? tabsNow.current.tabs.find((t) => docOf(t) === path) : undefined;
+      if (shown) {
+        setTabs((t) => select(t, shown.id));
+        return;
+      }
       openDocNow.current(path, newTab ?? Date.now() - modAt < 600);
     };
     window.addEventListener("anur:open-path", onOpen);

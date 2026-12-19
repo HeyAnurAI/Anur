@@ -16,6 +16,7 @@ import {
 import { choicePress } from "../layout/map-acts.ts";
 import {
   FOLDER_DOC,
+  SYSTEM_DOC,
   samePath,
   type EarlierStep,
   type SectionNode,
@@ -132,6 +133,9 @@ import {
   withPlan,
   type At,
 } from "../layout/plan-control.ts";
+
+/** Docs that are no file (the whole folder, the system map): their plans step only in front. */
+const VIRTUAL_DOCS = new Set([FOLDER_DOC, SYSTEM_DOC]);
 
 /** Said on the map where the person looks, and by voice. */
 function mapNote(detail: string) {
@@ -300,8 +304,9 @@ export function Think({
   steps = true,
 }: {
   /**
-   * This panel steps the window's plans (Design - Several Plans): the main one does, every
-   * plan of the folder; a second, as the system map's, never, so no step starts twice.
+   * This panel steps the window's plans (Design - Several Plans), every plan of the folder.
+   * The main panel and the system map's never show together, so both do; a panel shown beside
+   * another would say false, so no step starts twice.
    */
   steps?: boolean;
   /** A new chat has started here: App hands it the website's tab it was started on. */
@@ -407,6 +412,8 @@ export function Think({
   /** The chat Run all's last step ran in, whose tab its next step takes; null once its tab is closed. */
   /** Each plan's tab: the chat its steps run in, by the plan's ID (Design - Several Plans). */
   const planTabs = useRef(new Map<string, string | null>());
+  /** Whether chats start private now: a new plan keeps it, wherever its doc is later. */
+  const privateNow = useRef(false);
   const [tabs, setTabs] = useState<ChatTabs>(() =>
     docPath ? loadTabs(window.localStorage, docPath) : { tabs: [null], front: 0 },
   );
@@ -604,6 +611,7 @@ export function Think({
   const webPrivate = chatsAlwaysPrivate();
   const startPrivate = webPrivate || (useNewChatPrivacy() === "private" && shared);
   const [privateNext, setPrivateNext] = useState(startPrivate);
+  privateNow.current = privateNext || alwaysPrivate;
   useEffect(() => {
     setPrivateNext(startPrivate);
   }, [startPrivate]);
@@ -1271,6 +1279,8 @@ export function Think({
       at: At,
       message: string,
       earlier: readonly EarlierStep[],
+      /** As the plan was asked: never the privacy of the tab in front now. */
+      privately: boolean,
     ): Promise<boolean | "waits"> => {
       await saveOpenDocs();
       const options = newChoices.map((o) => ({ id: o.id, value: o.current }));
@@ -1284,8 +1294,7 @@ export function Think({
           options,
           purpose: "build",
           ...(earlier.length ? { earlier: [...earlier] } : {}),
-          ...(privateNext || alwaysPrivate ? { private: true } : {}),
-          ...(alwaysPrivate ? { privateLocked: true } : {}),
+          ...(privately ? { private: true } : {}),
           ...(withCap ? { capped: true } : {}),
         });
       // An Anur Connect from before several plans refuses `capped`: asked again without it.
@@ -1294,7 +1303,7 @@ export function Think({
         .catch(() => null);
       return r?.kind === "started" ? true : r?.kind === "waits" ? "waits" : false;
     },
-    [newAgent, newChoices, privateNext, alwaysPrivate],
+    [newAgent, newChoices],
   );
 
   /**
@@ -1329,7 +1338,13 @@ export function Think({
           tools: toolsNow.current,
         });
         for (const said of r.says) mapNote(said);
-        if (r.changed) plans.set(r.plans);
+        // Its steps' chats private as the person has it now, wherever its doc is later.
+        if (r.changed)
+          plans.set(
+            r.plans.map((p) =>
+              p.id === r.focus && (privateNext || alwaysPrivate) ? { ...p, private: true } : p,
+            ),
+          );
         // Its tasks already running in a plan: that plan's tab comes forward.
         const tab = r.focus && !r.changed ? planTabs.current.get(r.focus) : null;
         if (tab)
@@ -1359,13 +1374,15 @@ export function Think({
       steps
         ? [
             ...new Set(
-              allPlans.flatMap((p) => (!p.ended && p.doc && p.doc !== docPath ? [p.doc] : [])),
+              allPlans.flatMap((p) =>
+                !p.ended && p.doc && p.doc !== docPath && !VIRTUAL_DOCS.has(p.doc) ? [p.doc] : [],
+              ),
             ),
           ]
         : [],
     [allPlans, docPath, steps],
   );
-  const planDocs = usePlanDocs(otherDocs);
+  const { docs: planDocs, unreadable } = usePlanDocs(otherDocs);
   const planDocsNow = useRef(planDocs);
   planDocsNow.current = planDocs;
   /** The plan a chat belongs to: its tab, or one of its steps' runs; a side chat on a step isn't. */
@@ -1388,23 +1405,28 @@ export function Think({
   // Every doc's plans, kept as they change, not only the doc in front's (Design - Several
   // Plans, PR 3): a plan runs on while another doc is shown.
   const savedDocs = useRef(new Set<string>());
+  /** Each save pass's number: an older pass still writing stops at the next doc. */
+  const savePass = useRef(0);
   useEffect(() => {
     if (!steps) return;
     const byDoc = new Map<string, TaskRun[]>();
     for (const p of allPlans)
       if (!p.ended && p.doc) byDoc.set(p.doc, [...(byDoc.get(p.doc) ?? []), p]);
     const timer = window.setTimeout(() => {
+      const pass = ++savePass.current;
       void (async () => {
         for (const doc of new Set([...savedDocs.current, ...byDoc.keys()])) {
+          if (pass !== savePass.current) return;
           const mine = byDoc.get(doc) ?? [];
           if (!mine.length) {
             void anur.call("plan:save", { path: doc, plan: null });
             savedDocs.current.delete(doc);
             continue;
           }
-          const at =
-            doc === docPath && tree ? { text: docText(), tree } : planDocsNow.current.get(doc);
-          const ids = at ? await idsOf(doc, at.text, at.tree) : null;
+          // IDs read for the doc in front only: another's are as kept (the web's map:read
+          // answers for the doc it shows).
+          const ids = doc === docPath && tree ? await idsOf(doc, docText(), tree) : null;
+          if (pass !== savePass.current) return;
           // Each plan's steps only: an ID read now, else the one it was kept with.
           const kept = mine.map((run) => {
             const k = keep(run, ids, keptIds.current.get(run.id ?? "") ?? {});
@@ -1605,7 +1627,14 @@ export function Think({
               step,
               true,
             )
-          : launchElsewhere(now.doc ?? "", away?.text ?? "", s.at, s.note ?? "-", t.earlier);
+          : launchElsewhere(
+              now.doc ?? "",
+              away?.text ?? "",
+              s.at,
+              s.note ?? "-",
+              t.earlier,
+              !!now.private,
+            );
       // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
       for (const s of t.starts) void go(s, false).then(after(s.at.path, s.note));
       if (t.start) void go(t.start, id).then(after(t.start.at.path, t.start.note));
@@ -1642,7 +1671,8 @@ export function Think({
         text: docText(),
         tree,
       });
-      if (added) plans.set(withPlan(plans.get(), added));
+      if (added)
+        plans.set(withPlan(plans.get(), { ...added, private: privateNow.current || undefined }));
     }
   }, [threads, tree, docPath, docText]);
 
@@ -1678,23 +1708,50 @@ export function Think({
     );
   }, [docPath]);
   /** The plan a control is for: the one whose step it names, else the one in front. */
+  /**
+   * The plans a control may reach: every running one, the doc in front's first, as a plan
+   * elsewhere that needs you is answered from here too, by voice or its line (PR 3).
+   */
+  const reachable = useCallback(() => {
+    const all = plans.get().filter((p) => !p.ended);
+    return [
+      ...all.filter((p) => !p.doc || p.doc === docPath),
+      ...all.filter((p) => p.doc && p.doc !== docPath),
+    ];
+  }, [docPath]);
+  /** A plan's doc's chats and text: the page's in front, else as followed for it. */
+  const docOfPlan = useCallback(
+    (run: TaskRun | null) => {
+      if (!run?.doc || run.doc === docPath)
+        return docPath ? { doc: docPath, threads, text: docText } : null;
+      const d = planDocs.get(run.doc);
+      return d ? { doc: run.doc, threads: d.threads, text: () => d.text } : null;
+    },
+    [docPath, threads, docText, planDocs],
+  );
   const planFor = useCallback(
     (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null) =>
-      controlPlan(going(plans.get(), docPath), kind, path, planInFront()),
-    [docPath, planInFront],
+      controlPlan(reachable(), kind, path, planInFront()),
+    [reachable, planInFront],
   );
   /** Why a waiting step can't take this control now; null when it can. */
   const heldWhy = useCallback(
     (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null => {
       const plan = planFor(kind, path);
-      if (!plan && !path && going(plans.get(), docPath).filter((p) => waitingAt(p, null)).length)
+      if (!plan && !path && reachable().filter((p) => waitingAt(p, null)).length)
         return "Several plans wait on you: name the step, by its box, or answer it in its tab.";
+      // A plan elsewhere is answered here once its doc is followed; else its doc must open.
+      const at = docOfPlan(plan);
       return whyHeld(plan, kind, path, {
-        doc: docPath,
-        busy: (p) => !!latestRun(p)?.busy,
+        doc: at?.doc ?? docPath,
+        busy: (p) =>
+          !!(at?.threads ?? threads)
+            .filter((t) => t.purpose === "build" && samePath(t.path, p))
+            .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""))
+            .at(-1)?.busy,
       });
     },
-    [docPath, latestRun, planFor],
+    [docPath, planFor, reachable, docOfPlan, threads],
   );
   // Steps a usage limit stopped start again at their reset (38.25), earliest first; one with
   // no time, or limited again with no later reset, waits for Retry, so it never loops.
@@ -1738,14 +1795,16 @@ export function Think({
     (how: "skipped" | "done", note: string, path?: readonly string[] | null) => {
       const run = planFor(how === "done" ? "done" : "skip", path);
       const w = waitingAt(run, path, how === "done" ? false : undefined);
-      if (!run?.id || !w || !docPath || heldWhy(how === "done" ? "done" : "skip", w.path)) return;
+      const at = docOfPlan(run);
+      if (!run?.id || !w || !at || heldWhy(how === "done" ? "done" : "skip", w.path)) return;
       const r = passed(run, how, note, w.path, new Date());
       if (!r) return;
-      // Its status and line, written as a run's are (38.11): by the page, or into the file.
+      // Its status and line, written as a run's are (38.11): by the page, or into the file;
+      // a plan elsewhere's into its own doc.
       void anur
         .call("thread:step-status", {
-          path: docPath,
-          text: docText(),
+          path: at.doc,
+          text: at.text(),
           section: r.section,
           status: r.status,
           result: r.result,
@@ -1753,7 +1812,7 @@ export function Think({
         .catch(() => undefined);
       plans.put(run.id, r.run);
     },
-    [docPath, docText, heldWhy, planFor],
+    [docOfPlan, heldWhy, planFor],
   );
   const goAsked = useCallback(
     (note: string, path?: readonly string[] | null) => {
@@ -1844,7 +1903,10 @@ export function Think({
       });
       if (!r) return;
       for (const id of r.stop) void anur.call("thread:stop", { thread: id });
-      plans.set(withPlan(plans.get(), r.run));
+      const was = plans.of(r.run.id)?.private;
+      plans.set(
+        withPlan(plans.get(), { ...r.run, private: was ?? (privateNow.current || undefined) }),
+      );
     };
     window.addEventListener("anur:run-from-here", on);
     return () => {
@@ -1857,9 +1919,11 @@ export function Think({
   const showPlan = useCallback(
     (id: string, step: string[] | null) => {
       const run = plans.of(id);
-      if (run?.box && run.doc)
+      // The waiting step's own box, where its ask card is too; else the plan's.
+      const box = step ?? run?.box ?? null;
+      if (box && run?.doc)
         window.dispatchEvent(
-          new CustomEvent("anur:show-box", { detail: { doc: run.doc, path: run.box } }),
+          new CustomEvent("anur:show-box", { detail: { doc: run.doc, path: box } }),
         );
       const t = step ? latestRun(step) : undefined;
       const tab = planTabs.current.get(id) ?? null;
@@ -1881,7 +1945,7 @@ export function Think({
         showing.current = { id: d.id, step: d.step };
         window.dispatchEvent(
           new CustomEvent("anur:open-path", {
-            detail: { path: d.doc, heading: d.name, view: "map" },
+            detail: { path: d.doc, heading: d.name, view: "map", existing: true },
           }),
         );
         return;
@@ -1897,12 +1961,17 @@ export function Think({
     const want = showing.current;
     if (!want) return;
     const run = plans.of(want.id);
-    if (!run || run.doc !== docPath) return;
-    // Its doc's chats are in: the step's is there to open.
-    if (want.step && !latestRun(want.step)) return;
+    // Ended or stopped meanwhile: nothing to show.
+    if (!run || run.ended) {
+      showing.current = null;
+      return;
+    }
+    // Its doc in front and its chats in: the step's chat if it has one (an Ask me step has
+    // none; its card is on the box), else the plan's tab.
+    if (run.doc !== docPath || loading) return;
     showing.current = null;
     showPlan(want.id, want.step);
-  }, [docPath, threads, latestRun, showPlan]);
+  }, [docPath, threads, loading, showPlan]);
   // Each plan as the status bar and the doc tabs say it (PR 3).
   useEffect(() => {
     if (!steps) return;
@@ -1920,7 +1989,11 @@ export function Think({
             id: run.id,
             doc: run.doc ?? null,
             name,
-            says: at ? planSummary(name, lines) : name,
+            says: at
+              ? planSummary(name, lines)
+              : run.doc && unreadable.has(run.doc)
+                ? `${name} · goes on when its doc is open`
+                : name,
             needsYou: stuck(run).length > 0,
             waits: !!run.queued,
             step: waiting ?? currents(run)[0]?.path ?? null,
@@ -1928,7 +2001,7 @@ export function Think({
         ];
       }),
     );
-  }, [allPlans, planDocs, tree, threads, docPath, steps]);
+  }, [allPlans, planDocs, unreadable, tree, threads, docPath, steps]);
   useEffect(
     () => () => {
       if (steps) planSays.set([]);

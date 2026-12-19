@@ -1365,11 +1365,32 @@ export function StatusBar({
 function PlansRunning() {
   const all = usePlanSays();
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement | null>(null);
+  // Closed when none runs, so it never opens by itself with the next; and on a click outside
+  // or Escape, as a menu is.
+  useEffect(() => {
+    if (all.length === 0) setOpen(false);
+  }, [all.length]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
   if (all.length === 0) return null;
   const needs = all.filter((p) => p.needsYou).length;
   const waits = all.filter((p) => p.waits).length;
   return (
-    <span className="status-plans">
+    <span className="status-plans" ref={box}>
       <button
         type="button"
         className="status-item status-plans-button"
