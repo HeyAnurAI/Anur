@@ -2360,6 +2360,26 @@
 .map-peek-act:hover {
   background: var(--hover);
 }
+.map-peek-act.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--sheet);
+}
+.map-peek-act.primary:hover {
+  background: color-mix(in srgb, var(--ink) 85%, var(--sheet));
+}
+.map-peek-go .map-peek-acts {
+  margin: 8px 0 0;
+}
+/* An Ask me step the plan stopped before (38.22): amber, as a step that needs you. */
+.map-box.waits-go {
+  border-color: var(--mark-progress);
+}
+.map-box.waits-go .map-run-sign {
+  padding: 1px 3px;
+  border-radius: 5px;
+  background: var(--amber-wash);
+}
 /* A plan's box, while it runs: how far on, "2 of 4" (38.23); under the box, so a short name keeps its width. */
 .map-roll {
   position: absolute;

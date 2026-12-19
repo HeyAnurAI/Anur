@@ -1,6 +1,6 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import { canExecute, idle, planLines, taskRun, useTaskRun } from "../layout/task-run.ts";
+import { canExecute, idle, planLines, stuck, taskRun, useTaskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -1269,6 +1269,13 @@ export function MapView({
     const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
     return { box: planNow.box, says: `${String(ended)} of ${String(steps.length)}` };
   }, [planNow, tree, threads, docPath]);
+  // Ask me steps the plan has stopped before, by path: amber, "Waits for Go" (38.22).
+  const waitsGo = useMemo(() => {
+    if (!planNow || (planNow.doc && planNow.doc !== docPath)) return new Set<string>();
+    return new Set(stuck(planNow).flatMap((w) => (w.asking ? [w.path.join("\u0000")] : [])));
+  }, [planNow, docPath]);
+  const waitsGoAt = (index: number) =>
+    waitsGo.size > 0 && waitsGo.has(tree.sections[index]?.path.join("\u0000") ?? "");
   /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
   const placedN = useRef(0);
 
@@ -5307,7 +5314,7 @@ export function MapView({
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
               data-box={b.id}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.leaving ? " leaving" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.leaving ? " leaving" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${waitsGoAt(b.index) ? " waits-go" : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -5985,8 +5992,8 @@ export function MapView({
                       <span
                         className="map-run-sign"
                         role="img"
-                        aria-label="Ask me"
-                        data-tip="Ask me"
+                        aria-label={waitsGoAt(b.index) ? "Waits for Go" : "Ask me"}
+                        data-tip={waitsGoAt(b.index) ? "Waits for Go" : "Ask me"}
                       >
                         ✋
                       </span>
@@ -6533,6 +6540,31 @@ export function MapView({
                   void openWebLink(url);
                 }}
               />
+            ) : null}
+            {/* An Ask me step the plan stopped before: Go or Skip from here too (38.22). */}
+            {!opt && s && waitsGoAt(s.index) ? (
+              <div className="map-peek-waits map-peek-go">
+                <b>Waits for Go</b>
+                <p className="map-peek-acts">
+                  {(["Go", "Skip"] as const).map((what) => (
+                    <button
+                      key={what}
+                      type="button"
+                      className={`map-peek-act${what === "Go" ? " primary" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.dispatchEvent(
+                          new CustomEvent("anur:plan-ask", {
+                            detail: { path: s.path, go: what === "Go" },
+                          }),
+                        );
+                      }}
+                    >
+                      {what}
+                    </button>
+                  ))}
+                </p>
+              </div>
             ) : null}
             {/* Its last Execute or Fact-check: how it ended, what it made and used, Run again. */}
             {!opt && s && b.run ? (

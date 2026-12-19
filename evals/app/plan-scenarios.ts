@@ -111,9 +111,8 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
     },
     async run(s, check) {
       await execute(s, "Launch day");
-      // Go is on the asking box's panel, and in the plan's chats.
-      await s.select("Write the FAQ");
       let most = 0;
+      let shown = { amber: false, tip: "" };
       let othersWhileAsking = false;
       let wentOn = false;
       let heldBeforeGo = false;
@@ -141,14 +140,31 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
           lastOfLanes.some((t) => !/✅/.test(mark(doc, t)))
         )
           letterEarly = true;
-        const asking = await s.win.locator(".ask-card").count();
+        // The step waiting for Go, as the map shows it: amber, its ✋ saying so.
+        const faq = s.win.locator(".map-box.waits-go", { hasText: "Write the FAQ" }).first();
+        const asking = await faq.count();
+        if (asking && !shown.amber)
+          shown = {
+            amber: true,
+            tip: await s.win.evaluate(
+              () =>
+                [...document.querySelectorAll(".map-box.waits-go")]
+                  .find((b) => b.textContent.includes("Write the FAQ"))
+                  ?.querySelector(".map-run-sign")
+                  ?.getAttribute("data-tip") ?? "",
+            ),
+          };
         if (asking && !wentOn) {
           if (now.some((t) => !/FAQ/.test(t))) othersWhileAsking = true;
           // Let the other lanes go on a while, then Go.
           if (n > 20 || mark(doc, "Write the subhead") === "✅") {
             await s.shot("asking");
             heldBeforeGo = !(await exists(s, "FAQ.md")) && mark(doc, "Write the FAQ") === "✋ ◌";
-            wentOn = await s.click(".ask-card .step-control", /^Go$/);
+            // Go from its hover card.
+            await s.keys("Escape");
+            await s.win.mouse.move(5, 5);
+            await faq.hover();
+            wentOn = await s.click(".map-peek-go .map-peek-act", /^Go$/);
           }
         }
         await s.win.waitForTimeout(2000);
@@ -178,6 +194,12 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
         wentOn && heldBeforeGo && othersWhileAsking,
         "Ask me in a lane stops that lane only, before it runs; the others run while it waits",
         { wentOn, heldBeforeGo, othersWhileAsking },
+      );
+      check(
+        "waits-for-go",
+        shown.amber && shown.tip === "Waits for Go",
+        "The step waiting for Go is amber on the map, its ✋ saying Waits for Go",
+        shown,
       );
       check(
         "inner-in-order",
