@@ -1,3 +1,4 @@
+import { RUNS_AT_ONCE } from "@anur/core";
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -464,6 +465,12 @@ export function spaceHost(options: {
     folderOf: (client) => folders.current(client),
     threadsFor,
     versionsFor,
+    // Runs at once across this Connect's pages and folders (Design - Several Plans); Connect
+    // has no setting for it, so the Mac app's default.
+    runs: {
+      allowed: () => RUNS_AT_ONCE,
+      running: () => [...threads.values()].reduce((n, t) => n + t.runningBuilds(), 0),
+    },
     // A doc in the folder, or the whole space; the system map isn't on the web.
     threadable: (folder, rel) => folder.docs.includes(rel) || rel === FOLDER_DOC,
     permission: (request, option) => {

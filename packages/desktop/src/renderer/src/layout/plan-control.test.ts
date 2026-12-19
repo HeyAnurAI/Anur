@@ -69,73 +69,68 @@ const chat = (
     ...extra,
   }) as unknown as ThreadView;
 
-const launch = () => executeBox(null, { doc, text: DOC, tree, box: ["Plan", "Launch"], tools: [] });
+const execute = (
+  list: readonly TaskRun[],
+  box: string[],
+  o: {
+    id?: string;
+    tools?: { name: string; state: "ready" | "sign-in" | "failed" | "starting" }[];
+  } = {},
+) => executeBox(list, { id: o.id ?? "p1", doc, text: DOC, tree, box, tools: o.tools ?? [] });
+const launch = () => {
+  const r = execute([], ["Plan", "Launch"]);
+  return { ...r, run: r.plans.at(-1) ?? null };
+};
 
-describe("Execute on a box (38.7)", () => {
-  it("makes a plan of its tasks, in reading order, Ask me kept", () => {
+describe("Execute on a box (38.7), several plans at once (Design - Several Plans)", () => {
+  it("makes a plan of its tasks, in reading order, Ask me kept, with its own ID", () => {
     const r = launch();
-    expect(r.changed).toBe(true);
+    expect(r).toMatchObject({ changed: true, focus: "p1" });
     expect(r.run?.left.map((s) => s.path)).toEqual([tagline, announce, thanks]);
     expect(r.run?.left[1]?.ask).toBe(true);
-    expect(r.run).toMatchObject({ box: ["Plan", "Launch"], doc, current: null });
+    expect(r.run).toMatchObject({ id: "p1", box: ["Plan", "Launch"], doc, current: null });
   });
 
-  it("adds to the plan going on this doc, and says nothing is left when all are queued", () => {
-    const first = launch().run;
-    const again = executeBox(first, { doc, text: DOC, tree, box: ["Plan", "Launch"], tools: [] });
-    expect(again.changed).toBe(false);
-    expect(again.says[0]).toMatch(/^Nothing left to run under “Launch”/);
+  it("starts a second plan beside the first, both kept", () => {
+    const first = launch().plans;
+    const r = execute(first, ["Plan", "Ship"], { id: "p2" });
+    expect(r.plans.map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(r.plans[1]?.left.map((x) => x.path.at(-1))).toEqual(["Build iOS", "Build web"]);
   });
 
-  it("replaces another doc's plan, which is then forgotten", () => {
-    const other: TaskRun = {
-      left: [],
-      current: { path: ["X"], since: T0 },
-      doc: "Other.md",
-      held: true,
-      box: ["X"],
-    };
-    const r = executeBox(other, { doc, text: DOC, tree, box: ["Plan", "Launch"], tools: [] });
-    expect(r.forget).toBe("Other.md");
-    expect(r.says[0]).toBe("Left “X” waiting on “X”.");
-    expect(r.run?.doc).toBe(doc);
+  it("starts nothing on a box whose tasks run already, and brings that plan forward", () => {
+    const first = launch().plans;
+    const r = execute(first, ["Plan", "Launch"], { id: "p2" });
+    expect(r).toMatchObject({ changed: false, focus: "p1" });
+    expect(r.says[0]).toMatch(/^Nothing left to run under “Launch”/);
+  });
+
+  it("never queues a step another plan holds", () => {
+    const first = launch().plans;
+    const r = execute(first, ["Plan"], { id: "p2" });
+    expect(r.plans[1]?.left.map((x) => x.path.at(-1))).toEqual(["Build iOS", "Build web"]);
+  });
+
+  it("drops the doc's ended plans when a new one starts", () => {
+    const ended: TaskRun = { id: "old", left: [], current: null, ended: true, doc };
+    const elsewhere: TaskRun = { id: "far", left: [], current: null, ended: true, doc: "Other.md" };
+    const r = execute([ended, elsewhere], ["Plan", "Launch"]);
+    expect(r.plans.map((p) => p.id)).toEqual(["far", "p1"]);
   });
 
   it("stops before it starts on a tool that needs sign-in (38.26)", () => {
     const text = DOC.replace("Write the tagline", "Triage the Sentry errors");
     const t2 = buildSectionTree(text, { fileName: "Plan.md" });
-    const r = executeBox(null, {
+    const r = executeBox([], {
+      id: "p1",
       doc,
       text,
       tree: t2,
       box: ["Plan", "Launch"],
       tools: [{ name: "Sentry", state: "sign-in" }],
     });
-    expect(r.run?.check?.[0]).toMatchObject({ tool: "Sentry", why: "sign-in" });
+    expect(r.plans[0]?.check?.[0]).toMatchObject({ tool: "Sentry", why: "sign-in" });
     expect(r.says[0]).toBe("“Launch” waits to start: Sentry needs sign-in.");
-  });
-});
-
-describe("Execute on a box, more cases", () => {
-  it("adds another box's tasks after the plan going, with no check before start", () => {
-    const going = launch().run as TaskRun;
-    const r = executeBox(going, {
-      doc,
-      text: DOC,
-      tree,
-      box: ["Plan", "Ship"],
-      tools: [{ name: "Sentry", state: "sign-in" }],
-    });
-    expect(r.run?.left.map((x) => x.path.at(-1))).toEqual([
-      "Write the tagline",
-      "Write the announcement",
-      "Write the thank-you",
-      "Build iOS",
-      "Build web",
-    ]);
-    expect(r.run).toMatchObject({ box: ["Plan", "Launch"], doc });
-    expect(r.run?.check).toBeUndefined();
-    expect(r.says).toEqual([]);
   });
 });
 
@@ -178,7 +173,7 @@ describe("A plan's next move (38.7)", () => {
   });
 
   it("starts a Together box's lanes at once, each with its box (38.19)", () => {
-    const ship = executeBox(null, { doc, text: DOC, tree, box: ["Plan", "Ship"], tools: [] }).run;
+    const ship = execute([], ["Plan", "Ship"]).plans[0] ?? null;
     const t = tick(ship, at);
     expect(t.starts.map((s) => s.at.path.at(-1))).toEqual(["Build iOS", "Build web"]);
   });
@@ -226,7 +221,7 @@ describe("A plan's next move, more cases", () => {
   });
 
   it("holds a lane whose box is gone and starts the other (38.19)", () => {
-    const ship = executeBox(null, { doc, text: DOC, tree, box: ["Plan", "Ship"], tools: [] }).run;
+    const ship = execute([], ["Plan", "Ship"]).plans[0] ?? null;
     const renamed = buildSectionTree(DOC.replace("Build web", "Deploy web"), {
       fileName: "Plan.md",
     });
@@ -239,64 +234,36 @@ describe("A plan's next move, more cases", () => {
 describe("A lone Execute's added tasks run as a plan (38.20)", () => {
   const text = `# Plan\n\n## Cities ◌\n\nOne task per city.\n\n### Write Pune ◌\n\n### Write Lima ◌\n`;
   const t3 = buildSectionTree(text, { fileName: "Plan.md" });
+  const o = { id: "p9", doc, text, tree: t3 };
+  const proposing = [
+    { kind: "options", box: null, options: [{ task: true }] },
+  ] as unknown as ThreadView["items"];
   const ended = (proposed: boolean) =>
     chat(
       ["Plan", "Cities"],
       { state: "done", outcome: { kind: "done", note: "" } },
-      {
-        items: proposed
-          ? ([
-              { kind: "options", box: null, options: [{ task: true }] },
-            ] as unknown as ThreadView["items"])
-          : [],
-      },
+      { items: proposed ? proposing : [] },
     );
 
-  it("runs the tasks it proposed under its box", () => {
-    const run = adoptAdded(null, ended(true), { doc, text, tree: t3 });
+  it("runs the tasks it proposed under its box, as a plan of its own", () => {
+    const run = adoptAdded([], ended(true), o);
+    expect(run).toMatchObject({ id: "p9", box: ["Plan", "Cities"] });
     expect(run?.left.map((s) => s.path.at(-1))).toEqual(["Write Pune", "Write Lima"]);
-    expect(run?.box).toEqual(["Plan", "Cities"]);
   });
 
-  it("runs nothing when its chat proposed no task", () => {
-    expect(adoptAdded(null, ended(false), { doc, text, tree: t3 })).toBeNull();
-  });
-
-  it("runs nothing for a chat that failed, or for a plan's own step", () => {
-    const failed = chat(
-      ["Plan", "Cities"],
-      { state: "failed" },
-      {
-        items: [
-          { kind: "options", box: null, options: [{ task: true }] },
-        ] as unknown as ThreadView["items"],
-      },
-    );
-    expect(adoptAdded(null, failed, { doc, text, tree: t3 })).toBeNull();
-    const own: TaskRun = { left: [], current: null, all: [["Plan", "Cities"]], doc };
-    expect(adoptAdded(own, ended(true), { doc, text, tree: t3 })).toBeNull();
-  });
-
-  it("adds them after the plan going on this doc", () => {
-    const going: TaskRun = {
-      left: [{ path: ["Plan", "Other"] }],
-      current: { path: ["Plan", "Now"], since: T0 },
-      all: [
-        ["Plan", "Other"],
-        ["Plan", "Now"],
-      ],
-      doc,
-      box: ["Plan"],
-    };
-    const run = adoptAdded(going, ended(true), { doc, text, tree: t3 });
-    expect(run?.left.map((x) => x.path.at(-1))).toEqual(["Other", "Write Pune", "Write Lima"]);
-    expect(run?.box).toEqual(["Plan"]);
+  it("runs nothing when its chat proposed no task, failed, or was a plan's own step", () => {
+    expect(adoptAdded([], ended(false), o)).toBeNull();
+    const failed = chat(["Plan", "Cities"], { state: "failed" }, { items: proposing });
+    expect(adoptAdded([], failed, o)).toBeNull();
+    const own: TaskRun = { id: "p1", left: [], current: null, all: [["Plan", "Cities"]], doc };
+    expect(adoptAdded([own], ended(true), o)).toBeNull();
   });
 });
 
 describe("Run from here (38.10)", () => {
-  it("runs the step and every one after it, stopping what runs now", () => {
+  it("replaces the plan that holds the step, stopping what runs in it", () => {
     const going: TaskRun = {
+      id: "p1",
       left: [{ path: thanks }],
       current: { path: tagline, since: T0 },
       doc,
@@ -304,36 +271,34 @@ describe("Run from here (38.10)", () => {
       all: [tagline, announce, thanks],
     };
     const busy = chat(tagline, { state: "running" });
-    const r = runFromHere(going, announce, {
+    const r = runFromHere([going], announce, {
+      id: "new",
       doc,
       text: DOC,
       tree,
       busy: (p) => (p.join() === tagline.join() ? busy : undefined),
     });
     expect(r?.stop).toEqual([busy.id]);
-    expect(r?.run?.left.map((s) => s.path)).toEqual([announce, thanks]);
+    expect(r?.run.id).toBe("p1");
+    expect(r?.run.left.map((s) => s.path)).toEqual([announce, thanks]);
   });
 
-  // As today: another doc's plan gives way (it counts as idle here), so its guard never says
-  // "stop it there first". Several plans (Design - Several Plans, PR 2) lets both run.
-  it("takes over from a plan on another doc, as today", () => {
-    const other: TaskRun = {
-      left: [{ path: ["X"] }],
-      current: { path: ["Y"], since: T0 },
-      doc: "Other.md",
-    };
-    const r = runFromHere(other, announce, { doc, text: DOC, tree, busy: () => undefined });
-    expect(r?.run).toMatchObject({ doc, box: ["Plan", "Launch"] });
-    expect(r?.says).toEqual([]);
+  it("starts a plan of its own for a step in no plan, under the title's box", () => {
+    const other: TaskRun = { id: "far", left: [{ path: ["X"] }], current: null, doc: "Other.md" };
+    const r = runFromHere([other], thanks, {
+      id: "new",
+      doc,
+      text: DOC,
+      tree,
+      busy: () => undefined,
+    });
+    expect(r?.run).toMatchObject({ id: "new", box: ["Plan", "Launch"], left: [{ path: thanks }] });
   });
 
-  it("runs a box outside the plan going as its own, and nothing for a path not on the map", () => {
-    const r = runFromHere(null, thanks, { doc, text: DOC, tree, busy: () => undefined });
-    expect(r?.run).toMatchObject({ box: ["Plan", "Launch"], left: [{ path: thanks }] });
-    expect(
-      runFromHere(null, ["Plan", "Gone"], { doc, text: DOC, tree, busy: () => undefined }),
-    ).toBeNull();
-    expect(runFromHere(null, ["Plan"], { doc, text: DOC, tree, busy: () => undefined })).toBeNull();
+  it("runs nothing for a step not on the map", () => {
+    const o = { id: "new", doc, text: DOC, tree, busy: () => undefined };
+    expect(runFromHere([], ["Plan", "Gone"], o)).toBeNull();
+    expect(runFromHere([], ["Plan"], o)).toBeNull();
   });
 });
 

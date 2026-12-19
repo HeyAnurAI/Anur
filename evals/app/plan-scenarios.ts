@@ -95,6 +95,29 @@ One task per tester in Testers.md, only the ones marked yes: each writes Quote-<
 Write Letter.md in this folder: a short letter to the testers from Headline.md, Subhead.md, Cover.md and FAQ.md. Write the file only; send nothing.
 `;
 
+const TWO = `# Two
+
+## Alpha box
+
+### Write A1 ◌
+
+Write A1.md in this folder: the word one, alone.
+
+### Write A2 ◌
+
+Write A2.md in this folder: the word two, alone.
+
+## Beta box
+
+### Write B1 ◌
+
+Write B1.md in this folder: the word three, alone.
+
+### Write B2 ◌
+
+Write B2.md in this folder: the word four, alone.
+`;
+
 export const PLAN_SCENARIOS: readonly Scenario[] = [
   {
     name: "plan-everything",
@@ -512,6 +535,78 @@ Write Evening.md in this folder: three things to wrap up tonight.
           mark(doc, "Write the evening list") === "✅",
         "The second Execute runs after the plan going, not beside it or in its place",
         { eveningEarly, after, bar },
+      );
+    },
+  },
+  {
+    name: "plan-two",
+    about:
+      "Two plans on one doc run at once, each its own (Design - Several Plans, mock frame 1): the second Execute starts beside the first, and the status bar counts them",
+    folder: { open: "Two.md", files: { "Two.md": TWO } },
+    async run(s, check) {
+      await execute(s, "Alpha box");
+      await s.win.waitForTimeout(2000);
+      await execute(s, "Beta box");
+      let most = 0;
+      let counted = "";
+      for (let n = 0; n < 180; n++) {
+        const doc = await s.file();
+        if (["Write A2", "Write B2"].every((t) => mark(doc, t) === "✅")) break;
+        most = Math.max(most, (await working(s)).length);
+        const bar = await s.win.evaluate(
+          () => document.querySelector(".status-bar")?.textContent ?? "",
+        );
+        if (/2 plans running/.test(bar)) counted = bar;
+        await s.win.waitForTimeout(1000);
+      }
+      const doc = await s.file();
+      check("beside", most >= 2, "Both plans run at once", most);
+      check("counted", counted !== "", "The status bar says 2 plans running", counted);
+      check(
+        "both-done",
+        ["Write A1", "Write A2", "Write B1", "Write B2"].every((t) => mark(doc, t) === "✅"),
+        "Both plans run every task to done",
+        ["Write A1", "Write A2", "Write B1", "Write B2"].map((t) => mark(doc, t)),
+      );
+    },
+  },
+  {
+    name: "plan-two-capped",
+    about:
+      "With Runs at once at 1, two plans share the one run: a step waits for a free run, never two run together, and both plans finish (Design - Several Plans, mock frame 2)",
+    folder: { open: "Two.md", files: { "Two.md": TWO } },
+    async run(s, check) {
+      await s.win.evaluate(
+        () =>
+          (
+            window as unknown as {
+              anur: { call(c: string, r: unknown): Promise<unknown> };
+            }
+          ).anur.call("settings:set", { runsAtOnce: 1 }),
+        null,
+      );
+      await execute(s, "Alpha box");
+      await s.win.waitForTimeout(2000);
+      await execute(s, "Beta box");
+      let most = 0;
+      let waited = false;
+      for (let n = 0; n < 240; n++) {
+        const doc = await s.file();
+        if (["Write A2", "Write B2"].every((t) => mark(doc, t) === "✅")) break;
+        most = Math.max(most, (await working(s)).length);
+        const said = await s.win.evaluate(() => document.body.textContent, null);
+        if (/Waits for a free run/.test(said)) waited = true;
+        await s.win.waitForTimeout(1000);
+      }
+      await s.shot("end");
+      const doc = await s.file();
+      check("one-at-a-time", most === 1, "Never more than one step runs", most);
+      check("waits", waited, "A step says it waits for a free run", waited);
+      check(
+        "both-done",
+        ["Write A1", "Write A2", "Write B1", "Write B2"].every((t) => mark(doc, t) === "✅"),
+        "Both plans still run every task to done",
+        ["Write A1", "Write A2", "Write B1", "Write B2"].map((t) => mark(doc, t)),
       );
     },
   },

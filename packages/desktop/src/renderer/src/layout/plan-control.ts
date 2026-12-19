@@ -5,8 +5,9 @@ import {
   currents,
   fromHere,
   goStep,
+  going,
   holdAt,
-  idle,
+  holding,
   limited,
   passStep,
   pathsOf,
@@ -34,37 +35,43 @@ export type At = { index: number; path: string[] };
 
 const key = (p: readonly string[]) => p.join("\u0000");
 
-/** Execute on a box with tasks under it (38.7): a new plan, or these after the plan going. */
+/**
+ * Execute on a box with tasks under it (38.7): a new plan beside the doc's others (Design -
+ * Several Plans), of the box's tasks no plan holds yet. The doc's ended plans go.
+ */
 export function executeBox(
-  was: TaskRun | null,
-  o: { doc: string; text: string; tree: SectionTree; box: string[]; tools: readonly ToolState[] },
+  list: readonly TaskRun[],
+  o: {
+    id: string;
+    doc: string;
+    text: string;
+    tree: SectionTree;
+    box: string[];
+    tools: readonly ToolState[];
+  },
 ): {
-  run: TaskRun | null;
+  plans: TaskRun[];
   says: Said;
-  /** Another doc's plan this one replaces: it is left, not kept. */
-  forget: string | null;
+  /** The plan to bring forward: the new one, or the one already running the box's tasks. */
+  focus: string | null;
   changed: boolean;
 } {
-  const says: Said = [];
-  // A plan going on this doc takes these after its own; one held, ended or elsewhere
-  // gives way to this one (its steps stay as they are, to Execute again).
-  const going = idle(was, o.doc) ? null : was;
-  const forget = was && !going && was.doc && was.doc !== o.doc ? was.doc : null;
-  if (was?.held && !going)
-    says.push(
-      `Left “${was.box?.at(-1) ?? "the plan"}” waiting on “${waitingAt(was)?.path.at(-1) ?? ""}”.`,
-    );
+  const mine = going(list, o.doc);
   const queued = (p: string[]) =>
-    currents(going).some((c) => samePath(c.path, p)) ||
-    !!going?.left.some((l) => samePath(l.path, p)) ||
-    !!going?.together?.some((l) => l.left.some((x) => samePath(x.path, p)));
-  const steps = next.plan(o.text, o.tree, o.box).filter((s) => !queued(s.path));
-  if (steps.length === 0) {
-    says.push(
-      `Nothing left to run under “${o.box.at(-1) ?? ""}”: its tasks are done or under way.`,
+    mine.some(
+      (r) =>
+        currents(r).some((c) => samePath(c.path, p)) ||
+        r.left.some((l) => samePath(l.path, p)) ||
+        !!r.together?.some((l) => l.left.some((x) => samePath(x.path, p))),
     );
-    return { run: was, says, forget, changed: false };
-  }
+  const steps = next.plan(o.text, o.tree, o.box).filter((s) => !queued(s.path));
+  if (steps.length === 0)
+    return {
+      plans: [...list],
+      says: [`Nothing left to run under “${o.box.at(-1) ?? ""}”: its tasks are done or under way.`],
+      focus: holding(list, o.box, o.doc)?.id ?? null,
+      changed: false,
+    };
   const left: Step[] = steps.map((s) => ({
     path: s.path,
     waits: s.waits,
@@ -72,27 +79,28 @@ export function executeBox(
     ...(s.lane ? { lane: s.lane } : {}),
   }));
   // A task whose tool the agent has but can't use now stops it before it starts (38.26).
-  const problems = going ? [] : toolProblems(left, o.tools);
+  const problems = toolProblems(left, o.tools);
   const first = problems[0];
-  if (first)
-    says.push(
-      `“${o.box.at(-1) ?? ""}” waits to start: ${first.tool} ${first.why === "sign-in" ? "needs sign-in" : "isn't working"}.`,
-    );
-  const run: TaskRun = going
-    ? {
-        ...going,
-        left: [...going.left, ...left],
-        all: [...(going.all ?? []), ...left.map((l) => l.path)],
-      }
-    : {
-        left,
-        current: null,
-        box: o.box,
-        all: left.map((l) => l.path),
-        doc: o.doc,
-        ...(problems.length ? { check: problems } : {}),
-      };
-  return { run, says, forget, changed: true };
+  const says: Said = first
+    ? [
+        `“${o.box.at(-1) ?? ""}” waits to start: ${first.tool} ${first.why === "sign-in" ? "needs sign-in" : "isn't working"}.`,
+      ]
+    : [];
+  const run: TaskRun = {
+    id: o.id,
+    left,
+    current: null,
+    box: o.box,
+    all: left.map((l) => l.path),
+    doc: o.doc,
+    ...(problems.length ? { check: problems } : {}),
+  };
+  return {
+    plans: [...list.filter((p) => !(p.ended && p.doc === o.doc)), run],
+    says,
+    focus: o.id,
+    changed: true,
+  };
 }
 
 /**
@@ -190,69 +198,58 @@ export function tick(
 
 /**
  * A lone Execute whose own chat added tasks under its box, one per item of a list (38.20):
- * when it ended well, they run as a plan, or after the plan going. Null when there's nothing
- * to run.
+ * when it ended well, they run as a plan of their own. Null when there's nothing to run, or
+ * when the chat was a plan's own step, whose plan took its tasks.
  */
 export function adoptAdded(
-  run: TaskRun | null,
+  list: readonly TaskRun[],
   t: ThreadView,
-  o: { doc: string; text: string; tree: SectionTree },
+  o: { id: string; doc: string; text: string; tree: SectionTree },
 ): TaskRun | null {
   const at = t.path;
   if (!at || !t.action || !next.goesOn(t.action)) return null;
-  // A plan's own step: addSteps took its tasks.
-  if ((run?.all ?? []).some((p) => samePath(p, at))) return null;
+  if (holding(list, at, o.doc)) return null;
   const proposed = t.items.some(
     (x) => x.kind === "options" && !x.box && x.options.some((opt) => opt.task),
   );
   if (!proposed) return null;
-  const known = (p: string[]) =>
-    (run?.all ?? []).some((x) => samePath(x, p)) || !!run?.left.some((l) => samePath(l.path, p));
   const left = next
     .plan(o.text, o.tree, at)
-    .filter((s) => !samePath(s.path, at) && !known(s.path))
+    .filter((s) => !samePath(s.path, at) && !holding(list, s.path, o.doc))
     .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask }));
   if (!left.length) return null;
-  const going = idle(run, o.doc) ? null : run;
-  return going
-    ? {
-        ...going,
-        left: [...going.left, ...left],
-        all: [...(going.all ?? []), ...left.map((l) => l.path)],
-      }
-    : { left, current: null, box: at, all: left.map((l) => l.path), doc: o.doc };
+  return { id: o.id, left, current: null, box: at, all: left.map((l) => l.path), doc: o.doc };
 }
 
 /**
- * Run from here (38.10): a task and every task after it in its plan, to the plan's end. What
- * runs now stops first, a lane's each, so no step goes on untracked.
+ * Run from here (38.10): a task and every task after it in its plan, to the plan's end. The
+ * plan that holds it is replaced, and what runs in it now stops first, a lane's each, so no
+ * step goes on untracked; a task in no plan starts one of its own.
  */
 export function runFromHere(
-  was: TaskRun | null,
+  list: readonly TaskRun[],
   path: string[],
   o: {
+    id: string;
     doc: string;
     text: string;
     tree: SectionTree;
     /** The step's latest run, when one is going. */
     busy: (path: readonly string[]) => ThreadView | undefined;
   },
-): { run: TaskRun | null; stop: string[]; says: Said } | null {
+): { run: TaskRun; stop: string[] } | null {
   const node = o.tree.sections.find((s) => samePath(s.path, path));
   if (!node || path.length < 2) return null;
-  // A plan going on another doc isn't left running untracked.
-  if (was && !idle(was, o.doc) && was.doc && was.doc !== o.doc)
-    return { run: was, stop: [], says: [`A plan is running in ${was.doc}: stop it there first.`] };
-  // Its plan: the one going that holds it, else the box under the title it sits in.
-  const box =
-    was?.box && (was.all ?? []).some((p) => samePath(p, path)) ? was.box : path.slice(0, 2);
+  const was = holding(going(list, o.doc), path, o.doc);
+  // Its plan: the one that holds it, else the box under the title it sits in.
+  const box = was?.box ?? path.slice(0, 2);
   const stop: string[] = [];
   const stopping: string[][] = [];
   for (const c of currents(was)) {
-    const going = o.busy(c.path);
-    if (!going) continue;
+    const busy = o.busy(c.path);
+    if (!busy) continue;
     stopping.push(c.path);
-    stop.push(going.id);
+    stop.push(busy.id);
   }
   // It and every step after it in reading order, each kept waiting on a run of its own
   // that's going; it runs again even done, unless its tasks run for it.
@@ -262,11 +259,17 @@ export function runFromHere(
     node,
     tasksUnder(o.tree.sections, node).length > 0,
   ).map((l) => (l.waits && stopping.some((p) => samePath(p, l.path)) ? { ...l, waits: false } : l));
-  if (!left.length) return { run: was, stop, says: [] };
+  if (!left.length) return null;
   return {
-    run: { left, current: null, box, all: left.map((l) => l.path), doc: o.doc },
+    run: {
+      id: was?.id ?? o.id,
+      left,
+      current: null,
+      box,
+      all: left.map((l) => l.path),
+      doc: o.doc,
+    },
     stop,
-    says: [],
   };
 }
 

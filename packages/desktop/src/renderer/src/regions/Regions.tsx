@@ -1,4 +1,5 @@
 import { useWebConnect } from "../web-host.ts";
+import { usePlans } from "../layout/task-run.ts";
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
 import { isWebLink } from "../layout/web-link.ts";
 import { WEB_NEW } from "../layout/tabs.ts";
@@ -1338,6 +1339,7 @@ export function StatusBar({
       ) : null}
       <PluginStatuses folder={folder?.path ?? null} />
       <span className="status-spacer" />
+      <PlansRunning />
       {threads ? (
         <span className="status-item">
           {threads.count === 0
@@ -1350,6 +1352,15 @@ export function StatusBar({
       <UpdatePill />
       {version ? <VersionItem version={version} /> : null}
     </footer>
+  );
+}
+
+/** How many plans run now, only while one does (Design - Several Plans, mock frame 1). */
+function PlansRunning() {
+  const n = usePlans().filter((p) => !p.ended).length;
+  if (n === 0) return null;
+  return (
+    <span className="status-item">{n === 1 ? "1 plan running" : `${String(n)} plans running`}</span>
   );
 }
 

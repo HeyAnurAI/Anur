@@ -3,7 +3,7 @@
  * unasked: nothing typed and unsaved, nothing unsent, no box's tasks still running in turn.
  * Each part of the window that can hold such work registers its own check.
  */
-import { taskRun } from "./layout/task-run.ts";
+import { plans } from "./layout/task-run.ts";
 import { anyDraft } from "./regions/think-memory.ts";
 
 const busy = new Set<() => boolean>();
@@ -18,8 +18,8 @@ export function holdsWork(check: () => boolean): () => void {
 
 export function isQuiet(): boolean {
   // A plan only held or finished is quiet: its steps stay in the doc, to Execute again.
-  const plan = taskRun.get();
-  if (anyDraft(window.localStorage) || (plan !== null && !plan.held && !plan.ended)) return false;
+  const running = plans.get().some((p) => !p.held && !p.ended);
+  if (anyDraft(window.localStorage) || running) return false;
   for (const check of busy) if (check()) return false;
   return true;
 }

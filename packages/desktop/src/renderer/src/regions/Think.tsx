@@ -100,8 +100,10 @@ import {
   planSummary,
   recheck,
   skipChecked,
-  taskRun,
-  useTaskRun,
+  plans,
+  usePlans,
+  going,
+  requeue,
   type PlanLine,
   type TaskRun,
 } from "../layout/task-run.ts";
@@ -390,7 +392,8 @@ export function Think({
   const [closedTabs, setClosedTabs] = useState<string[]>([]);
   /** The chats open as tabs on this doc, one in front (chat-tabs.ts). */
   /** The chat Run all's last step ran in, whose tab its next step takes; null once its tab is closed. */
-  const planTab = useRef<string | null>(null);
+  /** Each plan's tab: the chat its steps run in, by the plan's ID (Design - Several Plans). */
+  const planTabs = useRef(new Map<string, string | null>());
   const [tabs, setTabs] = useState<ChatTabs>(() =>
     docPath ? loadTabs(window.localStorage, docPath) : { tabs: [null], front: 0 },
   );
@@ -1068,7 +1071,7 @@ export function Think({
   // Picking another box on the map, or moving the cursor on the page, keeps the open
   // thread: you leave it with ←, or start one from a section's hover card on the map (30.37).
 
-  const start = useCallback(
+  const launch = useCallback(
     async (
       message: string,
       purpose?: "build" | "check",
@@ -1087,9 +1090,11 @@ export function Think({
       voice?: { agent: AgentId; options: { id: string; value: string }[] },
       /** With `byVoice`: the ideas offered on the map now, for the agent to name. */
       seen?: string,
-      /** A step of Run all: it runs in the tab the plan's last step ran in. */
-      step = false,
-    ) => {
+      /** A step of this plan (its ID): it runs in the tab the plan's last step ran in. */
+      step: string | false = false,
+      /** A plan's step (Design - Several Plans): it waits while every run is in use. */
+      capped = false,
+    ): Promise<boolean | "waits"> => {
       const at = on ?? section;
       if (!docPath || !at) return false;
       setError(null);
@@ -1147,13 +1152,13 @@ export function Think({
       const st = tabsNow.current;
       const here = frontChat(st);
       const fill = here === null || (from !== undefined && here === from.id);
-      const first = step && earlier.length === 0;
-      if (first) planTab.current = null;
-      const followed = step && !first ? planTab.current : null;
+      const first = !!step && earlier.length === 0;
+      if (step && first) planTabs.current.set(step, null);
+      const followed = step && !first ? (planTabs.current.get(step) ?? null) : null;
       const following = followed !== null && st.tabs.includes(followed);
       /** A plan whose tab was closed runs on without one, in Chats on the rail. */
       const tabless = followed !== null && !following;
-      const behind = step || (purpose !== undefined && (on !== undefined || !fill));
+      const behind = !!step || (purpose !== undefined && (on !== undefined || !fill));
       const made = !tabless && !following && (behind || !fill);
       setTabs((s) =>
         tabless
@@ -1188,14 +1193,16 @@ export function Think({
         ...(privateNext || alwaysPrivate ? { private: true } : {}),
         ...(alwaysPrivate ? { privateLocked: true } : {}),
         ...(about && docPath === FOLDER_DOC ? { about } : {}),
+        ...(capped ? { capped: true } : {}),
       });
       setStarting(null);
-      if (r.kind === "refused") {
+      if (r.kind !== "started") {
         setTabs((s) =>
           made
             ? tabForget(s, placeholder.id)
             : tabSwap(s, placeholder.id, following ? followed : here),
         );
+        if (r.kind === "waits") return "waits";
         setError(r.reason);
         return false;
       }
@@ -1205,7 +1212,7 @@ export function Think({
       if (!purpose) setAttached([]);
       setThreads((ts) => [...ts.filter((t) => t.id !== r.thread.id), r.thread]);
       setTabs((s) => tabSwap(s, placeholder.id, r.thread.id));
-      if (step && !tabless) planTab.current = r.thread.id;
+      if (step && !tabless) planTabs.current.set(step, r.thread.id);
       onStarted?.({ id: r.thread.id, title: r.thread.title });
       return true;
     },
@@ -1225,6 +1232,11 @@ export function Think({
       about,
       onStarted,
     ],
+  );
+  /** Start a chat or run, as the person asks: whether it started. */
+  const start = useCallback(
+    (...a: Parameters<typeof launch>) => launch(...a).then((r) => r === true),
+    [launch],
   );
 
   /**
@@ -1250,28 +1262,51 @@ export function Think({
       const node = at && tree ? tree.sections[at.index] : undefined;
       if (at && tree && node && tasksUnder(tree.sections, node).length > 0) {
         if (!docPath) return;
-        const r = executeBox(taskRun.get(), {
+        const r = executeBox(plans.get(), {
+          id: plans.newId(),
           doc: docPath,
           text: docText(),
           tree,
           box: at.path,
           tools: toolsNow.current,
         });
-        // The plan this one replaces is left, not kept: it won't come back after a restart.
-        if (r.forget) void anur.call("plan:save", { path: r.forget, plan: null });
         for (const said of r.says) mapNote(said);
-        if (r.changed) taskRun.set(r.run);
+        if (r.changed) plans.set(r.plans);
+        // Its tasks already running in a plan: that plan's tab comes forward.
+        const tab = r.focus && !r.changed ? planTabs.current.get(r.focus) : null;
+        if (tab)
+          setTabs((st) => {
+            const i = st.tabs.indexOf(tab);
+            return i < 0 ? st : { ...st, front: i };
+          });
         return;
       }
       void start(note?.trim() || "-", "build", undefined, on);
     },
     [section, threads, start, tree, docPath],
   );
-  // A box's tasks run in order (31.8): the next starts once the one before ends well.
-  const tasksNow = useTaskRun();
-  // The plan kept on this Mac (38.8): saved as it changes, with each step's section ID, so a
-  // restart picks it up, and a renamed step is found again by its ID.
-  const keptIds = useRef<Record<string, string>>({});
+  // A box's tasks run in order (31.8): the next starts once the one before ends well. Several
+  // plans run at once (Design - Several Plans), each its own.
+  const allPlans = usePlans();
+  /** This doc's plans, ended ones too, for their checklists. */
+  const docPlansAll = useMemo(
+    () => allPlans.filter((p) => !p.doc || p.doc === docPath),
+    [allPlans, docPath],
+  );
+  /** This doc's plans that run. */
+  const docPlans = useMemo(() => going(allPlans, docPath), [allPlans, docPath]);
+  /** The plan a chat belongs to: its tab, or one of its steps' runs; a side chat on a step isn't. */
+  const planOfChat = (on: ThreadView): TaskRun | null =>
+    docPlansAll.find(
+      (p) =>
+        (!!p.id && planTabs.current.get(p.id) === on.id) ||
+        (on.purpose === "build" &&
+          !!on.path &&
+          (p.all ?? []).some((x) => samePath(x, on.path ?? []))),
+    ) ?? null;
+  // The plans kept on this device (38.8): saved as they change, a list per doc, with each step's
+  // section ID, so a restart picks them up, and a renamed step is found again by its ID.
+  const keptIds = useRef(new Map<string, Record<string, string>>());
   const idsByPath = useCallback(async (): Promise<Map<string, string> | null> => {
     if (!docPath || !tree) return null;
     const r = await anur.call("map:read", { path: docPath, text: docText() }).catch(() => null);
@@ -1280,66 +1315,92 @@ export function Think({
   }, [docPath, tree, docText]);
   const savedFor = useRef<string | null>(null);
   useEffect(() => {
-    const run = tasksNow;
-    const doc = run?.doc ?? null;
-    // Only this doc's: another doc's plan is that doc's window's to keep.
-    if (run && doc !== docPath) return;
+    // Only this doc's: another doc's plans are that doc's window's to keep.
+    if (!docPath) return;
+    const doc = docPath;
+    const mine = docPlans;
     const timer = window.setTimeout(() => {
       void (async () => {
-        if (!run || run.ended) {
-          if (savedFor.current) void anur.call("plan:save", { path: savedFor.current, plan: null });
+        if (!mine.length) {
+          if (savedFor.current === doc) void anur.call("plan:save", { path: doc, plan: null });
           savedFor.current = null;
           return;
         }
-        // This plan's steps only: an ID read now, else the one it was kept with.
-        const kept = keep(run, await idsByPath(), keptIds.current);
-        keptIds.current = kept.ids;
+        const ids = await idsByPath();
+        // Each plan's steps only: an ID read now, else the one it was kept with.
+        const kept = mine.map((run) => {
+          const k = keep(run, ids, keptIds.current.get(run.id ?? "") ?? {});
+          keptIds.current.set(run.id ?? "", k.ids);
+          return k.json;
+        });
         savedFor.current = doc;
-        if (doc) await anur.call("plan:save", { path: doc, plan: kept.json });
+        await anur.call("plan:save", { path: doc, plan: JSON.stringify({ plans: kept }) });
       })();
     }, 400);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [tasksNow, docPath, idsByPath]);
-  // On opening a doc with no plan going: the one kept for it, its steps placed by ID.
+  }, [docPlans, docPath, idsByPath]);
+  // On opening a doc with no plan going: those kept for it, their steps placed by ID.
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!docPath || !tree || loadedFor.current === docPath) return;
-    // A plan going on this doc is the one; one ended, or another doc's, gives way to this
-    // doc's kept plan (that doc's stays kept, for when it's open again).
-    const going = (run: TaskRun | null) => !!run && !run.ended && run.doc === docPath;
-    if (going(taskRun.get())) return;
+    // A plan going on this doc is the one; the kept ones come when none is.
+    const has = () => going(plans.get(), docPath).some((p) => p.doc === docPath);
+    if (has()) return;
     loadedFor.current = docPath;
     void (async () => {
       const r = await anur.call("plan:load", { path: docPath }).catch(() => null);
-      if (!r?.plan || going(taskRun.get())) return;
-      const plan = r.plan;
+      if (!r?.plan || has()) return;
+      const raw = r.plan;
       const ids = await idsByPath();
       // An Execute pressed meanwhile is the person's: it stays.
-      if (going(taskRun.get())) return;
-      const kept = restore(plan, docPath, ids);
-      if (!kept) return;
-      keptIds.current = kept.ids;
-      taskRun.set(kept.run);
+      if (has()) return;
+      // A list since several plans; one plan kept the old way still reads.
+      let list: string[];
+      try {
+        const parsed = JSON.parse(raw) as { plans?: unknown };
+        list = Array.isArray(parsed.plans)
+          ? parsed.plans.filter((x): x is string => typeof x === "string")
+          : [raw];
+      } catch {
+        return;
+      }
+      for (const json of list) {
+        const kept = restore(json, docPath, ids);
+        if (!kept) continue;
+        const id = kept.run.id ?? plans.newId();
+        keptIds.current.set(id, kept.ids);
+        plans.put(id, kept.run);
+      }
     })();
   }, [docPath, tree, idsByPath]);
   // A step's heading renamed or moved while it runs: found again by its ID.
   useEffect(() => {
-    const run = taskRun.get();
-    if (!run || !tree || (run.doc && run.doc !== docPath)) return;
-    if (lostSteps(run, tree, keptIds.current).length === 0) return;
+    if (!tree) return;
+    const lost = plans
+      .get()
+      .filter(
+        (p) =>
+          p.doc === docPath &&
+          !!p.id &&
+          lostSteps(p, tree, keptIds.current.get(p.id) ?? {}).length > 0,
+      );
+    if (lost.length === 0) return;
     void (async () => {
       const ids = await idsByPath();
-      const now = taskRun.get();
-      if (!ids || !now) return;
-      const moved = relocate(now, tree, ids, keptIds.current);
-      if (moved !== now) taskRun.set(moved);
+      if (!ids) return;
+      for (const p of lost) {
+        const now = plans.of(p.id);
+        if (!now?.id) continue;
+        const moved = relocate(now, tree, ids, keptIds.current.get(now.id) ?? {});
+        if (moved !== now) plans.put(now.id, moved);
+      }
     })();
   }, [tree, docPath, idsByPath]);
   // A plan stopped before it starts on a tool (38.26): read the tools again when the person
   // comes back, as after signing in, and every half minute; a task whose tool is ready goes.
-  const checking = !!tasksNow?.check?.length;
+  const checking = docPlans.some((p) => !!p.check?.length);
   useEffect(() => {
     if (!checking) return;
     // At once, as what was kept may be old: a card that was wrong goes in a moment.
@@ -1355,62 +1416,100 @@ export function Think({
     };
   }, [checking, readTools]);
   // A step held with a tool in its name: its tool read again, to name it if it's the cause.
-  const heldTool = stuck(tasksNow).some(
-    (w) => !w.asking && servicesNamed(w.path.at(-1) ?? "").length > 0,
+  const heldTool = docPlans.some((p) =>
+    stuck(p).some((w) => !w.asking && servicesNamed(w.path.at(-1) ?? "").length > 0),
   );
   useEffect(() => {
     if (heldTool) readTools(true);
   }, [heldTool, readTools]);
   useEffect(() => {
-    const run = taskRun.get();
-    if (!run?.check?.length) return;
-    const after = recheck(run, toolProblems(run.check, tools));
-    if (after !== run) taskRun.set(after);
+    for (const run of plans.get()) {
+      if (!run.id || !run.check?.length) continue;
+      const after = recheck(run, toolProblems(run.check, tools));
+      if (after !== run) plans.put(run.id, after);
+    }
   }, [tools]);
   /** Settings → Agents → Runs at once: a Together box's steps running together (38.19). */
   const [runsAtOnce, setRunsAtOnce] = useState(RUNS_AT_ONCE);
+  // A step waiting for a free run asks again every 10 s: a run ending in another folder or
+  // window isn't seen here.
+  const waitingRun = docPlans.some((p) => !!p.queued);
+  const [askAgain, setAskAgain] = useState(0);
   useEffect(() => {
-    const t = tick(tasksNow, {
-      doc: docPath,
-      tree,
-      text: docText,
-      threads,
-      now: new Date().toISOString(),
-      cap: runsAtOnce,
-    });
-    // A plan with nothing started or done yet is new: no tab of an earlier plan is its.
-    if (t.fresh) planTab.current = null;
-    if (!t.changed) return;
-    taskRun.set(t.run);
-    for (const said of t.says) mapNote(said);
-    // Refused: the step holds there, never waiting on a chat that won't come.
-    const held = (path: string[]) => (started: boolean) => {
-      const now = taskRun.get();
-      if (!started && now) taskRun.set(holdAt(now, path));
+    if (!waitingRun) return;
+    const every = window.setInterval(() => {
+      setAskAgain((n) => n + 1);
+    }, 10_000);
+    return () => {
+      window.clearInterval(every);
     };
-    // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
-    for (const s of t.starts)
-      void start(s.note ?? "-", "build", undefined, s.at, false, false, t.earlier).then(
-        held(s.at.path),
-      );
-    if (t.start)
-      void start(
-        t.start.note ?? "-",
-        "build",
-        undefined,
-        t.start.at,
-        false,
-        false,
-        t.earlier,
-        false,
-        undefined,
-        undefined,
-        true,
-      ).then(held(t.start.at.path));
-  }, [tasksNow, threads, tree, start, docPath, runsAtOnce, docText]);
+  }, [waitingRun]);
+  useEffect(() => {
+    // Plans waiting for a run go first, longest waiting first (Design - Several Plans).
+    const order = [...docPlans].sort((a, b) => (a.queued ?? "￿").localeCompare(b.queued ?? "￿"));
+    for (const p of order) {
+      const id = p.id;
+      const now = id ? plans.of(id) : null;
+      if (!id || !now) continue;
+      const t = tick(now, {
+        doc: docPath,
+        tree,
+        text: docText,
+        threads,
+        now: new Date().toISOString(),
+        cap: runsAtOnce,
+      });
+      // A plan with nothing started or done yet is new: no tab of an earlier plan is its.
+      if (t.fresh) planTabs.current.set(id, null);
+      if (!t.changed) continue;
+      plans.put(id, t.run);
+      for (const said of t.says) mapNote(said);
+      // Every run in use: the step waits for a free one. Refused: it holds there, never
+      // waiting on a chat that won't come.
+      const after = (path: string[]) => (r: boolean | "waits") => {
+        const at = plans.of(id);
+        if (r === true || !at) return;
+        plans.put(
+          id,
+          r === "waits" ? requeue(at, path, new Date().toISOString()) : holdAt(at, path),
+        );
+      };
+      // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
+      for (const s of t.starts)
+        void launch(
+          s.note ?? "-",
+          "build",
+          undefined,
+          s.at,
+          false,
+          false,
+          t.earlier,
+          false,
+          undefined,
+          undefined,
+          false,
+          true,
+        ).then(after(s.at.path));
+      if (t.start)
+        void launch(
+          t.start.note ?? "-",
+          "build",
+          undefined,
+          t.start.at,
+          false,
+          false,
+          t.earlier,
+          false,
+          undefined,
+          undefined,
+          id,
+          true,
+        ).then(after(t.start.at.path));
+    }
+  }, [docPlans, threads, tree, launch, docPath, runsAtOnce, docText, askAgain]);
 
   // A lone Execute whose own chat added tasks under its box, one per item of a list (38.20):
-  // when it ends well they run as a plan, or after the plan going. Seen running here first.
+  // when it ends well they run as a plan of their own. Seen running here first.
   const watched = useRef(new Set<string>());
   useEffect(() => {
     if (!tree || !docPath) return;
@@ -1421,12 +1520,17 @@ export function Think({
         continue;
       }
       if (!watched.current.delete(t.id)) continue;
-      const added = adoptAdded(taskRun.get(), t, { doc: docPath, text: docText(), tree });
-      if (added) taskRun.set(added);
+      const added = adoptAdded(plans.get(), t, {
+        id: plans.newId(),
+        doc: docPath,
+        text: docText(),
+        tree,
+      });
+      if (added?.id) plans.put(added.id, added);
     }
   }, [threads, tree, docPath, docText]);
 
-  // The plan's own controls (38.10, 38.11): Stop plan, and a held step's Retry, Skip, I did it.
+  // A plan's own controls (38.10, 38.11): Stop plan, and a held step's Retry, Skip, I did it.
   const latestRun = useCallback(
     (path: readonly string[]) =>
       threads
@@ -1435,38 +1539,80 @@ export function Think({
         .at(-1),
     [threads],
   );
-  const stopPlan = useCallback(() => {
-    const run = taskRun.get();
-    taskRun.set(null);
-    // Every step under way stops, a lane's each (38.19).
-    for (const c of currents(run)) {
-      const going = latestRun(c.path);
-      if (going?.busy) void anur.call("thread:stop", { thread: going.id });
-    }
-  }, [latestRun]);
+  const stopPlan = useCallback(
+    (id: string | null | undefined) => {
+      const run = plans.of(id);
+      if (!run?.id) return;
+      plans.put(run.id, null);
+      // Every step under way stops, a lane's each (38.19).
+      for (const c of currents(run)) {
+        const going = latestRun(c.path);
+        if (going?.busy) void anur.call("thread:stop", { thread: going.id });
+      }
+    },
+    [latestRun],
+  );
+  /** The plan whose tab is in front, else the doc's only plan: what voice's controls act on. */
+  const planInFront = useCallback((): TaskRun | null => {
+    const front = frontChat(tabsNow.current);
+    const mine = going(plans.get(), docPath);
+    return (
+      mine.find((p) => !!p.id && planTabs.current.get(p.id) === front) ??
+      (mine.length === 1 ? (mine[0] ?? null) : null)
+    );
+  }, [docPath]);
+  /** The plan a control is for: the one whose step it names, else the one in front. */
+  const planFor = useCallback(
+    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null) => {
+      const mine = going(plans.get(), docPath);
+      const asking = kind === "go" ? true : kind === "skip" ? undefined : false;
+      if (path)
+        return (
+          mine.find((p) => waitingAt(p, path, asking)) ??
+          mine.find((p) => waitingAt(p, path)) ??
+          null
+        );
+      const front = planInFront();
+      if (front) return front;
+      const waiting = mine.filter((p) => waitingAt(p, null));
+      return waiting.length === 1 ? (waiting[0] ?? null) : null;
+    },
+    [docPath, planInFront],
+  );
   /** Why a waiting step can't take this control now; null when it can. */
   const heldWhy = useCallback(
-    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null =>
-      whyHeld(taskRun.get(), kind, path, {
+    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null => {
+      const plan = planFor(kind, path);
+      if (!plan && !path && going(plans.get(), docPath).filter((p) => waitingAt(p, null)).length)
+        return "Several plans wait on you: open the one to answer in its tab.";
+      return whyHeld(plan, kind, path, {
         doc: docPath,
         busy: (p) => !!latestRun(p)?.busy,
-      }),
-    [docPath, latestRun],
+      });
+    },
+    [docPath, latestRun, planFor],
   );
   // Steps a usage limit stopped start again at their reset (38.25), earliest first; one with
   // no time, or limited again with no later reset, waits for Retry, so it never loops.
   const retriedFor = useRef(new Map<string, number>());
-  const resetAt = nextReset(tasksNow, threads, retriedFor.current);
+  const resetAt = docPlans
+    .flatMap((p) => nextReset(p, threads, retriedFor.current) ?? [])
+    .sort((a, b) => a - b)[0];
   const [resetTick, setResetTick] = useState(0);
   useEffect(() => {
     if (resetAt === undefined) return;
     const timer = setTimeout(
       () => {
-        const run = taskRun.get();
-        const after = retryDue(run, threads, retriedFor.current, Date.now());
-        if (after !== run) taskRun.set(after);
+        let moved = false;
+        for (const run of going(plans.get(), docPath)) {
+          if (!run.id) continue;
+          const after = retryDue(run, threads, retriedFor.current, Date.now());
+          if (after === run) continue;
+          moved = true;
+          plans.put(run.id, after);
+        }
         // Woken early (a reset past a day away, or a sleeping Mac): look again.
-        else setResetTick((n) => n + 1);
+        if (!moved) setResetTick((n) => n + 1);
       },
       // Fixed at the reset, a little past it for the agent's clock; setTimeout holds ~24 days.
       Math.min(Math.max(0, resetAt + 5_000 - Date.now()), 86_400_000),
@@ -1474,21 +1620,21 @@ export function Think({
     return () => {
       clearTimeout(timer);
     };
-  }, [resetAt, threads, resetTick]);
+  }, [resetAt, threads, resetTick, docPath]);
   const retryHeld = useCallback(
     (path?: readonly string[] | null) => {
-      const run = taskRun.get();
+      const run = planFor("retry", path);
       const w = waitingAt(run, path, false);
       const after = run && w && !heldWhy("retry", w.path) ? retried(run, w.path) : null;
-      if (after) taskRun.set(after);
+      if (after && run?.id) plans.put(run.id, after);
     },
-    [heldWhy],
+    [heldWhy, planFor],
   );
   const passHeld = useCallback(
     (how: "skipped" | "done", note: string, path?: readonly string[] | null) => {
-      const run = taskRun.get();
+      const run = planFor(how === "done" ? "done" : "skip", path);
       const w = waitingAt(run, path, how === "done" ? false : undefined);
-      if (!run || !w || !docPath || heldWhy(how === "done" ? "done" : "skip", w.path)) return;
+      if (!run?.id || !w || !docPath || heldWhy(how === "done" ? "done" : "skip", w.path)) return;
       const r = passed(run, how, note, w.path, new Date());
       if (!r) return;
       // Its status and line, written as a run's are (38.11): by the page, or into the file.
@@ -1501,25 +1647,30 @@ export function Think({
           result: r.result,
         })
         .catch(() => undefined);
-      taskRun.set(r.run);
+      plans.put(run.id, r.run);
     },
-    [docPath, docText, heldWhy],
+    [docPath, docText, heldWhy, planFor],
   );
   const goAsked = useCallback(
     (note: string, path?: readonly string[] | null) => {
-      const run = taskRun.get();
+      const run = planFor("go", path);
       const w = waitingAt(run, path, true);
       const after = run && w && !heldWhy("go", w.path) ? goNow(run, note, w.path) : null;
-      if (after) taskRun.set(after);
+      if (after && run?.id) plans.put(run.id, after);
     },
-    [heldWhy],
+    [heldWhy, planFor],
   );
   useEffect(
     () =>
       provideActions({
         "plan.stop": () => {
-          if (!taskRun.get()) return { ok: false, why: "No plan is running." };
-          stopPlan();
+          const plan = planInFront();
+          if (!plan) {
+            return going(plans.get(), docPath).length
+              ? { ok: false, why: "Several plans run: stop the one in its tab." }
+              : { ok: false, why: "No plan is running." };
+          }
+          stopPlan(plan.id);
           return { ok: true, says: "Stopped the plan" };
         },
         "step.retry": () => {
@@ -1537,7 +1688,7 @@ export function Think({
         "step.go": (call) => {
           const why = heldWhy("go");
           if (why) return { ok: false, why };
-          const name = waitingAt(taskRun.get(), null, true)?.path.at(-1) ?? "it";
+          const name = waitingAt(planFor("go", null), null, true)?.path.at(-1) ?? "it";
           goAsked(call.text?.trim() ?? "");
           return { ok: true, says: `Running ${name}` };
         },
@@ -1548,14 +1699,15 @@ export function Think({
           return { ok: true, says: "Marked the step done" };
         },
       }),
-    [stopPlan, retryHeld, passHeld, heldWhy, goAsked],
+    [stopPlan, retryHeld, passHeld, heldWhy, goAsked, planInFront, planFor, docPath],
   );
   // Run from here (38.10): a task and every task after it in its plan, to the plan's end.
   useEffect(() => {
     const on = (e: Event) => {
       const { path } = (e as CustomEvent<{ index: number; path: string[] }>).detail;
       if (!tree || !docPath) return;
-      const r = runFromHere(taskRun.get(), path, {
+      const r = runFromHere(plans.get(), path, {
+        id: plans.newId(),
         doc: docPath,
         text: docText(),
         tree,
@@ -1564,10 +1716,9 @@ export function Think({
           return t?.busy ? t : undefined;
         },
       });
-      if (!r) return;
-      for (const said of r.says) mapNote(said);
+      if (!r?.run.id) return;
       for (const id of r.stop) void anur.call("thread:stop", { thread: id });
-      if (r.run !== taskRun.get()) taskRun.set(r.run);
+      plans.put(r.run.id, r.run);
     };
     window.addEventListener("anur:run-from-here", on);
     return () => {
@@ -1575,64 +1726,57 @@ export function Think({
     };
   }, [tree, docText, docPath, latestRun]);
   // Told on the Mac while Anur is in the background (38.24): a step newly waiting on the person,
-  // failed or limited, and the plan done. The click opens that step's chat and shows its box.
-  const toldFrom = useRef<{ lines: PlanLine[]; ended: boolean } | null>(null);
+  // failed or limited, and a plan done. The click opens that step's chat and shows its box.
+  const toldFrom = useRef(new Map<string, { lines: PlanLine[]; ended: boolean }>());
   const docNow = useRef(docPath);
   docNow.current = docPath;
   useEffect(() => {
-    if (!tasksNow || !tree || (tasksNow.doc && tasksNow.doc !== docPath)) {
-      toldFrom.current = null;
-      return;
+    if (!tree) return;
+    for (const run of docPlansAll) {
+      if (!run.id) continue;
+      const lines = planLines(run, tree.sections, threads);
+      const ended = !!run.ended;
+      const waiting = stuck(run).map((w) => w.path);
+      const news = planNews(
+        run.box?.at(-1) ?? "Plan",
+        toldFrom.current.get(run.id) ?? null,
+        lines,
+        ended,
+        waiting,
+        run.done?.length ?? 0,
+      );
+      toldFrom.current.set(run.id, { lines, ended });
+      if (!news || document.hasFocus() || typeof Notification === "undefined") continue;
+      if (Notification.permission !== "granted") continue;
+      const box = news.path ?? run.box ?? null;
+      const n = new Notification(news.title, { body: news.body, silent: false });
+      const doc = docPath;
+      n.onclick = () => {
+        void anur.call("window:front", {});
+        // Another doc in front since: the plan's doc opens at the step, on the map.
+        if (docNow.current !== doc) {
+          if (doc)
+            window.dispatchEvent(
+              new CustomEvent("anur:open-path", {
+                detail: { path: doc, heading: box?.at(-1) ?? null, view: "map" },
+              }),
+            );
+          return;
+        }
+        if (box)
+          window.dispatchEvent(new CustomEvent("anur:show-box", { detail: { doc, path: box } }));
+        const t = news.path ? latestRun(news.path) : undefined;
+        // After the pick, which shows the box's own chats: then the step's.
+        if (t)
+          requestAnimationFrame(() => {
+            openChat(t.id);
+          });
+      };
     }
-    const lines = planLines(tasksNow, tree.sections, threads);
-    const ended = !!tasksNow.ended;
-    const waiting = stuck(tasksNow).map((w) => w.path);
-    const news = planNews(
-      tasksNow.box?.at(-1) ?? "Plan",
-      toldFrom.current,
-      lines,
-      ended,
-      waiting,
-      tasksNow.done?.length ?? 0,
-    );
-    toldFrom.current = { lines, ended };
-    if (!news || document.hasFocus() || typeof Notification === "undefined") return;
-    if (Notification.permission !== "granted") return;
-    const box = news.path ?? tasksNow.box ?? null;
-    const n = new Notification(news.title, { body: news.body, silent: false });
-    const doc = docPath;
-    n.onclick = () => {
-      void anur.call("window:front", {});
-      // Another doc in front since: the plan's doc opens at the step, on the map.
-      if (docNow.current !== doc) {
-        if (doc)
-          window.dispatchEvent(
-            new CustomEvent("anur:open-path", {
-              detail: { path: doc, heading: box?.at(-1) ?? null, view: "map" },
-            }),
-          );
-        return;
-      }
-      if (box)
-        window.dispatchEvent(new CustomEvent("anur:show-box", { detail: { doc, path: box } }));
-      const t = news.path ? latestRun(news.path) : undefined;
-      // After the pick, which shows the box's own chats: then the step's.
-      if (t)
-        requestAnimationFrame(() => {
-          openChat(t.id);
-        });
-    };
-  }, [tasksNow, tree, threads, docPath, latestRun, openChat]);
+  }, [docPlansAll, tree, threads, docPath, latestRun, openChat]);
   /** The plan bar on one of the plan's chats (38.10). */
-  const planBar = (run: TaskRun | null, on: ThreadView) => {
+  const planBar = (run: TaskRun | null) => {
     if (!run || !tree) return null;
-    // Its own runs' chats: the plan's tab, or a step's run; a side chat on a step isn't.
-    const ours =
-      planTab.current === on.id ||
-      (on.purpose === "build" &&
-        !!on.path &&
-        (run.all ?? []).some((p) => samePath(p, on.path ?? [])));
-    if (!ours) return null;
     const lines = planLines(run, tree.sections, threads);
     return (
       <PlanBar
@@ -1642,15 +1786,18 @@ export function Think({
           const t = latestRun(path);
           if (t) openChat(t.id);
         }}
-        onStop={stopPlan}
+        onStop={() => {
+          stopPlan(run.id);
+        }}
       />
     );
   };
 
   /** A plan stopped before it starts on a tool (38.26): its card, on the plan's box. */
-  const checkCard = (run: TaskRun | null, on: readonly string[]) => {
-    if (!run?.check?.length || !run.box || !samePath(run.box, on)) return null;
-    if (run.doc && run.doc !== docPath) return null;
+  const checkCard = (on: readonly string[]) => {
+    const run = docPlans.find((p) => !!p.check?.length && !!p.box && samePath(p.box, on));
+    if (!run?.check?.length || !run.box || !run.id) return null;
+    const id = run.id;
     const out = new Set(run.check.map((c) => c.path.join("\u0000")));
     const ready = run.left
       .filter((l) => !out.has(l.path.join("\u0000")))
@@ -1664,11 +1811,11 @@ export function Think({
           void openWebLink(url);
         }}
         onSkip={() => {
-          const r = taskRun.get();
-          if (r?.check?.length) taskRun.set(skipChecked(r));
+          const r = plans.of(id);
+          if (r?.check?.length) plans.put(id, skipChecked(r));
         }}
         onCancel={() => {
-          taskRun.set(null);
+          plans.put(id, null);
         }}
       />
     );
@@ -1696,7 +1843,9 @@ export function Think({
       />
     );
   };
-
+  /** The doc's plan asking before this box, if one is. */
+  const askingOn = (on: readonly string[]) =>
+    docPlans.find((p) => stuck(p).some((w) => w.asking && samePath(w.path, on))) ?? null;
   // Go or Skip on an Ask me step, from its box's hover card (38.22).
   useEffect(() => {
     const on = (e: Event) => {
@@ -2420,12 +2569,10 @@ export function Think({
       finished={finished}
       askOf={(id) => prompts.find((p) => p.thread === id)?.title ?? null}
       stepOf={(id) => {
-        if (!tasksNow || id !== planTab.current) return null;
+        const run = docPlansAll.find((p) => !!p.id && planTabs.current.get(p.id) === id);
         // The count its bar shows (38.10): steps ended, of all.
-        if (!tree) return null;
-        const steps = planLines(tasksNow, tree.sections, threads).filter(
-          (l) => l.state !== "section",
-        );
+        if (!run || !tree) return null;
+        const steps = planLines(run, tree.sections, threads).filter((l) => l.state !== "section");
         const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
         return `${String(ended)} of ${String(steps.length)}`;
       }}
@@ -2537,9 +2684,9 @@ export function Think({
     }) => (
       <>
         {/* An Ask me step on this box, stopped before it runs (38.22). */}
-        {askCard(tasksNow, section.path)}
+        {askCard(askingOn(section.path), section.path)}
         {/* A plan stopped before it starts on a tool (38.26). */}
-        {checkCard(tasksNow, section.path)}
+        {checkCard(section.path)}
         {/* No agent on: only the way to turn one on, below. */}
         {webAgent || agentsOn?.length === 0 ? null : notConnected(newAgent)}
         {error ? <p className="think-error">{error}</p> : null}
@@ -2705,7 +2852,7 @@ export function Think({
               </PanelMenu>
             ) : null}
           </div>
-          {planBar(tasksNow, thread)}
+          {planBar(planOfChat(thread))}
           {/* Where it is, only when that isn't the box picked; an explored idea's way there. */}
           {!thread.path ||
           thread.explores ||
@@ -3270,10 +3417,12 @@ export function Think({
                 </svg>
               </button>
             ) : null}
-            {planBar(tasksNow, thread) ? askCard(tasksNow) : null}
+            {planOfChat(thread) ? askCard(planOfChat(thread)) : null}
             {thread.purpose === "build" &&
             !thread.busy &&
-            stuck(tasksNow).some((w) => !w.asking && samePath(w.path, thread.path ?? [])) ? (
+            stuck(planOfChat(thread)).some(
+              (w) => !w.asking && samePath(w.path, thread.path ?? []),
+            ) ? (
               <StepControls
                 onRetry={() => {
                   retryHeld(thread.path);

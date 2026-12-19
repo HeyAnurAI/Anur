@@ -1,6 +1,6 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import { canExecute, idle, planLines, stuck, taskRun, useTaskRun } from "../layout/task-run.ts";
+import { canExecute, going, planLines, plans, stuck, usePlans } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -1261,19 +1261,27 @@ export function MapView({
     if (!node) return new Map<number, number>();
     return next.order(textNow.current(), tree, node.path);
   }, [peek, selected, tree]);
-  /** The plan running now, and how far on, on its box only while it runs (38.23). */
-  const planNow = useTaskRun();
-  const planCount = useMemo(() => {
-    if (!planNow?.box || planNow.ended || (planNow.doc && planNow.doc !== docPath)) return null;
-    const steps = planLines(planNow, tree.sections, threads).filter((l) => l.state !== "section");
-    const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
-    return { box: planNow.box, says: `${String(ended)} of ${String(steps.length)}` };
-  }, [planNow, tree, threads, docPath]);
-  // Ask me steps the plan has stopped before, by path: amber, "Waits for Go" (38.22).
-  const waitsGo = useMemo(() => {
-    if (!planNow || (planNow.doc && planNow.doc !== docPath)) return new Set<string>();
-    return new Set(stuck(planNow).flatMap((w) => (w.asking ? [w.path.join("\u0000")] : [])));
-  }, [planNow, docPath]);
+  /** The doc's plans running now, and how far on each is, on its box only while it runs (38.23). */
+  const allPlans = usePlans();
+  const docPlans = useMemo(() => going(allPlans, docPath), [allPlans, docPath]);
+  const planCounts = useMemo(
+    () =>
+      docPlans.flatMap((p) => {
+        if (!p.box) return [];
+        const steps = planLines(p, tree.sections, threads).filter((l) => l.state !== "section");
+        const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
+        return [{ box: p.box, says: `${String(ended)} of ${String(steps.length)}` }];
+      }),
+    [docPlans, tree, threads],
+  );
+  // Ask me steps the plans have stopped before, by path: amber, "Waits for Go" (38.22).
+  const waitsGo = useMemo(
+    () =>
+      new Set(
+        docPlans.flatMap((p) => stuck(p).flatMap((w) => (w.asking ? [w.path.join("\u0000")] : []))),
+      ),
+    [docPlans],
+  );
   const waitsGoAt = (index: number) =>
     waitsGo.size > 0 && waitsGo.has(tree.sections[index]?.path.join("\u0000") ?? "");
   /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
@@ -4431,9 +4439,6 @@ export function MapView({
               }))
             : [{ path: p }];
         });
-        // A plan going on this doc takes them after its own; one held or done gives way.
-        const was = taskRun.get();
-        const going = idle(was, docPath) ? null : was;
         const last = lastExecute.current;
         // The one asked for just before, if this comes right after it.
         const before = last && Date.now() - last.at < EXECUTE_TOGETHER_MS ? last : null;
@@ -4441,19 +4446,20 @@ export function MapView({
         if (!first) return { ok: false, why: "That box isn't on this map." };
         lastExecute.current = { at: Date.now(), path: first, since: new Date().toISOString() };
         if (paths.length > 1 || before) {
-          // Asked for right after another, as an agent does for "all of these": it waits its turn.
+          // Asked for right after another, as an agent does for "all of these": it waits its
+          // turn. A plan of its own, beside the doc's others (Design - Several Plans).
           const all = steps.map((s) => s.path);
-          taskRun.set(
-            going
-              ? { ...going, left: [...going.left, ...steps], all: [...(going.all ?? []), ...all] }
-              : before
-                ? {
-                    left: steps,
-                    current: { path: before.path, since: before.since },
-                    all: [before.path, ...all],
-                    doc: docPath,
-                  }
-                : { left: steps, current: null, all, doc: docPath },
+          const id = plans.newId();
+          plans.put(
+            id,
+            before
+              ? {
+                  left: steps,
+                  current: { path: before.path, since: before.since },
+                  all: [before.path, ...all],
+                  doc: docPath,
+                }
+              : { left: steps, current: null, all, doc: docPath },
           );
           return {
             ok: true,
@@ -4825,18 +4831,21 @@ export function MapView({
   }, []);
   // Tasks run in order stop at one that needs the person: said, so the rest aren't thought to be running.
   useEffect(() => {
-    let was = taskRun.get();
-    return taskRun.subscribe(() => {
-      const now = taskRun.get();
-      // A step held for the person, with more behind it (38.11).
-      const left = now?.left.length ?? 0;
-      if (voiceSince.current && now?.held && !was?.held && left > 0)
-        window.dispatchEvent(
-          new CustomEvent("anur:voice-news", {
-            detail: `${left === 1 ? "One more task is" : `${String(left)} more tasks are`} waiting behind it.`,
-          }),
-        );
-      was = now;
+    // Each plan by its ID: several run at once (Design - Several Plans).
+    let was = new Map(plans.get().map((p) => [p.id, p]));
+    return plans.subscribe(() => {
+      const list = plans.get();
+      for (const now of list) {
+        // A step held for the person, with more behind it (38.11).
+        const left = now.left.length;
+        if (voiceSince.current && now.held && !was.get(now.id)?.held && left > 0)
+          window.dispatchEvent(
+            new CustomEvent("anur:voice-news", {
+              detail: `${left === 1 ? "One more task is" : `${String(left)} more tasks are`} waiting behind it.`,
+            }),
+          );
+      }
+      was = new Map(list.map((p) => [p.id, p]));
     });
   }, []);
   useEffect(() => {
@@ -5985,8 +5994,14 @@ export function MapView({
                         ⇉
                       </span>
                     ) : null}
-                    {planCount && samePath(planCount.box, tree.sections[b.index]?.path ?? []) ? (
-                      <span className="map-roll">{planCount.says}</span>
+                    {planCounts.find((c) => samePath(c.box, tree.sections[b.index]?.path ?? [])) ? (
+                      <span className="map-roll">
+                        {
+                          planCounts.find((c) =>
+                            samePath(c.box, tree.sections[b.index]?.path ?? []),
+                          )?.says
+                        }
+                      </span>
                     ) : null}
                     {b.marks?.ask ? (
                       <span

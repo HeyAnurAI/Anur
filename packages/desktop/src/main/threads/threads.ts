@@ -455,6 +455,12 @@ const LOCKED_PRIVATE = "private-locked";
 
 export class Threads {
   private readonly live = new Map<string, Live>();
+  /** Execute chats running a turn now: the host's runs at once count them (Design - Several Plans). */
+  runningBuilds(): number {
+    let n = 0;
+    for (const l of this.live.values()) if (l.builds && l.turn !== null) n++;
+    return n;
+  }
   /** Sends waiting for a thread's running turn to end, by thread. */
   private readonly afterTurn = new Map<string, (() => void)[]>();
   /** Each thread's messages from the agent, handled one after another, in the order sent. */

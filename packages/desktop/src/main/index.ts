@@ -1550,6 +1550,11 @@ const threadRequests = threadRequestsFor({
   threadsFor,
   versionsFor,
   threadable,
+  // Runs at once across every window and folder (Design - Several Plans).
+  runs: {
+    allowed: () => appSettings.get().runsAtOnce,
+    running: () => [...threads.values()].reduce((n, t) => n + t.runningBuilds(), 0),
+  },
   permission: (request, option) => {
     hub.send({ type: "permission", request, option });
   },
