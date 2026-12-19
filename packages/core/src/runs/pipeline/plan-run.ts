@@ -461,6 +461,47 @@ export function addSteps(run: TaskRun, under: (path: string[]) => Step[]): TaskR
   return { ...run, left: [...add, ...run.left], all: [...all, ...add.map((s) => s.path)] };
 }
 
+/**
+ * Whether a step of the plan is cancelled now: it or a box above it ❌, at or under the plan's
+ * own box. A ❌ above the box Execute was pressed on doesn't count, as it didn't when it began.
+ */
+export function cancelledIn(
+  run: TaskRun,
+  sections: readonly SectionNode[],
+): (path: readonly string[]) => boolean {
+  const box = run.box ?? null;
+  const out = sections.filter(
+    (s) =>
+      s.marks?.status === "cancelled" &&
+      (box ? s.path.length >= box.length && same(box, s.path.slice(0, box.length)) : true),
+  );
+  return (path) =>
+    out.some((c) =>
+      box
+        ? c.path.length <= path.length && same(c.path, path.slice(0, c.path.length))
+        : same(c.path, path),
+    );
+}
+
+/** Steps still to start that `out` says go, a lane's too, and their tool checks: a task marked ❌ while the plan runs. */
+export function dropSteps(run: TaskRun, out: (path: readonly string[]) => boolean): TaskRun {
+  const keep = (l: readonly Step[]) => l.filter((s) => !out(s.path));
+  const left = keep(run.left);
+  const together = run.together?.map((l) => ({ ...l, left: keep(l.left) }));
+  const check = run.check?.filter((c) => !out(c.path));
+  const same =
+    left.length === run.left.length &&
+    (run.together ?? []).every((l, i) => l.left.length === together?.[i]?.left.length) &&
+    (check?.length ?? 0) === (run.check?.length ?? 0);
+  if (same) return run;
+  return {
+    ...run,
+    left,
+    ...(together ? { together } : {}),
+    ...(run.check ? { check: check?.length ? check : null } : {}),
+  };
+}
+
 /** A step whose start was refused holds there, never waiting on a chat that won't come. */
 export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
   if (run.together)
@@ -539,6 +580,7 @@ export function planLines(
   const now = currents(run);
   const waits = stuck(run);
   const next = queuedNext(run);
+  const cut = cancelledIn(run, sections);
   const all = run.all ?? [
     ...now.map((c) => c.path),
     ...(run.together ?? []).flatMap((l) => l.left.map((x) => x.path)),
@@ -576,7 +618,7 @@ export function planLines(
                 : "needs"
               : status === "done"
                 ? "done"
-                : status === "cancelled"
+                : status === "cancelled" || cut(path)
                   ? "skipped"
                   : status === "blocked"
                     ? "failed"
