@@ -15,7 +15,7 @@ function about(title: string): Set<string> {
     title
       .toLowerCase()
       .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 1 && !FILLER.has(w)),
+      .filter((w) => w.length > 0 && !FILLER.has(w)),
   );
 }
 

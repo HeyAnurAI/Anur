@@ -1755,7 +1755,7 @@ describe("Threads", () => {
     expect(d).toMatchObject({ claim: "No deploys for this launch.", scope: "doc" });
   });
 
-  it("adds a proposed task faint, but none a Build proposes, nor one already on the map (30.39, 31.12)", async () => {
+  it("adds a proposed task, an Execute's only under its own box, never one already on the map (30.39, 31.12, 38.20)", async () => {
     const { threads: t } = await setup();
     const tool = (
       t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
@@ -1773,18 +1773,33 @@ describe("Threads", () => {
     expect(twin.text).toMatch(/already on the map/);
     const b = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
     if (b.kind !== "started") throw new Error(b.reason);
-    const more = (await tool(b.thread.id, "anur_propose_action", {
+    // For each (38.20): an Execute adds a task per item under its own box, the plan runs them.
+    const item = (await tool(b.thread.id, "anur_propose_action", {
       title: "Verify the price anchors",
       what: "Check the prices.",
     })) as { text?: string };
-    expect(more.text).toMatch(/doesn't plan more work/);
+    expect(item.text).toMatch(/On the map as a task/);
+    // Never under another box, nor from a Fact-check.
+    const elsewhere = (await tool(b.thread.id, "anur_propose_action", {
+      title: "Email the team",
+      what: "Tell them.",
+      section: "Roadmap",
+    })) as { text?: string };
+    expect(elsewhere.text).toMatch(/doesn't plan more work/);
+    const c = await t.start("plan.md", DOC, risks, "-", undefined, [], "check");
+    if (c.kind !== "started") throw new Error(c.reason);
+    const checked = (await tool(c.thread.id, "anur_propose_action", {
+      title: "Fix the prices",
+      what: "Fix them.",
+    })) as { text?: string };
+    expect(checked.text).toMatch(/doesn't plan more work/);
     // A proposed piece of work is a faint task now, kept or dropped as /plan's are (31.12).
     const tasks = (await t.list("plan.md", DOC)).flatMap((v) =>
       v.items.flatMap((i) =>
         i.kind === "options" ? i.options.filter((o) => o.task).map((o) => o.title) : [],
       ),
     );
-    expect(tasks).toEqual(["Draft the Roadmap page"]);
+    expect(tasks.sort()).toEqual(["Draft the Roadmap page", "Verify the price anchors"]);
     expect(
       (await t.list("plan.md", DOC)).some((v) => v.items.some((i) => i.kind === "proposed-action")),
     ).toBe(false);

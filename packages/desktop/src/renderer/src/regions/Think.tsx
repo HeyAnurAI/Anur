@@ -91,6 +91,7 @@ import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
 import { checkState } from "../layout/check-state.ts";
 import {
+  addSteps,
   canExecute,
   currents,
   fromHere,
@@ -1273,6 +1274,20 @@ export function Think({
       taskRun.set(passStep(tasksNow, "skipped", "Its box is gone.", gone.path));
       return;
     }
+    // Tasks a running step added under its own box run after it (38.20).
+    // As the plan would take them: cancelled branches cut, Ask me kept (no lane inside one).
+    const grown = tree
+      ? addSteps(tasksNow, (p) =>
+          next
+            .plan(docText(), tree, p)
+            .filter((s) => !samePath(s.path, p))
+            .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask })),
+        )
+      : tasksNow;
+    if (grown !== tasksNow) {
+      taskRun.set(grown);
+      return;
+    }
     const step = stepTasks(tasksNow, threads, new Date().toISOString(), runsAtOnce);
     if (step.run === tasksNow) return;
     taskRun.set(step.run);
@@ -1332,7 +1347,48 @@ export function Think({
       const now = taskRun.get();
       if (!started && now) taskRun.set(holdAt(now, path));
     });
-  }, [tasksNow, threads, tree, start, docPath, runsAtOnce]);
+  }, [tasksNow, threads, tree, start, docPath, runsAtOnce, docText]);
+
+  // A lone Execute whose own chat added tasks under its box, one per item of a list (38.20):
+  // when it ends well they run as a plan, or after the plan going. Seen running here first.
+  const watched = useRef(new Set<string>());
+  useEffect(() => {
+    if (!tree || !docPath) return;
+    for (const t of threads) {
+      if (t.purpose !== "build" || !t.path) continue;
+      if (t.busy || t.action?.state === "running") {
+        watched.current.add(t.id);
+        continue;
+      }
+      if (!watched.current.delete(t.id) || !t.action || !next.goesOn(t.action)) continue;
+      const run = taskRun.get();
+      const at = t.path;
+      // A plan's own step: addSteps took its tasks.
+      if ((run?.all ?? []).some((p) => samePath(p, at))) continue;
+      const proposed = t.items.some(
+        (x) => x.kind === "options" && !x.box && x.options.some((o) => o.task),
+      );
+      if (!proposed) continue;
+      const known = (p: string[]) =>
+        (run?.all ?? []).some((x) => samePath(x, p)) ||
+        !!run?.left.some((l) => samePath(l.path, p));
+      const left = next
+        .plan(docText(), tree, at)
+        .filter((s) => !samePath(s.path, at) && !known(s.path))
+        .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask }));
+      if (!left.length) continue;
+      const going = idle(run, docPath) ? null : run;
+      taskRun.set(
+        going
+          ? {
+              ...going,
+              left: [...going.left, ...left],
+              all: [...(going.all ?? []), ...left.map((l) => l.path)],
+            }
+          : { left, current: null, box: at, all: left.map((l) => l.path), doc: docPath },
+      );
+    }
+  }, [threads, tree, docPath, docText]);
 
   // The plan's own controls (38.10, 38.11): Stop plan, and a held step's Retry, Skip, I did it.
   const latestRun = useCallback(

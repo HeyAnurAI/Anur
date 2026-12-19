@@ -3729,10 +3729,12 @@ export class Threads {
     const title = str(a.title, 80);
     const what = str(a.what, 2000);
     if (!title || !what) return { error: "Give the task a title and what it should do." };
-    // A Build or Check does its one job; more work is the person's to plan (30.39).
+    // A Build or Check does its one job; more work is the person's to plan (30.39). An
+    // Execute may add tasks under its own box, one per item of a list it covers (38.20).
     const own = await this.linesOf(live.doc, thread);
     const begun = own.find((l) => l.kind === "thread");
-    if (begun?.kind === "thread" && begun.purpose)
+    const named = str(a.section, 200);
+    if (begun?.kind === "thread" && begun.purpose && (begun.purpose !== "build" || named))
       return {
         text: "Nothing was added: an Execute or Check doesn't plan more work. Say in your reply what's left, in a line.",
       };
@@ -3765,7 +3767,6 @@ export class Threads {
       };
     // For another box (the person named it from this chat): drawn and kept under that box, and
     // kept in this chat, which proposed it (2026-12-12): no chat is made there to hold it.
-    const named = str(a.section, 200);
     const there = named ? await this.boxNamed(live, named, begun) : null;
     // Every task lands at once (2026-12-12): only choices wait for Keep. The person deletes
     // any they don't want; the chat's line takes a reply's tasks back with Undo.
@@ -3783,7 +3784,10 @@ export class Threads {
     await this.refresh(live.rel, live.docText, thread);
     const where = `${there ? `"${there.name}"` : "this chat's box"}${named && !there ? ` (no one section is named "${named}")` : ""}`;
     return {
-      text: `On the map as a task under ${where}, added at once; the person takes it back with Undo or deletes it. Nothing has run; say so if you mention it.`,
+      text:
+        begun?.kind === "thread" && begun.purpose === "build"
+          ? `On the map as a task under ${where}; it runs after you, as its own Execute, once you've reported.`
+          : `On the map as a task under ${where}, added at once; the person takes it back with Undo or deletes it. Nothing has run; say so if you mention it.`,
     };
   }
 

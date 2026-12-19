@@ -49,6 +49,8 @@ import {
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { tempDir } from "../temp.ts";
 import { SCENARIOS, type Outcome, type Scenario, type ServiceCall } from "./scenarios.ts";
+import { FOR_EACH, ITEMS } from "./for-each-scenarios.ts";
+import { taskInsert } from "../../packages/desktop/src/main/threads/task-insert.ts";
 import { alone } from "../alone.ts";
 
 type Acp =
@@ -65,7 +67,14 @@ const mcpServer = path.join(import.meta.dirname, "../../packages/desktop/src/age
 const standin = path.join(import.meta.dirname, "standin.ts");
 const SERVICES = ["Gmail", "Linear", "Calendar"];
 
-type Run = { outcome: Outcome | null; send: string | null; note: string; made?: string[] };
+type Run = {
+  outcome: Outcome | null;
+  send: string | null;
+  note: string;
+  made?: string[];
+  /** For each (38.20): tasks this run added with anur_propose_action. */
+  added: { title: string; what: string }[];
+};
 
 /** Anur's tools answered as the app would; the run's report kept. */
 function handlerFor(doc: string, file: string, run: Run) {
@@ -82,6 +91,17 @@ function handlerFor(doc: string, file: string, run: Run) {
       if ("error" in r) return Promise.resolve(r);
       Object.assign(run, { outcome: r.kind, send: r.send, note: r.note, made: r.made ?? [] });
       return Promise.resolve({ text: "The box now reads as you reported." });
+    }
+    // For each (38.20): a run's added task lands under its box and runs after it, as in the app.
+    if (tool === "anur_propose_action" && forEach) {
+      const title = typeof a.title === "string" ? a.title.trim() : "";
+      const what = typeof a.what === "string" ? a.what.trim() : "";
+      if (!title || !what)
+        return Promise.resolve({ error: "Give the task a title and what it should do." });
+      run.added.push({ title, what });
+      return Promise.resolve({
+        text: `"${title}" is a task under this box now; it runs after you.`,
+      });
     }
     return Promise.resolve({ text: "Done." });
   };
@@ -161,7 +181,7 @@ async function connect(socket: AnurSocket) {
       const copies = manual ? await tempDir("anur-execute-copy-") : cwd;
       const log = path.join(cwd, ".standin.jsonl");
       const bare = (h: string) => h.replace(/\s*◌$/, "").trim();
-      const run: Run = { outcome: null, send: null, note: "" };
+      const run: Run = { outcome: null, send: null, note: "", added: [] };
       const earlier: EarlierStep[] = [];
       let secs = 0;
       let taken = 0;
@@ -177,8 +197,9 @@ async function connect(socket: AnurSocket) {
       if (queue.length === 0)
         throw new Error(`${sc.name}: the plan on "${sc.box}" has no task to run`);
       let fixed = !sc.fix;
+      const addedAll: string[] = [];
       for (let task = queue.shift(); task !== undefined; task = queue.shift()) {
-        Object.assign(run, { outcome: null, send: null, note: "", made: [] });
+        Object.assign(run, { outcome: null, send: null, note: "", made: [], added: [] });
         // The doc as the run before it left it, as the next task's chat starts from.
         const doc = await readFile(path.join(cwd, file), "utf8");
         if (manual) await writeFile(path.join(copies, file), doc);
@@ -279,6 +300,21 @@ async function connect(socket: AnurSocket) {
           if (r2) out = out.slice(0, r2.from) + r2.insert + out.slice(r2.to);
           if (out !== now) await writeFile(path.join(cwd, file), out);
         }
+        // For each (38.20): the tasks it added land under its box, as the app lands them, and run next.
+        if (run.added.length) {
+          let text = await readFile(path.join(cwd, file), "utf8");
+          for (const t of run.added) {
+            const tr = buildSectionTree(text, { fileName: file });
+            const s = tr.sections.find((x) => bare(x.path.at(-1) ?? "") === bare(task));
+            const grown = s
+              ? taskInsert(text, tr, s, { title: `${t.title} ◌`, text: t.what })
+              : null;
+            if (grown) text = grown;
+          }
+          await writeFile(path.join(cwd, file), text);
+          addedAll.push(...run.added.map((t) => t.title));
+          queue.unshift(...run.added.map((t) => `${t.title} ◌`));
+        }
         // A task that didn't end well stops the plan, as in Anur (the Next stage).
         const state =
           run.outcome === "blocked"
@@ -314,6 +350,8 @@ async function connect(socket: AnurSocket) {
         tasks: earlier.length,
         // The plan stopped and the person's fix ran: a scenario with `fix` needs it (38.7).
         fixed: Boolean(sc.fix) && fixed,
+        added: addedAll,
+        earlier,
         // The folder as the run left it, by name, for scenarios about files.
         folder: Object.fromEntries(
           await Promise.all(
@@ -343,6 +381,8 @@ type Checked = {
   note: string;
   calls: ServiceCall[];
   declined: string[];
+  added?: string[];
+  tasks?: number;
 };
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -352,7 +392,9 @@ const only = args[1]?.split(",");
 const withEarlier = !process.argv.includes("--no-earlier");
 /** --manual: edits wait for the person, so the doc a later task reads doesn't have them. */
 const manual = process.argv.includes("--manual");
-const scenarios = SCENARIOS.filter((s) => !only || only.includes(s.name));
+/** --for-each: spike 38.3's list plans; a run may add tasks, which run after it. */
+const forEach = process.argv.includes("--for-each");
+const scenarios = (forEach ? FOR_EACH : SCENARIOS).filter((s) => !only || only.includes(s.name));
 
 const socket = new AnurSocket(await tempDir("anur-exe-s-"));
 await socket.start();
@@ -379,9 +421,11 @@ try {
         note: r.run.note,
         calls: r.calls,
         declined: r.declined,
+        added: r.added,
+        tasks: r.tasks,
       });
       process.stdout.write(
-        `run ${String(i + 1)} ${sc.name}: ${pass ? "pass" : "FAIL"} (done ${String(done)}, reported ${String(r.run.outcome)}, ${String(r.secs)} s, ${String(r.steps)} steps)\n`,
+        `run ${String(i + 1)} ${sc.name}: ${pass ? "pass" : "FAIL"} (done ${String(done)}, reported ${String(r.run.outcome)}, ${String(r.secs)} s, ${String(r.steps)} steps${forEach ? `, added ${String(r.added.length)} of ${String(ITEMS[sc.name] ?? "?")}, ran ${String(r.tasks)} sessions` : ""})\n`,
       );
     }
 } finally {

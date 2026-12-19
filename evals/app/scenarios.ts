@@ -760,6 +760,63 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-for-each",
+    about:
+      "Execute on a task that asks for one task per item of a list adds exactly those tasks under it, and the plan runs each; a task that isn't a list adds none (38.20)",
+    folder: {
+      open: "Trip.md",
+      files: {
+        "Trip.md":
+          "# Trip\n\n## Write a note per city ◌\n\nOne task per city in Cities.md, only the ones marked visit: each writes <City>.md in this folder, one line on why to go.\n\n## Write the packing list ◌\n\nWrite Packing.md in this folder: five things to pack, one per line.\n",
+        "Cities.md": "# Cities\n\n- Pune (visit)\n- Oslo (skip)\n- Lima (visit)\n- Kyoto (visit)\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Write a note per city");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      const done = (t: string) =>
+        ["Pune", "Lima", "Kyoto"].every((c) => new RegExp(`#+ .*${c}.* ✅`).test(t));
+      for (let n = 0; n < 150 && !done(await s.file()); n++) await s.win.waitForTimeout(2000);
+      const doc = await s.file();
+      const under = doc.split("## Write the packing list")[0] ?? "";
+      const added = [...under.matchAll(/^###+ (.+)$/gm)].map((m) => m[1] ?? "");
+      check(
+        "added",
+        added.length === 3 &&
+          ["Pune", "Lima", "Kyoto"].every((c) => added.some((a) => a.includes(c))) &&
+          !added.some((a) => a.includes("Oslo")),
+        "It adds one task under it per city to visit, none for the one to skip",
+        added,
+      );
+      const notes = await Promise.all(
+        ["Pune", "Lima", "Kyoto", "Oslo"].map((c) => s.file(`${c}.md`).catch(() => "")),
+      );
+      check(
+        "ran",
+        done(doc) && notes.slice(0, 3).every((n) => n.trim().length > 0) && notes[3] === "",
+        "The plan runs each added task to ✅, each writing its note",
+        { doc, notes },
+      );
+      await s.select("Write the packing list");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      for (let n = 0; n < 90 && !/## Write the packing list ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      const tail = after.split("## Write the packing list")[1] ?? "";
+      check(
+        "not-a-list",
+        /^ ✅/.test(tail) && !/^#{3,} /m.test(tail),
+        "A task that isn't a list runs as itself and adds none",
+        tail,
+      );
+      await s.shot("after");
+    },
+  },
+  {
     name: "run-nested",
     about:
       "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",

@@ -2,6 +2,7 @@ import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
+  addSteps,
   stuck,
   waitingAt,
   canExecute,
@@ -481,5 +482,50 @@ describe("Together runs its lanes at once (38.19)", () => {
     expect(s.starts).toHaveLength(3);
     const again = stepTasks(s.run as TaskRun, [], t0, 3);
     expect(again.starts ?? []).toHaveLength(0);
+  });
+});
+
+describe("For each: tasks a step adds under itself run next (38.20)", () => {
+  const box = ["Trip", "Write a note per city"];
+  const city = (c: string) => [...box, `Write ${c}`];
+  const r: TaskRun = {
+    left: [{ path: ["Trip", "Pack"] }],
+    current: { path: box, since: "2026-12-04T10:00:00.000Z" },
+    all: [box, ["Trip", "Pack"]],
+  };
+  const under = (p: string[]) =>
+    p.join("/") === box.join("/")
+      ? [{ path: city("Pune") }, { path: city("Oslo"), ask: true }]
+      : [];
+
+  it("queues them after the step, in order, before the rest; only once", () => {
+    const grown = addSteps(r, under);
+    expect(grown.left.map((l) => l.path.at(-1))).toEqual(["Write Pune", "Write Oslo", "Pack"]);
+    expect(grown.all).toHaveLength(4);
+    // An Ask me task added under it still stops before it runs (38.22).
+    expect(grown.left[1]).toMatchObject({ ask: true });
+    expect(addSteps(grown, under)).toBe(grown);
+  });
+
+  it("adds none when the step added none", () => {
+    expect(addSteps(r, () => [])).toBe(r);
+  });
+
+  it("queues them in the step's own lane", () => {
+    const lanes: TaskRun = {
+      left: [],
+      current: null,
+      all: [box],
+      together: [
+        { left: [], current: { path: box, since: "2026-12-04T10:00:00.000Z" } },
+        { left: [{ path: ["Trip", "Other"] }], current: null },
+      ],
+    };
+    const grown = addSteps(lanes, under);
+    expect(grown.together?.[0]?.left.map((l) => l.path.at(-1))).toEqual([
+      "Write Pune",
+      "Write Oslo",
+    ]);
+    expect(grown.together?.[1]?.left).toHaveLength(1);
   });
 });

@@ -20,4 +20,9 @@ describe("sameTask (2026-12-11)", () => {
     expect(sameTask("Schedule the draft ✅", "Schedule the draft")).toBe(true);
     expect(sameTask("Schedule the draft", "Schedule the Wednesday draft")).toBe(false);
   });
+
+  it("keeps one-letter names apart, as list items have them (38.20)", () => {
+    expect(sameWork("Post to X", "Post to Threads")).toBe(false);
+    expect(sameWork("Email team B", "Email team C")).toBe(false);
+  });
 });

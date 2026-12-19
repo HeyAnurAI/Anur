@@ -82,11 +82,14 @@ export function actionPrompt(
   if (purpose === "build")
     return (
       [
-        `Build what the section "${section}" decides, with your own tools, as the person would by hand: files, drafts, tickets, code, whatever the section asks for.`,
+        `Build what the section "${section}" decides, with your own tools, as the person would by hand.`,
         "",
         "If the section lays out several steps or phases, build the first one that fits one sitting, not all of them. If the section has no text of its own, build from what the doc under it decides, and say which part.",
         "",
-        'Before your first tool call, write one line saying what you will build and what you are relying on, such as "Building: the launch email and FAQ. Relying on: beta.csv; no list of addresses in the folder."',
+        'Before your first tool call, write one line saying what you will build and what you are relying on, such as "Building: the launch email. Relying on: beta.csv."',
+        "",
+        // For each (38.20, Spike - For Each): a list's items become tasks the plan runs.
+        "If the section asks for one task per item of a list, add each with anur_propose_action and stop: each runs after you as its own Execute.",
         ...(builtBefore
           ? [
               "",
@@ -94,7 +97,7 @@ export function actionPrompt(
             ]
           : []),
         "",
-        `Build it. A new doc you write is kept in the folder as you make it; a change to an existing doc lands or waits for the person by the thread's mode, as you're told each turn. ${AS_CLAUDE_CODE} When you're done, report what you did (no progress notes), each change with its path relative to the folder (never a working copy's, never absolute) or link, then your guesses, each marked as a guess, then the section's remaining steps as next steps, if you built only one. List what you made or updated in the report's made field.`,
+        `Build it. A new doc you write is kept in the folder as you make it; a change to an existing doc lands or waits for the person by the thread's mode. ${AS_CLAUDE_CODE} When you're done, report what you did (no progress notes), each change with its path from the folder (never a working copy's or absolute) or link, then your guesses, each marked as a guess, then the section's remaining steps as next steps, if you built only one. List what you made or updated in the report's made field.`,
         "",
         report(note),
       ].join("\n") + adds(note)
