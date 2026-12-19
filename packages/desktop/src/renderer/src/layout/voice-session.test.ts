@@ -49,6 +49,7 @@ describe("voice mode's words", () => {
   });
 
   it("speaks a reply's words, not its Markdown, code or emoji", () => {
+    expect(spokenText("Assets ⇉ and the cut ✋ ◐")).toBe("Assets and the cut");
     expect(spokenText("**Done.** See [the doc](https://x.y) 🎉\n```js\nconst a = 1\n```")).toBe(
       "Done. See the doc",
     );

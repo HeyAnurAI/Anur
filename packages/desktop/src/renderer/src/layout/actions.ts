@@ -419,6 +419,30 @@ export const ACTIONS: readonly ActionSpec[] = [
     changes: "doc",
   },
   {
+    id: "box.together",
+    name: "Together",
+    does: "The boxes under it run at once when its plan runs, each as a branch of its own, instead of one after another.",
+    target: "boxes",
+    values: [
+      v("on", "together", "in parallel", "at once"),
+      v("off", "one after another", "in order"),
+    ],
+    says: ["run {box} {value}", "run the tasks under {box} {value}", "make {box} run {value}"],
+    changes: "doc",
+  },
+  {
+    id: "box.ask",
+    name: "Ask me",
+    does: "A plan stops before this task and waits for the person's Go. Only a task takes it.",
+    target: "boxes",
+    values: [
+      v("on", "ask me", "ask me first", "check with me"),
+      v("off", "don't ask", "no need to ask"),
+    ],
+    says: ["{value} before {box}", "{value} on {box}"],
+    changes: "doc",
+  },
+  {
     id: "box.color",
     name: "Color",
     does: "A box's color, which its branch takes; none takes the color off.",

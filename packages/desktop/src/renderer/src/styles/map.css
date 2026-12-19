@@ -169,6 +169,13 @@
   font-size: 15px;
   font-weight: 700;
 }
+/* Together ⇉ and Ask me ✋ (38.18): a glyph only, its name on hover. */
+.map-run-sign {
+  flex: none;
+  color: var(--slate);
+  font-size: 0.9em;
+  line-height: 1;
+}
 
 /* The one picked box: clear at a glance, as Miro and Whimsical draw a selection. */
 .map-box.selected {

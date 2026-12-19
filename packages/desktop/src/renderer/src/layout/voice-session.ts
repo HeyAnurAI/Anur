@@ -246,8 +246,8 @@ export function spokenText(text: string): string {
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
       .replace(/[*_`#>|]+/g, "")
       .replace(/\p{Extended_Pictographic}/gu, "")
-      // Status signs that aren't emoji, so they're never read aloud (38.29).
-      .replace(/[◌◐]/gu, "")
+      // Status and plan signs that aren't emoji, so they're never read aloud (38.29, 38.18).
+      .replace(/[◌◐⇉]/gu, "")
       .replace(/\s+/g, " ")
       .trim()
   );

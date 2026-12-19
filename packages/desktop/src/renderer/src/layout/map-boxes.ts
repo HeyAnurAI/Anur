@@ -193,6 +193,8 @@ let labelProbe: HTMLSpanElement | null = null;
  */
 export const OWNER_ROOM = 16 + 8;
 export const STATUS_ROOM = 16 + 8;
+/** A plan sign's glyph and its gap (38.18). */
+const SIGN_ROOM = 16 + 8;
 /** A spinner before a chat's label while it works, with the gap after it. */
 const SPIN_ROOM = 14 + 6;
 /** Room for a task's tool icon after its name (31.3). */
@@ -967,7 +969,15 @@ export function mapBoxes({
     const working = workingOn.has(n.id);
     if (
       !i ||
-      ((!m || (!m.status && !m.owner && !m.priority && !m.due && !m.color && !m.issue)) &&
+      ((!m ||
+        (!m.status &&
+          !m.owner &&
+          !m.priority &&
+          !m.due &&
+          !m.color &&
+          !m.issue &&
+          !m.together &&
+          !m.ask)) &&
         !ran &&
         !working)
     )
@@ -979,6 +989,9 @@ export function mapBoxes({
       (m?.priority ? LOOK_ROOM : 0) +
       (m?.due ? dueRoom(dueLabel(m.due)) : 0) +
       (m?.status ? STATUS_ROOM : 0) +
+      // Together ⇉ and Ask me ✋ after its name (38.18).
+      (m?.together ? SIGN_ROOM : 0) +
+      (m?.ask ? SIGN_ROOM : 0) +
       issueRoom(m?.issue) +
       // A task's tool, after its name (31.3).
       (m?.status && i.heading && taskService(i.heading) ? TOOL_ROOM : 0) +
