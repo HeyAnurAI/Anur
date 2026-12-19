@@ -1640,6 +1640,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return forAsker(await newFolder(win), webContentsId);
   },
   "doc:open": (req, { webContentsId }) => spaceRequests.handlers["doc:open"](req, webContentsId),
+  "doc:read": (req, { webContentsId }) => spaceRequests.handlers["doc:read"](req, webContentsId),
   "doc:shown": (req, { webContentsId }) => spaceRequests.handlers["doc:shown"](req, webContentsId),
   "doc:kept": (req, { webContentsId }) => spaceRequests.handlers["doc:kept"](req, webContentsId),
   "doc:save": (req, { webContentsId }) => spaceRequests.handlers["doc:save"](req, webContentsId),

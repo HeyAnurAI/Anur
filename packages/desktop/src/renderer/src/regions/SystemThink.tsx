@@ -58,6 +58,7 @@ export function SystemThink({
   return (
     <Think
       docPath={section ? SYSTEM_DOC : null}
+      steps={false}
       docText={() => text}
       tree={tree}
       section={section}

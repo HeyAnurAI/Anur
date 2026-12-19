@@ -1208,3 +1208,30 @@ body.resizing-rows * {
   display: flex;
   -webkit-app-region: no-drag;
 }
+
+/* A plan waits on the person (Design - Several Plans, frame 3): a dot in amber on its doc's
+   tab (on its title, as the tab's own ::after draws a group's line) and on the agent's icon. */
+.tab.needs-you .tab-title::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  vertical-align: 1px;
+}
+.ribbon-button.needs-you {
+  position: relative;
+}
+.ribbon-button.needs-you::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  pointer-events: none;
+}

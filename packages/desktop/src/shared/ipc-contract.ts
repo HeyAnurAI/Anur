@@ -705,6 +705,14 @@ export const ipcContract = {
     ]),
   },
   /** Read one of the folder's docs for the page; iCloud docs are downloaded first. */
+  /**
+   * A doc's text as its file is now, and nothing else: no doc shown, watched or opened. For a
+   * plan on a doc not in front (Design - Several Plans); null when it can't be read.
+   */
+  "doc:read": {
+    request: z.object({ path: z.string() }).strict(),
+    response: z.object({ text: z.string().nullable() }),
+  },
   "doc:open": {
     request: z.object({ path: z.string() }).strict(),
     response: z.discriminatedUnion("kind", [

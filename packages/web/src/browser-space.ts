@@ -130,6 +130,7 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
         hash: hash(doc.text),
       };
     },
+    "doc:read": ({ path: asked }: { path: string }) => ({ text: docs.get(asked)?.text ?? null }),
     "doc:save": ({ path: rel, text, base }: { path: string; text: string; base: string }) => {
       const doc = docs.get(rel);
       if (!doc) return { kind: "failed", reason: `${rel} isn't in this browser.` };

@@ -611,4 +611,94 @@ Write Evening.md in this folder: three things to wrap up tonight.
       );
     },
   },
+  {
+    name: "plan-elsewhere",
+    about:
+      "A plan runs on while another doc is in front (Design - Several Plans, mock frame 3): its steps go on, the status bar counts it and, once a step asks, says it needs you, the doc's tab in amber; a click on its line opens the doc at the plan",
+    folder: {
+      open: "Steps.md",
+      files: {
+        "Steps.md":
+          "# Steps\n\n## Chain\n\n### Write C1 ◌\n\nWrite C1.md in this folder: the word red, alone.\n\n### Write C2 ◌\n\nWrite C2.md in this folder: the text of C1.md, then the word blue, on one line.\n\n### Write C3 ✋ ◌\n\nWrite C3.md in this folder: the word green, alone.\n",
+        "Other.md": "# Other\n\n## Notes\n\nNothing to run here.\n",
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Chain");
+      // Once its first step runs, another doc in front.
+      for (let n = 0; n < 60 && !(await working(s)).length; n++) await s.win.waitForTimeout(1000);
+      await s.win.evaluate(() => {
+        window.dispatchEvent(
+          new CustomEvent("anur:open-path", { detail: { path: "Other.md", newTab: true } }),
+        );
+      }, null);
+      await s.win.waitForTimeout(2000);
+      const front = () =>
+        s.win.evaluate(
+          () => document.querySelector(".tab.active .tab-title")?.textContent ?? "",
+          null,
+        );
+      let counted = "";
+      let stayed = true;
+      for (let n = 0; n < 180; n++) {
+        const doc = await s.file("Steps.md");
+        if (mark(doc, "Write C2") === "✅") break;
+        const bar = await s.win.evaluate(
+          () => document.querySelector(".status-bar")?.textContent ?? "",
+          null,
+        );
+        if (/1 plan running/.test(bar)) counted = bar;
+        if (!/Other/.test(await front())) stayed = false;
+        await s.win.waitForTimeout(1000);
+      }
+      const steps = await s.file("Steps.md");
+      check(
+        "ran-on",
+        mark(steps, "Write C1") === "✅" && mark(steps, "Write C2") === "✅" && stayed,
+        "Its steps go on while another doc is in front, and that doc stays in front",
+        { c1: mark(steps, "Write C1"), c2: mark(steps, "Write C2"), stayed, front: await front() },
+      );
+      check("counted", counted !== "", "The status bar counts the plan", counted);
+      // Its Ask me step: said in amber where the person looks.
+      let needs = { bar: "", tab: false };
+      for (let n = 0; n < 30 && !needs.tab; n++) {
+        needs = await s.win.evaluate(
+          () => ({
+            bar: document.querySelector(".status-needs")?.textContent ?? "",
+            tab: !!document.querySelector(".tab.needs-you"),
+          }),
+          null,
+        );
+        if (!needs.tab) await s.win.waitForTimeout(1000);
+      }
+      await s.shot("needs-you");
+      check(
+        "needs-you",
+        /1 needs you/.test(needs.bar) && needs.tab,
+        "Once its step asks, the status bar says it needs you and the doc's tab is amber",
+        needs,
+      );
+      // Its line in the status bar's list opens the doc at the plan, its card there.
+      await s.win.locator(".status-plans-button").first().click();
+      await s.win.waitForTimeout(500);
+      await s.win.locator(".status-plan").first().click();
+      let opened = { front: "", card: false };
+      for (let n = 0; n < 15 && !opened.card; n++) {
+        await s.win.waitForTimeout(1000);
+        opened = await s.win.evaluate(
+          () => ({
+            front: document.querySelector(".tab.active .tab-title")?.textContent ?? "",
+            card: !!document.querySelector(".ask-card, .map-box.waits-go"),
+          }),
+          null,
+        );
+      }
+      check(
+        "opens",
+        /Steps/.test(opened.front) && opened.card,
+        "Its line opens the plan's doc, its waiting step in view",
+        opened,
+      );
+    },
+  },
 ];
