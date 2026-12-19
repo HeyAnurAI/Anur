@@ -1,0 +1,23 @@
+{
+  "id": "video",
+  "name": "Video",
+  "what": "Make a short video that explains the page in front: its idea, its parts and how they fit, voiced by Anur.",
+  "version": "0.1.0",
+  "apiVersion": 3,
+  "kind": "standard",
+  "panel": { "name": "Video", "icon": "video" },
+  "settings": [
+    {
+      "type": "choice",
+      "key": "length",
+      "label": "Length",
+      "choices": [
+        { "value": "15", "label": "15 s" },
+        { "value": "60", "label": "1 min" },
+        { "value": "180", "label": "3 min" }
+      ],
+      "default": "15"
+    },
+    { "type": "toggle", "key": "narration", "label": "Narration", "default": true }
+  ]
+}

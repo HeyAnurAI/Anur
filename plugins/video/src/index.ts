@@ -1,0 +1,431 @@
+/**
+ * The Video plugin (standard, by Anur): a short video that explains the page
+ * in front. The person's own agent proposes a script (script.ts) saying what
+ * the doc means, Anur's voice speaks it chunk by chunk (narration.ts), and a
+ * renderer draws the frames. Its panel (Mock - Plugin Panel on the Left,
+ * frames B) is ready, making or done.
+ */
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type {
+  PanelPiece,
+  PluginContext,
+  PluginInstance,
+  PluginPage,
+} from "../../../packages/core/src/index.ts";
+import { captions } from "./captions.ts";
+import { joinWavs, timeline, wavSeconds, type Timeline } from "./narration.ts";
+import { checkScript, type Script } from "./script.ts";
+import {
+  beside,
+  defaultBase,
+  madeBefore,
+  newVideoPath,
+  pageName,
+  videoFolder,
+  type Made,
+} from "./store.ts";
+
+export type ProposeInput = {
+  page: string;
+  text: string;
+  seconds: number;
+  /** What was wrong with its last script, when it's asked again. */
+  problems?: string[];
+};
+export type RenderJob = {
+  script: Script;
+  timeline: Timeline;
+  /** The narration as one WAV, or null for a silent video. */
+  audio: string | null;
+  out: string;
+  onProgress(done: number): void;
+  signal: AbortSignal;
+};
+
+/** What this plugin needs from Anur that the plugin contract doesn't give yet. */
+export type Needs = {
+  /** One line spoken as a WAV, or null when the voice is off. */
+  speak(text: string): Promise<Uint8Array | null>;
+  voiceReady(): Promise<boolean>;
+  /** The agent's script for a page, unchecked. */
+  propose(input: ProposeInput): Promise<unknown>;
+  /** Writes the MP4 at `out`. */
+  render(job: RenderJob): Promise<void>;
+};
+
+const NEEDS = ["speak", "voiceReady", "propose", "render"] as const;
+
+/** The abilities the host's context has, by the names `Needs` gives them. */
+export function needsFrom(ctx: PluginContext): Partial<Needs> {
+  const c = ctx as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of NEEDS) {
+    const f = c[k];
+    if (typeof f === "function")
+      out[k] = (...args: unknown[]) => (f as (...a: unknown[]) => unknown).apply(ctx, args);
+  }
+  return out;
+}
+
+type View =
+  | { at: "ready" }
+  | {
+      at: "making";
+      page: string;
+      step: 0 | 1 | 2 | 3;
+      narration: boolean;
+      voiced: [number, number];
+      drawn: number;
+    }
+  | { at: "done"; file: string; page: string; title: string };
+
+/** A sentence to show the person, not a fault. */
+class Said extends Error {}
+
+/** The chunk being voiced, counted from 1, and how many there are. */
+const speaking = ([done, of]: [number, number]) => [Math.min(done + 1, of), of];
+
+type Step = Extract<PanelPiece, { type: "steps" }>["steps"][number];
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+export function activate(
+  ctx: PluginContext,
+  opts: { needs?: Partial<Needs>; base?: string } = {},
+): PluginInstance {
+  const needs = opts.needs ?? needsFrom(ctx);
+  const folder = videoFolder(opts.base ?? defaultBase(), ctx.folder);
+  let view: View = { at: "ready" };
+  let notes: string[] = [];
+  let made: Made[] = [];
+  let job: AbortController | null = null;
+
+  const narrationOn = () => ctx.setting<boolean>("narration");
+  const missing = () => {
+    const out: string[] = [];
+    if (!needs.propose) out.push("Anur can't ask your agent for a script here yet.");
+    if (!needs.render) out.push("Anur can't draw videos here yet.");
+    if (narrationOn() && (!needs.speak || !needs.voiceReady))
+      out.push("Anur's voice isn't here yet. Turn Narration off for a silent video.");
+    return out;
+  };
+
+  const noteRows = (): PanelPiece[] =>
+    notes.slice(0, 5).map((n) => ({ type: "text", value: cut(n, 400) }));
+  const list = (): PanelPiece[] => {
+    const rows = made
+      .filter((m) => m.file.length <= 400)
+      .slice(0, 100)
+      .map((m) => ({ id: m.file, label: cut(m.label, 120), detail: m.detail }));
+    return rows.length ? [{ type: "list", title: "Made before", action: "open", rows }] : [];
+  };
+
+  const status = () => {
+    if (view.at !== "making") return null;
+    const [n, of] = speaking(view.voiced);
+    const words = [
+      "writing the script",
+      `voicing ${String(n)} of ${String(of)}`,
+      `drawing the frames ${String(Math.round(view.drawn * 100))}%`,
+      "joining",
+    ][view.step];
+    return `Video: ${words ?? ""}`;
+  };
+
+  function draw() {
+    const pieces: PanelPiece[] = [];
+    if (view.at === "making") {
+      const v = view;
+      const state = (i: number): Step["state"] =>
+        i < v.step ? "done" : i === v.step ? "now" : "todo";
+      const voicing = { label: "Voicing", state: state(1) };
+      const steps: Step[] = [
+        { label: v.step > 0 ? "Script written" : "Writing the script", state: state(0) },
+        ...(!v.narration
+          ? []
+          : v.step === 1
+            ? [{ ...voicing, detail: speaking(v.voiced).map(String).join(" of ") }]
+            : [voicing]),
+        { label: "Drawing the frames", state: state(2) },
+        { label: "Joining", state: state(3) },
+      ];
+      const progress = [0, 0.2, 0.5, 0.9][v.step] ?? 0;
+      const within =
+        v.step === 1
+          ? (v.voiced[0] / Math.max(1, v.voiced[1])) * 0.3
+          : v.step === 2
+            ? v.drawn * 0.4
+            : 0;
+      pieces.push(
+        { type: "text", label: "Making a video of", value: cut(v.page, 400) },
+        {
+          type: "steps",
+          steps,
+          progress: Math.min(1, progress + within),
+        },
+        { type: "buttons", buttons: [{ action: "stop", label: "Stop" }] },
+      );
+      ctx.panel(pieces);
+      ctx.status({
+        text: status() ?? "Video",
+        tone: "busy",
+        actions: [{ id: "stop", label: "Stop" }],
+      });
+      return;
+    }
+    if (view.at === "done") {
+      pieces.push(
+        ...noteRows(),
+        { type: "text", label: "Video of", value: cut(view.page, 400) },
+        { type: "media", kind: "video", file: view.file, label: cut(view.title, 80) },
+        {
+          type: "buttons",
+          buttons: [
+            { action: "reveal", label: "Show in Finder" },
+            { action: "again", label: "Make again" },
+          ],
+        },
+        ...list(),
+      );
+      ctx.panel(pieces);
+      return;
+    }
+    const page = ctx.page();
+    const cant = missing();
+    pieces.push(
+      ...noteRows(),
+      page
+        ? { type: "text", label: "Of the page in front", value: cut(pageName(page.path), 400) }
+        : { type: "text", value: "Open a page to make a video of it." },
+      { type: "setting", key: "length" },
+      { type: "setting", key: "narration" },
+      ...cant.map((c): PanelPiece => ({ type: "text", value: c })),
+      ...(page && cant.length === 0
+        ? [
+            {
+              type: "buttons" as const,
+              buttons: [{ action: "make", label: "Make video", primary: true }],
+            },
+          ]
+        : []),
+      ...list(),
+    );
+    ctx.panel(pieces);
+  }
+
+  async function refresh() {
+    made = await madeBefore(folder);
+    draw();
+  }
+
+  /** The agent's script, asked again once with what was wrong. */
+  async function propose(page: PluginPage, seconds: number, signal: AbortSignal): Promise<Script> {
+    const ask = needs.propose;
+    if (!ask) throw new Said("Anur can't ask your agent for a script here yet.");
+    const text = await page.read();
+    let checked = checkScript(await ask({ page: page.path, text, seconds }), { text, seconds });
+    if (!checked.ok && !signal.aborted) {
+      const again = await ask({ page: page.path, text, seconds, problems: checked.problems });
+      checked = checkScript(again, { text, seconds });
+    }
+    if (!checked.ok)
+      throw new Said(
+        ["Your agent's script didn't hold up, twice:", ...checked.problems].join("\n"),
+      );
+    return checked.script;
+  }
+
+  /** Makes a video: from a new script for the page in front, or again from a saved one into `out`. */
+  async function make(from: { page: PluginPage } | { script: Script; out: string; page: string }) {
+    const controller = new AbortController();
+    job?.abort();
+    job = controller;
+    const { signal } = controller;
+    const mine = () => job === controller;
+    const stopped = () => {
+      if (signal.aborted) throw new Said("");
+    };
+    const before = view;
+    const pageLabel = "script" in from ? from.page : pageName(from.page.path);
+    const narration = narrationOn();
+    const making = {
+      at: "making" as const,
+      page: pageLabel,
+      step: 0 as 0 | 1 | 2 | 3,
+      narration,
+      voiced: [0, 0] as [number, number],
+      drawn: 0,
+    };
+    const show = () => {
+      if (mine()) {
+        view = { ...making };
+        draw();
+      }
+    };
+    notes = [];
+    let temp: string | null = null;
+    try {
+      if (narration && !(await needs.voiceReady?.()))
+        throw new Said("Anur's voice is off. Turn it on, or turn Narration off.");
+      const render = needs.render;
+      if (!render) throw new Said("Anur can't draw videos here yet.");
+      show();
+      const seconds = Number(ctx.setting<string>("length")) || 15;
+      const script = "script" in from ? from.script : await propose(from.page, seconds, signal);
+      stopped();
+
+      let lengths: number[][] | undefined;
+      let audio: Uint8Array | null = null;
+      if (narration) {
+        const speak = needs.speak;
+        if (!speak)
+          throw new Said("Anur's voice isn't here yet. Turn Narration off for a silent video.");
+        making.step = 1;
+        making.voiced = [0, script.beats.reduce((n, b) => n + b.chunks.length, 0)];
+        show();
+        const wavs: Uint8Array[][] = [];
+        for (const beat of script.beats) {
+          const said: Uint8Array[] = [];
+          for (const chunk of beat.chunks) {
+            const wav = await speak(chunk);
+            stopped();
+            if (!wav)
+              throw new Said("Anur's voice went off while voicing. Turn it on and make it again.");
+            said.push(wav);
+            making.voiced = [making.voiced[0] + 1, making.voiced[1]];
+            show();
+          }
+          wavs.push(said);
+        }
+        lengths = wavs.map((b) => b.map(wavSeconds));
+        audio = joinWavs(wavs);
+      }
+      const t = timeline(script.beats, lengths);
+
+      await mkdir(folder, { recursive: true });
+      temp = await mkdtemp(path.join(folder, ".making-"));
+      const files = {
+        mp4: path.join(temp, "video.mp4"),
+        json: path.join(temp, "video.json"),
+        vtt: path.join(temp, "video.vtt"),
+      };
+      const wav = path.join(temp, "narration.wav");
+      if (audio) await writeFile(wav, audio);
+      await writeFile(files.json, `${JSON.stringify(script, null, 2)}\n`);
+      await writeFile(files.vtt, captions(t));
+      making.step = 2;
+      show();
+      await render({
+        script,
+        timeline: t,
+        audio: audio ? wav : null,
+        out: files.mp4,
+        signal,
+        onProgress: (done) => {
+          // The frames are drawn; what's left is joining them with the sound.
+          making.drawn = Math.max(0, Math.min(1, done));
+          if (making.drawn >= 1) making.step = 3;
+          show();
+        },
+      });
+      stopped();
+      const stem =
+        "script" in from ? from.out.replace(/\.mp4$/, "") : newVideoPath(folder, from.page.path);
+      // The video last, so "Made before" never lists one without its script.
+      await rename(files.json, `${stem}.json`);
+      await rename(files.vtt, `${stem}.vtt`);
+      await rename(files.mp4, `${stem}.mp4`);
+      if (mine()) view = { at: "done", file: `${stem}.mp4`, page: pageLabel, title: script.title };
+    } catch (e) {
+      if (mine() && !signal.aborted) {
+        view = before.at === "done" ? before : { at: "ready" };
+        const message = e instanceof Error ? e.message : String(e);
+        notes = e instanceof Said ? message.split("\n") : [`Couldn't make the video: ${message}`];
+      }
+    } finally {
+      if (temp) await rm(temp, { recursive: true, force: true });
+      if (mine()) {
+        job = null;
+        ctx.status(null);
+        await refresh();
+      }
+    }
+  }
+
+  async function open(file: string) {
+    try {
+      const script = JSON.parse(await readFile(beside(file, ".json"), "utf8")) as Script;
+      const label = made.find((m) => m.file === file)?.label ?? path.basename(file, ".mp4");
+      view = { at: "done", file, page: label, title: script.title };
+      notes = [];
+    } catch {
+      view = { at: "ready" };
+      notes = ["That video is gone, or its script is."];
+    }
+    await refresh();
+  }
+
+  const stopPage = ctx.onPage(() => {
+    if (view.at === "making") return;
+    view = { at: "ready" };
+    notes = [];
+    draw();
+  });
+  void refresh();
+
+  return {
+    actions: {
+      make: () => {
+        const page = ctx.page();
+        if (!page || job) return Promise.resolve(undefined);
+        void make({ page });
+        return Promise.resolve(undefined);
+      },
+      again: async () => {
+        if (view.at !== "done" || job) return undefined;
+        const { file, page } = view;
+        const raw: unknown = await readFile(beside(file, ".json"), "utf8")
+          .then((s) => JSON.parse(s) as unknown)
+          .catch(() => null);
+        const checked = checkScript(raw, { text: "", seconds: Infinity });
+        if (!checked.ok) {
+          notes = ["This video's script is gone or broken, so it can't be made again."];
+          draw();
+          return undefined;
+        }
+        void make({ script: checked.script, out: file, page });
+        return undefined;
+      },
+      stop: () => {
+        job?.abort();
+        job = null;
+        view = { at: "ready" };
+        notes = [];
+        ctx.status(null);
+        draw();
+        return Promise.resolve(undefined);
+      },
+      reveal: async () => {
+        if (view.at !== "done") return undefined;
+        const r = await ctx.run("open", ["-R", view.file]);
+        if (r.code !== 0) {
+          notes = ["Finder couldn't show the video."];
+          draw();
+        }
+        return undefined;
+      },
+      open: async (file) => {
+        if (file && !job) await open(file);
+        return undefined;
+      },
+    },
+    settingsChanged: () => {
+      if (view.at === "ready") draw();
+    },
+    stop: () => {
+      job?.abort();
+      stopPage();
+    },
+  };
+}
