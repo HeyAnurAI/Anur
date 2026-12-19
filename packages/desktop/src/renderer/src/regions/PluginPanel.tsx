@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PluginPanelPiece, PluginPanelView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 import { Switch } from "./Switch.tsx";
 
 /**
@@ -130,6 +131,26 @@ function Setting({
   };
   // Typed text is kept here until the field is left, as in Settings.
   const [typed, setTyped] = useState<string | null>(null);
+  const voice = useVoiceOffer().ready;
+  // Needs voice, and it isn't on: drawn off, and a press opens Settings → Voice, as the map's voice button does.
+  if (piece.needs === "voice" && voice !== "ready")
+    return (
+      <div
+        className="plugin-side-toggle needs"
+        title={
+          voice === "getting"
+            ? "Voice mode is still downloading: see Settings"
+            : "Voice mode is off: turn it on in Settings"
+        }
+      >
+        <span>{piece.label}</span>
+        <Switch
+          on={false}
+          label={`${piece.label}: turn on voice mode`}
+          onChange={openVoiceSettings}
+        />
+      </div>
+    );
   if (piece.kind === "toggle")
     return (
       <div className="plugin-side-toggle">

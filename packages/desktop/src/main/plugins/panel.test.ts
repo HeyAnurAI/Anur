@@ -13,7 +13,7 @@ const temp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
 const CLIP = `export function activate(ctx) {
   const draw = (extra = []) => ctx.panel([
     { type: "text", label: "Page", value: ctx.page()?.path ?? "none" },
-    { type: "setting", key: "length" },
+    { type: "setting", key: "length", needs: "voice" },
     { type: "list", action: "open", rows: [{ id: "a.mp4", label: "A" }] },
     ...extra,
   ]);
@@ -27,6 +27,11 @@ const CLIP = `export function activate(ctx) {
       },
       open: async (id) => "opened " + id,
       read: async () => (await ctx.page()?.read()) ?? "no page",
+      say: async () => {
+        const wav = (await ctx.voice.ready()) ? await ctx.voice.speak("Hello") : null;
+        return wav ? "spoke " + wav.length : "no voice";
+      },
+      ask: async () => (await ctx.ask("Two words?", { timeoutMs: 500 })) ?? "no answer",
       bad: async () => {
         ctx.panel([{ type: "banner", text: "x" }]);
         return undefined;
@@ -49,7 +54,7 @@ function feed() {
       name: id,
       what: "A test plugin.",
       version: "1.0.0",
-      apiVersion: 3,
+      apiVersion: 4,
       kind: "standard",
       file: `${id}-1.0.0.mjs`,
       sha256: createHash("sha256").update(body).digest("hex"),
@@ -87,7 +92,7 @@ function feed() {
   };
 }
 
-async function open() {
+async function open(more: Partial<ConstructorParameters<typeof Plugins>[0]> = {}) {
   const folder = temp("anur-panel-folder-");
   await openAnurFolder(folder);
   const panels: { plugin: string; panel: PanelView | null }[] = [];
@@ -103,6 +108,7 @@ async function open() {
     filesChanged: () => undefined,
     secret: () => ({ get: () => Promise.resolve(null), set: () => Promise.resolve() }),
     openExternal: () => Promise.resolve(),
+    ...more,
   });
   const last = () => panels.at(-1)?.panel ?? null;
   const texts = () => last()?.pieces.flatMap((x) => (x.type === "text" ? [x.value] : [])) ?? [];
@@ -115,7 +121,12 @@ describe("a plugin's panel on the left", () => {
     await p.install("clip", folder);
     expect(last()).toMatchObject({ plugin: "clip", name: "Clip", icon: "video" });
     expect(last()?.pieces.map((x) => x.type)).toEqual(["text", "setting", "list"]);
-    expect(last()?.pieces[1]).toMatchObject({ kind: "choice", label: "Length", value: "15" });
+    expect(last()?.pieces[1]).toMatchObject({
+      kind: "choice",
+      label: "Length",
+      value: "15",
+      needs: "voice",
+    });
     await p.setValue(folder, "clip", "length", "60");
     expect(last()?.pieces[1]).toMatchObject({ value: "60" });
     expect(p.panelsIn(folder)).toEqual([last()]);
@@ -155,6 +166,30 @@ describe("a plugin's panel on the left", () => {
     expect(await p.action(folder, "clip", "read")).toBe("# Plan\n");
     p.pageChanged(folder, null);
     expect(texts()).toEqual(["none"]);
+  });
+
+  it("speaks and asks through the app, and says so where the app can't", async () => {
+    const asked: [string, string, number | undefined][] = [];
+    const yes = await open({
+      voice: { ready: () => Promise.resolve(true), speak: () => Promise.resolve(Buffer.alloc(44)) },
+      ask: (folder, text, ms) => {
+        asked.push([folder, text, ms]);
+        return Promise.resolve("Fine, thanks");
+      },
+    });
+    await yes.p.install("clip", yes.folder);
+    expect(await yes.p.action(yes.folder, "clip", "say")).toBe("spoke 44");
+    expect(await yes.p.action(yes.folder, "clip", "ask")).toBe("Fine, thanks");
+    expect(asked).toEqual([[yes.folder, "Two words?", 500]]);
+    // No voice and no agent here, as on Connect's host: said, never thrown.
+    const no = await open();
+    await no.p.install("clip", no.folder);
+    expect(await no.p.action(no.folder, "clip", "say")).toBe("no voice");
+    expect(await no.p.action(no.folder, "clip", "ask")).toBe("no answer");
+    // An agent that fails answers nothing.
+    const broken = await open({ ask: () => Promise.reject(new Error("gone")) });
+    await broken.p.install("clip", broken.folder);
+    expect(await broken.p.action(broken.folder, "clip", "ask")).toBe("no answer");
   });
 
   it("hands over only a file its panel shows now, of a kind it plays", async () => {

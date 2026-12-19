@@ -124,6 +124,7 @@ export function VoicePicker() {
     }
     // It spoke, so its file is here: now it can be the choice.
     saveVoice(v.name);
+    void anur.call("voice:picked", { voice: v.name });
     setPicked(v.name);
     setWanted((w) => (w === v.name ? null : w));
     if (mine !== asked.current) return;

@@ -275,6 +275,8 @@ export function installBridge(
       const got = (await session.voice("listen", r)) as { sure?: unknown } | null;
       return { sure: Array.isArray(got?.sure) ? (got.sure as number[]) : null };
     },
+    // Plugins speak only in the Mac app; Connect's page passes its voice with each line.
+    "voice:picked": () => ({}),
     "voice:speak": async (r: { text: string; voice?: string }) => {
       const got = (await session.voice("speak", r)) as { wav?: unknown } | null;
       return { wav: typeof got?.wav === "string" ? got.wav : null };

@@ -668,6 +668,11 @@ button.settings-attachment-path {
   gap: 8px;
 }
 
+/* Waiting on voice mode: the label reads as not yet usable; the switch still takes the press. */
+.plugin-side-toggle.needs > span {
+  color: var(--graphite);
+}
+
 /* On paper here, so the track is a shade darker than in Settings. */
 .plugin-side .segmented {
   display: flex;

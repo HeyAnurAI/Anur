@@ -49,6 +49,7 @@ import {
   renameBox,
 } from "./layout/map-edits.ts";
 import { PluginPanel, usePluginPanels } from "./regions/PluginPanel.tsx";
+import { loadVoice } from "./regions/voice-pref.ts";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree.ts";
 import { DrawingView } from "./regions/DrawingView.tsx";
@@ -2377,6 +2378,10 @@ export function App() {
   toggleRightNow.current = toggleRight;
   // A plugin's panel shows where the files were (Mock - Plugin Panel on the Left, B).
   const panels = usePluginPanels(folder?.path ?? null);
+  // Plugins speak in the voice picked here: main is told it once, then on each pick.
+  useEffect(() => {
+    void anur.call("voice:picked", { voice: loadVoice() });
+  }, []);
   const [leftFace, setLeftFace] = useState<string | null>(null);
   const sidePanel = (open.left && panels.find((p) => p.plugin === leftFace)) || null;
   /** Files, or ⌘\: over a plugin's panel the files come back; else the panel hides or shows. */

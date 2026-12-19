@@ -611,6 +611,8 @@ const PluginPanelPiece = z.discriminatedUnion("type", [
     detail: z.string().optional(),
     choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
     value: z.union([z.string(), z.boolean()]),
+    /** Drawn off until voice is on; a press opens Settings → Voice. */
+    needs: z.literal("voice").optional(),
   }),
   z.object({
     type: z.literal("buttons"),
@@ -1412,6 +1414,11 @@ export const ipcContract = {
   "voice:listen": {
     request: z.object({ pcm: z.string().max(400_000), fresh: z.boolean().optional() }).strict(),
     response: z.object({ sure: z.array(z.number()).nullable() }),
+  },
+  /** The voice picked on this computer (Settings → Voice), told so plugins speak in it too. */
+  "voice:picked": {
+    request: z.object({ voice: z.string().max(40) }).strict(),
+    response: z.object({}),
   },
   /** A line as speech: a WAV in base64, or null when speaking isn't ready. */
   "voice:speak": {

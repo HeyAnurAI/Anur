@@ -55,6 +55,8 @@ function open(folder: string, name: string, values: Record<string, string | bool
     panel: () => undefined,
     page: () => null,
     onPage: () => () => undefined,
+    voice: { ready: () => Promise.resolve(false), speak: () => Promise.resolve(null) },
+    ask: () => Promise.resolve(null),
     notify: () => undefined,
     every: (_ms, fn) => {
       timers.push(fn);
@@ -630,6 +632,8 @@ describe("the Git plugin", () => {
       panel: () => undefined,
       page: () => null,
       onPage: () => () => undefined,
+      voice: { ready: () => Promise.resolve(false), speak: () => Promise.resolve(null) },
+      ask: () => Promise.resolve(null),
       notify: () => undefined,
       every: () => () => undefined,
       onQuit: () => undefined,
