@@ -111,6 +111,18 @@
   --status: var(--mark-cancelled);
 }
 
+/* An Ask me step the plan stopped before (38.22): amber, as a step that needs you. */
+.map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"].waits-go {
+  --status: var(--mark-progress);
+}
+
+/* Picked, it keeps its amber: it is waiting on the person. */
+.map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"].waits-go.selected {
+  box-shadow:
+    inset 0 0 0 1.5px var(--status),
+    0 0 0 3px var(--accent-wash);
+}
+
 /* Picked, a task takes the picked ring in place of its status. */
 .map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"].selected {
   box-shadow:

@@ -1880,6 +1880,18 @@ export function Think({
     );
   };
 
+  // Go or Skip on an Ask me step, from its box's hover card (38.22).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { path, go } = (e as CustomEvent<{ path: string[]; go: boolean }>).detail;
+      if (go) goAsked("", path);
+      else passHeld("skipped", "", path);
+    };
+    window.addEventListener("anur:plan-ask", on);
+    return () => {
+      window.removeEventListener("anur:plan-ask", on);
+    };
+  }, [goAsked, passHeld]);
   // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
     const on = () => {
