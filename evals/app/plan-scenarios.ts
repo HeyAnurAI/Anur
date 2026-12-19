@@ -113,6 +113,7 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
       await execute(s, "Launch day");
       let most = 0;
       let shown = { amber: false, tip: "" };
+      let clearedAfterGo = false;
       let othersWhileAsking = false;
       let wentOn = false;
       let heldBeforeGo = false;
@@ -144,16 +145,24 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
         const faq = s.win.locator(".map-box.waits-go", { hasText: "Write the FAQ" }).first();
         const asking = await faq.count();
         if (asking && !shown.amber)
-          shown = {
-            amber: true,
-            tip: await s.win.evaluate(
-              () =>
-                [...document.querySelectorAll(".map-box.waits-go")]
-                  .find((b) => b.textContent.includes("Write the FAQ"))
-                  ?.querySelector(".map-run-sign")
-                  ?.getAttribute("data-tip") ?? "",
-            ),
-          };
+          shown = await s.win.evaluate(() => {
+            const box = [...document.querySelectorAll(".map-box.waits-go")].find((b) =>
+              b.textContent.includes("Write the FAQ"),
+            );
+            const st = box ? getComputedStyle(box) : null;
+            // Its outline drawn in the in-progress amber, not only the class set.
+            const amber =
+              !!st &&
+              st.getPropertyValue("--status").trim() !== "" &&
+              st.getPropertyValue("--status").trim() ===
+                st.getPropertyValue("--mark-progress").trim() &&
+              st.boxShadow !== "none";
+            return {
+              amber,
+              tip: box?.querySelector(".map-run-sign")?.getAttribute("data-tip") ?? "",
+            };
+          });
+        if (wentOn && !asking && !clearedAfterGo) clearedAfterGo = true;
         if (asking && !wentOn) {
           if (now.some((t) => !/FAQ/.test(t))) othersWhileAsking = true;
           // Let the other lanes go on a while, then Go.
@@ -164,6 +173,10 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
             await s.keys("Escape");
             await s.win.mouse.move(5, 5);
             await faq.hover();
+            // The card opens a moment after the pointer rests.
+            for (let w = 0; w < 10 && !(await s.win.locator(".map-peek-go").count()); w++)
+              await s.win.waitForTimeout(300);
+            await s.shot("go-card");
             wentOn = await s.click(".map-peek-go .map-peek-act", /^Go$/);
           }
         }
@@ -197,9 +210,9 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
       );
       check(
         "waits-for-go",
-        shown.amber && shown.tip === "Waits for Go",
-        "The step waiting for Go is amber on the map, its ✋ saying Waits for Go",
-        shown,
+        shown.amber && shown.tip === "Waits for Go" && clearedAfterGo,
+        "The step waiting for Go is amber on the map, its ✋ saying Waits for Go, until Go from its card",
+        { ...shown, clearedAfterGo },
       );
       check(
         "inner-in-order",
