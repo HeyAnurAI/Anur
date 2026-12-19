@@ -292,10 +292,11 @@ export type ActionState = "planned" | "running" | "needs" | "done" | "failed" | 
 /** A run that wants the person: one waiting on them, or a check with problems still open (31.9). */
 export const runMark = (run: Box["run"]) =>
   !!run &&
-  // An Execute's result is its task's status, its one definition (2026-12-19): only a
-  // Fact-check keeps a mark, waiting on the person or with problems open.
-  run.purpose === "check" &&
-  (run.state === "needs" || (run.state === "done" && run.issues > 0));
+  (run.purpose === "check"
+    ? run.state === "needs" || (run.state === "done" && run.issues > 0)
+    : // An Execute's result is its task's status (2026-12-19); only a run asking the person
+      // something while it's under way, which no status says, keeps its mark.
+      run.state === "needs" && !run.thread.action?.outcome);
 
 /** A line of Markdown as plain words, for a box's second line. */
 export const plainLine = (text: string) =>

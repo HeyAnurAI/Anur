@@ -221,6 +221,11 @@ describe("Next: what a run leaves behind", () => {
       return node ? next.empty(doc, t, node) : null;
     };
     expect([empty("Empty"), empty("Asked"), empty("Parent")]).toEqual([true, false, false]);
+    // Anur's own result line is no text the person asked with.
+    const again = "# Q\n\n## Empty ⛔\n\nBlocked 19 Dec: no text to go on\n";
+    const t2 = buildSectionTree(again, { fileName: "Q.md" });
+    const node = t2.sections.find((x) => x.path.at(-1) === "Empty");
+    expect(node ? next.empty(again, t2, node) : null).toBe(true);
     expect(next.after("nothing", "pending", true).status).toBe("pending");
   });
 

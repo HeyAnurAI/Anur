@@ -212,6 +212,35 @@ describe("the plan's checklist (38.10)", () => {
   });
 });
 
+describe("a step that ends partly done (2026-12-19)", () => {
+  const T = "2026-12-04T10:00:00.000Z";
+  const box = ["Trip", "Write a note per city"];
+  const pune = [...box, "Write Pune note"];
+  const pack = ["Trip", "Write the packing list"];
+  const partial = run(box, {
+    state: "needs",
+    detail: "",
+    ask: null,
+    outcome: { kind: "partial", note: "Added a task per city.", send: null },
+  });
+
+  it("holds the plan, unless it added its tasks under its own box (For each), which go on", () => {
+    const held = stepTasks(
+      { left: [{ path: pack }], current: { path: box, since: T } },
+      [partial],
+      T,
+    );
+    expect(held.run).toMatchObject({ held: true });
+    expect(held.start).toBeNull();
+    const added = stepTasks(
+      { left: [{ path: pune }, { path: pack }], current: { path: box, since: T } },
+      [partial],
+      T,
+    );
+    expect(added.start).toEqual(pune);
+  });
+});
+
 describe("a step that found nothing to do (2026-12-19)", () => {
   const doc = "# Plan\n\n## Week\n\n### Reply to customers ◌\n\n### Write the brief ◌\n";
   const reply = ["Plan", "Week", "Reply to customers"];

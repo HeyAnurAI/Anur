@@ -107,6 +107,22 @@ export function waitingAt(
   return stuck(run).find((w) => !path || same(w.path, path));
 }
 
+/**
+ * Whether the plan goes on past a step that ended: ✅ only, or partly done when the step
+ * added its tasks under its own box (For each, 38.20), which run next and finish it.
+ */
+function through(
+  action: NonNullable<RunView["action"]>,
+  at: readonly string[],
+  left: readonly Step[],
+): boolean {
+  if (next.goesOn(action)) return true;
+  return (
+    action.outcome?.kind === "partial" &&
+    left.some((s) => s.path.length > at.length && same(s.path.slice(0, at.length), at))
+  );
+}
+
 /** The steps under way now, one or one a lane, with when each started. */
 export function currents(run: TaskRun | null): Current[] {
   if (!run) return [];
@@ -183,7 +199,7 @@ export function stepTasks(
     if (t.action.state === "stopped") return { run: null, start: null, earlier: done };
     // Waiting on the person, or failed: the plan holds on it until it's answered, sent,
     // retried, skipped or done by hand (38.11). A held step goes on only on a run's report.
-    if (!next.goesOn(t.action) || (run.held && !t.action.outcome))
+    if (!through(t.action, cur.path, run.left) || (run.held && !t.action.outcome))
       return { run: run.held ? run : { ...run, held: true }, start: null, earlier: done };
     done = [
       ...done,
@@ -285,7 +301,7 @@ function stepLanes(
     const t = runOf(threads, l.current.path, l.current.since);
     if (!t || t.busy || !t.action || t.action.state === "running") return l;
     if (t.action.state === "stopped") return { left: [], current: null, stopped: true };
-    if (!next.goesOn(t.action) || (l.held && !t.action.outcome))
+    if (!through(t.action, l.current.path, l.left) || (l.held && !t.action.outcome))
       return l.held ? l : { ...l, held: true };
     done = [
       ...done,

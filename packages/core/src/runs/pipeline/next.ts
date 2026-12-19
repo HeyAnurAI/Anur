@@ -139,8 +139,12 @@ export const next: RunNext = {
     status: statusAfterRun(outcome, before, empty),
     then: { kind: "wait" },
   }),
+  // Anur's own result line ("Blocked 19 Dec: …") is no text the person asked with.
   empty: (text, tree, node) =>
-    node.children.length === 0 && sectionText(text, tree, node).trim() === "",
+    node.children.length === 0 &&
+    sectionText(text, tree, node)
+      .split("\n")
+      .every((l) => !l.trim() || RESULT_LINE.test(l.trim())),
   // Only a step that ends ✅ lets the plan go on; partly done holds it too (2026-12-19).
   goesOn: ({ state, outcome }) =>
     outcome ? outcome.kind === "done" || outcome.kind === "nothing" : state === "done",

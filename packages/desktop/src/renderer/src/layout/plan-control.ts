@@ -222,12 +222,14 @@ export function adoptAdded(
   o: { id: string; doc: string; text: string; tree: SectionTree },
 ): TaskRun | null {
   const at = t.path;
-  if (!at || !t.action || !next.goesOn(t.action)) return null;
+  if (!at || !t.action) return null;
   if (holding(list, at, o.doc)) return null;
   const proposed = t.items.some(
     (x) => x.kind === "options" && !x.box && x.options.some((opt) => opt.task),
   );
   if (!proposed) return null;
+  // Ended well, or partly done with the rest left to the tasks it added.
+  if (!next.goesOn(t.action) && t.action.outcome?.kind !== "partial") return null;
   const left = next
     .plan(o.text, o.tree, at)
     .filter((s) => !samePath(s.path, at) && !holding(list, s.path, o.doc))

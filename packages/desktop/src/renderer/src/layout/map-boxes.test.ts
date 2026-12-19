@@ -1,7 +1,7 @@
 import { buildSectionTree } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
-import { type MapInput, linksRoom, mapBoxes, sectionSize } from "./map-boxes.ts";
+import { type MapInput, linksRoom, mapBoxes, runMark, sectionSize } from "./map-boxes.ts";
 
 const PLAN = `# Launch Plan
 
@@ -540,5 +540,27 @@ describe("room for a box's link count (2026-12-12)", () => {
   it("widens a box by just that", () => {
     const plain = sectionSize("Sources", null, "", 0).w;
     expect(sectionSize("Sources", null, "", 3).w - plain).toBe(linksRoom(3));
+  });
+});
+
+describe("a box's run mark (one definition, 2026-12-19)", () => {
+  const box = (purpose: "build" | "check", state: "needs" | "done", outcome: boolean, issues = 0) =>
+    ({
+      state,
+      purpose,
+      issues,
+      thread: { action: outcome ? { outcome: { kind: "needs_you" } } : {} },
+    }) as unknown as Parameters<typeof runMark>[0];
+
+  it("shows none for an Execute that ended, its status says it; one asking mid-run keeps it", () => {
+    expect(runMark(box("build", "needs", true))).toBe(false);
+    expect(runMark(box("build", "done", true))).toBe(false);
+    expect(runMark(box("build", "needs", false))).toBe(true);
+  });
+
+  it("keeps a Fact-check's, waiting or with problems open", () => {
+    expect(runMark(box("check", "needs", false))).toBe(true);
+    expect(runMark(box("check", "done", true, 2))).toBe(true);
+    expect(runMark(box("check", "done", true, 0))).toBe(false);
   });
 });

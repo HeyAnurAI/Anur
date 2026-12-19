@@ -102,8 +102,10 @@ export function reportRunAnswer(run: RunOutcome): string {
   const says = {
     done: "done (✅)",
     partial: "in progress, with what's left (◐)",
-    needs_you: run.send ? `waiting for the person to send ${run.send}` : "waiting on the person",
-    nothing: "as it was: there was nothing to do",
+    needs_you: run.send
+      ? `blocked on the person (⛔), who sends ${run.send}`
+      : "blocked on the person (⛔)",
+    nothing: "done (✅): there was nothing to do; a task with no text of its own stays as it was",
     blocked: "blocked (⛔)",
   }[run.kind];
   return `The box now reads ${says}.`;
