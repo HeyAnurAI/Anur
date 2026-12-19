@@ -1,3 +1,4 @@
+import { usePlanSays } from "../layout/task-run.ts";
 import { Fragment, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MenuEntry } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
@@ -107,6 +108,9 @@ export function TabBar({
   /** Ask, the whole-doc thread (4.8); null with no doc open. */
   onAsk: (() => void) | null;
 }) {
+  // A doc whose plan waits on the person: its tab in amber (Design - Several Plans, frame 3).
+  const said = usePlanSays();
+  const needsYou = new Set(said.flatMap((p) => (p.needsYou && p.doc ? [p.doc] : [])));
   const active = tabs.active;
   // ⌄ shows once the tabs no longer fit.
   const strip = useRef<HTMLDivElement>(null);
@@ -446,6 +450,7 @@ export function TabBar({
                         ? "dragging"
                         : "",
                       dropHere ? "drop-before" : "",
+                      needsYou.has(docOf(t) ?? "") ? "needs-you" : "",
                     ]
                       .filter(Boolean)
                       .join(" ")}

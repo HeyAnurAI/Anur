@@ -1,5 +1,5 @@
 import { useWebConnect } from "../web-host.ts";
-import { usePlans } from "../layout/task-run.ts";
+import { usePlanSays } from "../layout/task-run.ts";
 import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
 import { isWebLink } from "../layout/web-link.ts";
 import { WEB_NEW } from "../layout/tabs.ts";
@@ -1023,6 +1023,8 @@ export function RightRail({
 }) {
   const agent = useShownAgent();
   const picked = usePanelFace();
+  // A plan waits on the person: the agent's icon says so, whatever the panel shows (frame 3).
+  const needsYou = usePlanSays().some((p) => p.needsYou);
   // A face not offered here (Style, away from the map) shows as the chat.
   const face: PanelFace = picked !== "chat" && faces.includes(picked) ? picked : "chat";
   // Shut, the panel floats in while the rail is hovered: it shows the face of the icon the
@@ -1082,7 +1084,7 @@ export function RightRail({
       }}
     >
       <button
-        className={`ribbon-button${open && face === "chat" ? " pressed" : peek && face === "chat" ? " peeking" : ""}`}
+        className={`ribbon-button${open && face === "chat" ? " pressed" : peek && face === "chat" ? " peeking" : ""}${needsYou ? " needs-you" : ""}`}
         onMouseEnter={() => {
           hoverFace("chat");
         }}
@@ -1355,17 +1357,78 @@ export function StatusBar({
   );
 }
 
-/** How many plans run now, only while one does (Design - Several Plans, mock frame 1). */
+/**
+ * How many plans run now, and how many need you, only while one runs (Design - Several Plans,
+ * mock frames 1 to 3). A click lists them, one line each with its doc; a row opens its doc at
+ * the plan, the step waiting on you in front.
+ */
 function PlansRunning() {
-  const running = usePlans().filter((p) => !p.ended);
-  if (running.length === 0) return null;
-  const n = running.length;
-  // Waiting for a free run (mock frame 2): said beside the count, as nothing failed.
-  const waits = running.filter((p) => !!p.queued).length;
+  const all = usePlanSays();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement | null>(null);
+  // Closed when none runs, so it never opens by itself with the next; and on a click outside
+  // or Escape, as a menu is.
+  useEffect(() => {
+    if (all.length === 0) setOpen(false);
+  }, [all.length]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
+  if (all.length === 0) return null;
+  const needs = all.filter((p) => p.needsYou).length;
+  const waits = all.filter((p) => p.waits).length;
   return (
-    <span className="status-item">
-      {n === 1 ? "1 plan running" : `${String(n)} plans running`}
-      {waits ? ` · ${String(waits)} waits` : ""}
+    <span className="status-plans" ref={box}>
+      <button
+        type="button"
+        className="status-item status-plans-button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        {all.length === 1 ? "1 plan running" : `${String(all.length)} plans running`}
+        {needs ? <span className="status-needs">{` · ${String(needs)} needs you`}</span> : null}
+        {waits ? ` · ${String(waits)} waits` : ""}
+      </button>
+      {open ? (
+        <div className="status-plans-list" role="menu" aria-label="Plans running">
+          <div className="status-plans-head">Plans running</div>
+          {all.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitem"
+              className={`status-plan${p.needsYou ? " needs" : ""}`}
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(
+                  new CustomEvent("anur:show-plan", {
+                    detail: { id: p.id, doc: p.doc, name: p.name, step: p.step },
+                  }),
+                );
+              }}
+            >
+              <span className="status-plan-says">{p.says}</span>
+              {p.doc ? (
+                <span className="status-plan-doc">{p.doc.replace(/\.md$/i, "")}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </span>
   );
 }

@@ -94,3 +94,41 @@ export function holding(
     ) ?? null
   );
 }
+
+/**
+ * Each running plan as the status bar and the doc tabs say it (Design - Several Plans, PR 3):
+ * its fold line, and whether it needs the person. Said by the panel that steps the plans.
+ */
+export type PlanSaid = {
+  id: string;
+  doc: string | null;
+  /** The plan's box's name. */
+  name: string;
+  /** Its fold line: "Launch week · 2 of 4 · Cover image needs you". */
+  says: string;
+  /** A step waits on the person: asks, needs you, failed or the usage limit. */
+  needsYou: boolean;
+  /** It waits for a free run. */
+  waits: boolean;
+  /** The step to open: the one waiting on the person, else the one running. */
+  step: string[] | null;
+};
+let said: readonly PlanSaid[] = [];
+const saidListeners = new Set<() => void>();
+export const planSays = {
+  get: () => said,
+  set: (next: readonly PlanSaid[]) => {
+    if (JSON.stringify(next) === JSON.stringify(said)) return;
+    said = next;
+    for (const l of saidListeners) l();
+  },
+  subscribe: (l: () => void) => {
+    saidListeners.add(l);
+    return () => {
+      saidListeners.delete(l);
+    };
+  },
+};
+export function usePlanSays(): readonly PlanSaid[] {
+  return useSyncExternalStore(planSays.subscribe, planSays.get);
+}

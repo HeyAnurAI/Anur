@@ -67,6 +67,8 @@ export type Lane = {
 export type TaskRun = {
   /** Which plan, among several at once (Design - Several Plans). */
   id?: string;
+  /** Its runs' chats are private, as the person asked when they pressed Execute. */
+  private?: boolean | undefined;
   /**
    * Its next step waits for a free run, since then: the host's runs are all in use. Plans
    * waiting go in the order they began, longest first.

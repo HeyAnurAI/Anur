@@ -105,6 +105,7 @@ export type TrackerCall = (typeof TRACKER_CALLS)[number];
 export const HOST_SPACE_CALLS = [
   "folder:current",
   "doc:open",
+  "doc:read",
   "doc:shown",
   "doc:kept",
   "doc:save",

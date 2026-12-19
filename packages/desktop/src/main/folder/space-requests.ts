@@ -86,6 +86,7 @@ type Handlers = {
     C in
       | "folder:current"
       | "doc:open"
+      | "doc:read"
       | "doc:shown"
       | "doc:kept"
       | "doc:save"
@@ -190,6 +191,12 @@ export class SpaceRequests {
           });
       }
       return opened;
+    },
+    "doc:read": async ({ path: requested }, client) => {
+      const folder = this.folders.current(client);
+      if (!folder) return { text: null };
+      const read = await openDoc(folder, requested).catch(() => null);
+      return { text: read?.kind === "doc" ? read.text : null };
     },
     "doc:shown": ({ path: rel }, client) => {
       const folder = this.folders.current(client);
@@ -544,6 +551,7 @@ export class SpaceRequests {
 export const SPACE_CHANNELS = [
   "folder:current",
   "doc:open",
+  "doc:read",
   "doc:shown",
   "doc:kept",
   "doc:save",

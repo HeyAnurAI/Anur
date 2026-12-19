@@ -81,6 +81,20 @@ describe("a client's docs", () => {
     expect(sent.filter((s) => s.event === "doc:changed")).toEqual([]);
   });
 
+  it("reads a doc for a plan elsewhere, showing, watching and opening nothing", async () => {
+    expect(await space.handlers["doc:read"]({ path: "Notes.md" }, 7)).toEqual({
+      text: "# Notes\n",
+    });
+    expect(await space.handlers["doc:read"]({ path: "../data/x.md" }, 7)).toEqual({ text: null });
+    expect(await space.handlers["doc:read"]({ path: "Plan.md" }, 8)).toEqual({ text: null });
+    // No doc opened, and no change from outside reported for it: it isn't watched.
+    expect(calls).toEqual([]);
+    await new Promise((r) => setTimeout(r, 250));
+    writeFileSync(path.join(folder, "Notes.md"), "# Notes\n\nFrom Obsidian.\n");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(sent.filter((x) => x.event === "doc:changed")).toEqual([]);
+  });
+
   it("refuses a doc outside the folder's list", async () => {
     expect(await space.handlers["doc:open"]({ path: "../data/x.md" }, 7)).toMatchObject({
       kind: "failed",

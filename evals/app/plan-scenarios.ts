@@ -611,4 +611,107 @@ Write Evening.md in this folder: three things to wrap up tonight.
       );
     },
   },
+  {
+    name: "plan-elsewhere",
+    about:
+      "A plan runs on while another doc is in front, its own doc in no tab (Design - Several Plans, mock frame 3): its steps go on, a step's added tasks too, the status bar counts it and, once a step asks, says it needs you, amber; its line opens the doc at the plan, the ask card in view",
+    folder: {
+      open: "Steps.md",
+      files: {
+        "Steps.md":
+          "# Steps\n\n## Chain\n\n### Write C1 ◌\n\nWrite C1.md in this folder: the word red, alone.\n\n### Write a note per color ◌\n\nOne task per color in Colors.md, only those marked yes: each writes Color-<Name>.md in this folder, the color's name, alone.\n\n### Write C3 ✋ ◌\n\nWrite C3.md in this folder: the word green, alone.\n",
+        "Colors.md": "# Colors\n\n- Teal (yes)\n- Plum (yes)\n- Grey (no)\n",
+        "Other.md": "# Other\n\n## Notes\n\nNothing to run here.\n",
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Chain");
+      // Once its first step runs, another doc in front, in the same tab: Steps.md in none.
+      for (let n = 0; n < 60 && !(await working(s)).length; n++) await s.win.waitForTimeout(1000);
+      await s.win.evaluate(() => {
+        window.dispatchEvent(
+          new CustomEvent("anur:open-path", { detail: { path: "Other.md", newTab: false } }),
+        );
+      }, null);
+      await s.win.waitForTimeout(2000);
+      const front = () =>
+        s.win.evaluate(
+          () => document.querySelector(".tab.active .tab-title")?.textContent ?? "",
+          null,
+        );
+      const tabs = () =>
+        s.win.evaluate(
+          () => [...document.querySelectorAll(".tab .tab-title")].map((t) => t.textContent),
+          null,
+        );
+      let counted = "";
+      let stayed = true;
+      const colors = async () => [await s.file("Color-Teal.md"), await s.file("Color-Plum.md")];
+      for (let n = 0; n < 240; n++) {
+        const made = await colors().catch(() => ["", ""]);
+        if (made.every((t) => /teal|plum/i.test(t))) break;
+        const bar = await s.win.evaluate(
+          () => document.querySelector(".status-bar")?.textContent ?? "",
+          null,
+        );
+        if (/1 plan running/.test(bar)) counted = bar;
+        if (!/Other/.test(await front())) stayed = false;
+        await s.win.waitForTimeout(1000);
+      }
+      const steps = await s.file("Steps.md");
+      const grey = await s.file("Color-Grey.md").catch(() => "");
+      const made = await colors().catch(() => ["", ""]);
+      check(
+        "ran-on",
+        mark(steps, "Write C1") === "✅" &&
+          made.every((t) => /teal|plum/i.test(t)) &&
+          grey === "" &&
+          stayed,
+        "Its steps go on, a step's added tasks too, while another doc is in front and its own is in no tab",
+        { c1: mark(steps, "Write C1"), made, grey, stayed, tabs: await tabs() },
+      );
+      check("counted", counted !== "", "The status bar counts the plan", counted);
+      // Its Ask me step: said in amber where the person looks.
+      let needs = { bar: "", rail: false };
+      for (let n = 0; n < 60 && !needs.bar; n++) {
+        needs = await s.win.evaluate(
+          () => ({
+            bar: document.querySelector(".status-needs")?.textContent ?? "",
+            rail: !!document.querySelector(".ribbon-button.needs-you"),
+          }),
+          null,
+        );
+        if (!needs.bar) await s.win.waitForTimeout(1000);
+      }
+      await s.shot("needs-you");
+      check(
+        "needs-you",
+        /1 needs you/.test(needs.bar) && needs.rail,
+        "Once its step asks, the status bar says it needs you and the agent's icon is amber",
+        needs,
+      );
+      // Its line in the status bar's list opens the doc at the plan, the ask card in the panel.
+      await s.win.locator(".status-plans-button").first().click();
+      await s.win.waitForTimeout(500);
+      await s.win.locator(".status-plan").first().click();
+      let opened = { front: "", card: false };
+      for (let n = 0; n < 15 && !opened.card; n++) {
+        await s.win.waitForTimeout(1000);
+        opened = await s.win.evaluate(
+          () => ({
+            front: document.querySelector(".tab.active .tab-title")?.textContent ?? "",
+            card: !!document.querySelector("aside .ask-card, .think .ask-card"),
+          }),
+          null,
+        );
+      }
+      await s.shot("opened");
+      check(
+        "opens",
+        /Steps/.test(opened.front) && opened.card,
+        "Its line opens the plan's doc, the waiting step's ask card in the panel",
+        opened,
+      );
+    },
+  },
 ];

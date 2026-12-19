@@ -537,6 +537,7 @@ export function spaceHost(options: {
     "folder:current": (req, { webContentsId }) =>
       space.handlers["folder:current"](req, webContentsId),
     "doc:open": (req, { webContentsId }) => space.handlers["doc:open"](req, webContentsId),
+    "doc:read": (req, { webContentsId }) => space.handlers["doc:read"](req, webContentsId),
     "doc:shown": (req, { webContentsId }) => space.handlers["doc:shown"](req, webContentsId),
     "doc:kept": (req, { webContentsId }) => space.handlers["doc:kept"](req, webContentsId),
     "doc:save": (req, { webContentsId }) => space.handlers["doc:save"](req, webContentsId),
