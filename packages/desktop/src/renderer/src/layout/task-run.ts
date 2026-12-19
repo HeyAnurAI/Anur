@@ -25,6 +25,7 @@ export const {
   passStep,
   addSteps,
   dropSteps,
+  cancelledIn,
   holdAt,
   planLines,
   planSummary,

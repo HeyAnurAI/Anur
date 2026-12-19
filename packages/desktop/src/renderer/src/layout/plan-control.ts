@@ -2,6 +2,7 @@ import { next, samePath, tasksUnder, type EarlierStep, type SectionTree } from "
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
   addSteps,
+  cancelledIn,
   dropSteps,
   currents,
   fromHere,
@@ -155,15 +156,8 @@ export function tick(
   if (!run || run.ended || (run.doc && run.doc !== o.doc)) return none;
   const fresh = !run.done?.length && !currents(run).length && !run.together;
   const tree = o.tree;
-  // A task marked ❌ while the plan runs, or a box above it, is left out before it starts.
-  const cancelled = (tree?.sections ?? []).filter((s) => s.marks?.status === "cancelled");
-  const cut = cancelled.length
-    ? dropSteps(run, (p) =>
-        cancelled.some(
-          (c) => c.path.length <= p.length && samePath(c.path, p.slice(0, c.path.length)),
-        ),
-      )
-    : run;
+  // A task marked ❌ while the plan runs, or a box above it in the plan, is left out before it starts.
+  const cut = tree ? dropSteps(run, cancelledIn(run, tree.sections)) : run;
   if (cut !== run) {
     const before = [...run.left, ...(run.together ?? []).flatMap((l) => l.left)];
     const after = [...cut.left, ...(cut.together ?? []).flatMap((l) => l.left)];

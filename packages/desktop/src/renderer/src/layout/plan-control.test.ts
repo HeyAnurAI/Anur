@@ -20,7 +20,7 @@ import {
   whyHeld,
   withPlan,
 } from "./plan-control.ts";
-import { stuck, type TaskRun } from "./task-run.ts";
+import { planLines, stuck, type TaskRun } from "./task-run.ts";
 
 const DOC = `# Plan
 
@@ -203,6 +203,10 @@ describe("A plan's next move, more cases", () => {
         { left: [], current: { path: ["Plan", "Ship", "iOS", "Build iOS"], since: T0 } },
         { left: [{ path: ["Plan", "Ship", "Web", "Build web"] }], current: null },
       ],
+      all: [
+        ["Plan", "Ship", "iOS", "Build iOS"],
+        ["Plan", "Ship", "Web", "Build web"],
+      ],
       doc,
       box: ["Plan", "Ship"],
     };
@@ -211,6 +215,35 @@ describe("A plan's next move, more cases", () => {
     const t = tick(ship, { ...at, tree: marked, text: () => text });
     expect(t.run?.together?.[1]?.left).toEqual([]);
     expect(t.says[0]).toMatch(/“Build web” is cancelled/);
+    // Its line reads skipped, so the plan can still say done.
+    const line = planLines(t.run as TaskRun, marked.sections, []).find(
+      (l) => l.path.at(-1) === "Build web",
+    );
+    expect(line?.state).toBe("skipped");
+  });
+
+  it("leaves a plan alone when the ❌ is above the box Execute was pressed on", () => {
+    const text = DOC.replace("## Launch\n", "## Launch ❌\n");
+    const marked = buildSectionTree(text, { fileName: "Plan.md" });
+    const lone: TaskRun = { left: [{ path: tagline }], current: null, box: tagline, doc };
+    const t = tick(lone, { ...at, tree: marked, text: () => text });
+    expect(t.says).toEqual([]);
+    expect(t.start?.at.path).toEqual(tagline);
+  });
+
+  it("drops a ❌ task's tool check too, so the plan isn't held on it", () => {
+    const held: TaskRun = {
+      left: [{ path: announce }, { path: thanks }],
+      current: null,
+      check: [{ path: announce, tool: "Figma", why: "sign-in", connect: null }],
+      doc,
+      box: ["Plan", "Launch"],
+    };
+    const text = DOC.replace("### Write the announcement ◌", "### Write the announcement ❌");
+    const marked = buildSectionTree(text, { fileName: "Plan.md" });
+    const t = tick(held, { ...at, tree: marked, text: () => text });
+    expect(t.run?.check ?? null).toBeNull();
+    expect(tick(t.run, { ...at, tree: marked, text: () => text }).start?.at.path).toEqual(thanks);
   });
 
   it("is no longer fresh once a step has started", () => {
