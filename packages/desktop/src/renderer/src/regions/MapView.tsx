@@ -4818,6 +4818,9 @@ export function MapView({
   // While voice mode is on, a run that ends is said aloud: each is a chat of its own, and this
   // is how word of it comes back to the one being talked to (layout/voice-runs.ts).
   const voiceSince = useRef<string | null>(null);
+  // Maps kept behind stay mounted: only the one shown tells voice of plans, or news comes twice.
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   const runStates = useRef(new Map<string, RunNow["state"]>());
   useEffect(() => {
     const on = () => {
@@ -4843,6 +4846,8 @@ export function MapView({
       for (const now of list) {
         // A step held for the person, with more behind it (38.11).
         const left = now.left.length;
+        // A plan on another doc is told of, with where, by the effect below.
+        if (!shownNow.current || now.doc !== docPath) continue;
         if (voiceSince.current && now.held && !was.get(now.id)?.held && left > 0)
           window.dispatchEvent(
             new CustomEvent("anur:voice-news", {
@@ -4852,7 +4857,7 @@ export function MapView({
       }
       was = new Map(list.map((p) => [p.id, p]));
     });
-  }, []);
+  }, [docPath]);
   // A plan on another doc (Design - Several Plans): its chats aren't this map's, so voice is
   // told from the plans' own lines when one needs the person, or is done.
   useEffect(() => {
@@ -4861,7 +4866,8 @@ export function MapView({
       const now = planSays.get();
       for (const p of now) {
         const before = was.get(p.id);
-        if (!voiceSince.current || !before || !p.doc || p.doc === docPath) continue;
+        if (!shownNow.current || !voiceSince.current || !before || !p.doc || p.doc === docPath)
+          continue;
         const where = p.doc.split("/").at(-1)?.replace(/\.md$/i, "") ?? p.doc;
         const line =
           p.needsYou && !before.needsYou

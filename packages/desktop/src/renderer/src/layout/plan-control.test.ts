@@ -579,6 +579,32 @@ Change the prices.
     ]);
   });
 
+  it("starts a taken-in plan's Ask me step on Go, its lane not held for good", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      current: { path: draft, since: T0 },
+      left: p.left.slice(1),
+      held: true,
+      asking: true,
+    }));
+    const q = at(["Q1", "Q1 launch"], "q", a).plans[0];
+    expect(q?.together?.[0]).toMatchObject({ asking: true });
+    expect(q?.together?.[0]?.held).toBeUndefined();
+    const gone = q ? goNow(q, "", draft) : null;
+    const t = tick(gone, { doc: "Q1.md", tree: q1, text: () => Q1, threads: [], now: T0, cap: 3 });
+    expect(t.starts.map((x) => x.at.path.at(-1))).toEqual(["Write the draft"]);
+  });
+
+  it("won't take in a plan with a Together box still to run", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      left: p.left.map((x, i) => (i === 0 ? { ...x, lane: { group: 0, lane: 0 } } : x)),
+    }));
+    const r = at(["Q1", "Q1 launch"], "q", a);
+    expect(r).toMatchObject({ changed: false, focus: "a" });
+    expect(r.says[0]).toMatch(/Together box of its own/);
+  });
+
   it("won't take in a plan waiting to start on a tool", () => {
     const a = at(week, "a").plans.map((p) => ({
       ...p,
@@ -587,5 +613,24 @@ Change the prices.
     const r = at(["Q1", "Q1 launch"], "q", a);
     expect(r).toMatchObject({ changed: false, focus: "a" });
     expect(r.says[0]).toMatch(/can't be taken in yet: it waits to start on a tool/);
+  });
+
+  it("won't take them in while one of the box's other tasks can't start on its tool", () => {
+    const text = Q1.replace(
+      "### Update the pricing page ◌",
+      "### Update the pricing page in Figma ◌",
+    );
+    const tree = buildSectionTree(text, { fileName: "Q1.md" });
+    const a = executeBox([], { id: "a", doc: "Q1.md", text, tree, box: week, tools: [] }).plans;
+    const r = executeBox(a, {
+      id: "q",
+      doc: "Q1.md",
+      text,
+      tree,
+      box: ["Q1", "Q1 launch"],
+      tools: [{ name: "figma", state: "sign-in" }],
+    });
+    expect(r).toMatchObject({ changed: false, focus: "a" });
+    expect(r.says[0]).toMatch(/waits to start: .*needs sign-in/i);
   });
 });

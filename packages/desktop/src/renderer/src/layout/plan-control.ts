@@ -525,7 +525,14 @@ export function executeAfter(
 function takeIn(
   list: readonly TaskRun[],
   under: readonly TaskRun[],
-  o: { id: string; doc: string; text: string; tree: SectionTree; box: string[] },
+  o: {
+    id: string;
+    doc: string;
+    text: string;
+    tree: SectionTree;
+    box: string[];
+    tools: readonly ToolState[];
+  },
 ): {
   plans: TaskRun[];
   says: Said;
@@ -533,12 +540,14 @@ function takeIn(
   changed: boolean;
   took?: string[];
 } {
-  const blocked = under.find((p) => !!p.check?.length || !!p.together);
+  const blocked = under.find(
+    (p) => !!p.check?.length || !!p.together || p.left.some((s) => s.lane),
+  );
   if (blocked)
     return {
       plans: [...list],
       says: [
-        `“${blocked.box?.at(-1) ?? "A plan"}” under “${o.box.at(-1) ?? ""}” can't be taken in yet: ${blocked.check?.length ? "it waits to start on a tool" : "its Together box is running"}.`,
+        `“${blocked.box?.at(-1) ?? "A plan"}” under “${o.box.at(-1) ?? ""}” can't be taken in yet: ${blocked.check?.length ? "it waits to start on a tool" : "it has a Together box of its own"}.`,
       ],
       focus: blocked.id ?? null,
       changed: false,
@@ -553,11 +562,22 @@ function takeIn(
       ask: s.ask,
       ...(s.lane ? { lane: s.lane } : {}),
     }));
+  // Its other tasks need their tools as Execute does (38.26): with one that can't start, not yet.
+  const problem = toolProblems(rest, o.tools)[0];
+  if (problem)
+    return {
+      plans: [...list],
+      says: [
+        `“${o.box.at(-1) ?? ""}” waits to start: ${problem.tool} ${problem.why === "sign-in" ? "needs sign-in" : "isn't working"}.`,
+      ],
+      focus: under[0]?.id ?? null,
+      changed: false,
+    };
   const lanes = under.map((p) => ({
     left: p.left,
     current: p.current,
-    ...(p.held ? { held: true } : {}),
-    ...(p.asking ? { asking: true } : {}),
+    // An Ask me step stopped at is `asking` alone in a lane: Go clears it, and a lane `held` too would never start again.
+    ...(p.asking ? { asking: true } : p.held ? { held: true } : {}),
   }));
   const queued = under.flatMap((p) => (p.queued ? [p.queued] : [])).sort()[0];
   const run: TaskRun = {
