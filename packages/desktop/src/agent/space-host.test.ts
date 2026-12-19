@@ -147,6 +147,38 @@ describe("where a chat runs its agent (37.7)", () => {
   });
 });
 
+describe("an agent's tools for a plan's check (38.26)", () => {
+  it("reads them in the page's folder, and none with no folder open", async () => {
+    await host.stopAll();
+    const asked: { agent: string; cwd: string }[] = [];
+    const hub = {
+      status: () => ({ id: "claude-code", connected: true, reason: null, agent: null }),
+      route: () => undefined,
+      drop: () => undefined,
+      connect: () => Promise.resolve(),
+      send: () => undefined,
+      tools: (agent: string, cwd: string) => {
+        asked.push({ agent, cwd });
+        return Promise.resolve([{ name: "Sentry", state: "sign-in" }]);
+      },
+    } as unknown as AgentHub;
+    host = spaceHost({
+      dataDir: path.join(root, "connect-tools"),
+      lockDir: locks,
+      home: root,
+      out: (m) => got.push(m),
+      chats: { hub, hookScript: "/C/hook.js", node: "/C/host", asNode: {}, mcp: null },
+    });
+    expect((await call("agent:tools", { agent: "claude-code" })).response).toEqual({ tools: [] });
+    expect(asked).toEqual([]);
+    await choose(trip);
+    expect((await call("agent:tools", { agent: "claude-code" })).response).toEqual({
+      tools: [{ name: "Sentry", state: "sign-in" }],
+    });
+    expect(asked).toEqual([{ agent: "claude-code", cwd: trip }]);
+  });
+});
+
 describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
   /** The agent host, played by the test: what it is sent, and the thread's way back. */
   const opened: string[] = [];
