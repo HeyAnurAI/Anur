@@ -26,7 +26,15 @@ export type PlanStep = {
   waits: boolean;
   /** Ask me ✋ (38.22): the plan stops before it for the person's Go. */
   ask: boolean;
+  /**
+   * Under a Together ⇉ box (38.19): `group` is that box's index, `lane` the index of the
+   * box under it this step sits in. A group's lanes run at once, each in order.
+   */
+  lane?: { group: number; lane: number };
 };
+
+/** Runs a plan keeps going at once, across its Together lanes, unless a setting says (38.19). */
+export const RUNS_AT_ONCE = 3;
 
 export type RunNext = {
   after(outcome: RunOutcome["kind"], before: SectionStatus | null): NextStep;
@@ -100,6 +108,19 @@ export const next: RunNext = {
         return [];
       // The box Execute was pressed on is the person's ask: it never waits.
       const own = s.path.length === box.length;
+      // The outermost Together box in the plan above it makes its lane; one inside a lane
+      // runs in order there.
+      const together = tree.sections.find(
+        (t) =>
+          t.marks?.together === "on" &&
+          t.path.length >= box.length &&
+          t.path.length < s.path.length &&
+          within(s, t.path),
+      );
+      const laneTop = together ? s.path.slice(0, together.path.length + 1) : null;
+      const laneBox = laneTop
+        ? tree.sections.find((t) => t.path.length === laneTop.length && within(t, laneTop))
+        : undefined;
       return [
         {
           index: s.index,
@@ -107,6 +128,7 @@ export const next: RunNext = {
           waits: !own && IN_PROGRESS.has(status),
           // Execute pressed on it is the Go already.
           ask: !own && s.marks?.ask === "on",
+          ...(together && laneBox ? { lane: { group: together.index, lane: laneBox.index } } : {}),
         },
       ];
     });

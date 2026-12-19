@@ -583,6 +583,76 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-together",
+    about:
+      "A box marked Together runs its lanes at once, each in order, and the box after it waits for every lane (38.19)",
+    folder: {
+      open: "Ship.md",
+      files: {
+        "Ship.md":
+          "# Ship\n\n## Plan\n\n### Release ⇉\n\n#### Greek\n\n##### Write Alpha ◌\n\nWrite Alpha.md in this folder: the word alpha, alone.\n\n##### Write Alpha two ◌\n\nWrite Alpha2.md in this folder: the word in Alpha.md, then the digit 2, no space.\n\n#### Latin\n\n##### Write Beta ◌\n\nWrite Beta.md in this folder: the word beta, alone.\n\n### Write Both ◌\n\nWrite Both.md in this folder: the text of Alpha2.md and of Beta.md, on one line, a space between.\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Plan");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      const body = (f: string) =>
+        s.file(f).then(
+          (t) => t.replace(/^---\n[\s\S]*?\n---\n/, "").trim(),
+          () => "",
+        );
+      let together = false;
+      let bothBeforeLanes = false;
+      const seenTabs = new Set<string>();
+      let ownTabs = false;
+      for (let n = 0; n < 240 && !/### Write Both ✅/.test(await s.file()); n++) {
+        const doc = await s.file();
+        // Two chats working at once, each in its tab, as the person sees them.
+        // As the person sees it: two boxes working at once, and a tab each, some
+        // behind the strip's "more" when the panel is narrow.
+        const seen = await s.win.evaluate(() => ({
+          // Boxes on the map with a chat working on them, each its spinner.
+          running: document.querySelectorAll('.map-box .map-option-spin[aria-label="Working"]')
+            .length,
+          tabs:
+            (document.querySelector(".chat-tabs-row")?.querySelectorAll(".chat-tab").length ?? 0) +
+            Number(document.querySelector(".chat-tabs-count")?.textContent ?? 0),
+        }));
+        seenTabs.add(JSON.stringify(seen));
+        if (seen.running >= 2) together = true;
+        if (seen.tabs >= 3) ownTabs = true;
+        if (
+          /Write Both ◐/.test(doc) &&
+          !(/Write Alpha two ✅/.test(doc) && /Write Beta ✅/.test(doc))
+        )
+          bothBeforeLanes = true;
+        await s.win.waitForTimeout(500);
+      }
+      const doc = await s.file();
+      check("at-once", together, "The two lanes' first steps run at the same time", [...seenTabs]);
+      check("own-tabs", ownTabs, "Each running step has a tab of its own", [...seenTabs]);
+      const a2 = await body("Alpha2.md");
+      check(
+        "lane-order",
+        /alpha2/i.test(a2),
+        "In a lane, the second step runs after the first and uses it",
+        a2,
+      );
+      const both = await body("Both.md");
+      check(
+        "sibling-waits",
+        !bothBeforeLanes &&
+          /alpha2/i.test(both) &&
+          /beta/i.test(both) &&
+          /### Write Both ✅/.test(doc),
+        "The box after Together starts only once every lane is through",
+        { both, doc },
+      );
+    },
+  },
+  {
     name: "run-nested",
     about:
       "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",

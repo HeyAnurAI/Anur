@@ -66,6 +66,7 @@ type MainSettings = {
   name: string;
   openLinksIn: "browser" | "anur";
   agentBrowser: boolean;
+  runsAtOnce: number;
 };
 
 const NO_ISSUES: readonly string[] = [];
@@ -1558,6 +1559,28 @@ export function Settings({
               }}
             />
             <SessionsRow />
+            <Row
+              title="Runs at once"
+              detail="Steps of a plan marked ⇉ Together run side by side, up to this many; the rest wait their turn."
+            >
+              <div className="segmented" role="radiogroup" aria-label="Runs at once">
+                {[1, 2, 3, 4, 6].map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={(main?.runsAtOnce ?? 3) === v}
+                    className="segmented-option"
+                    disabled={!main}
+                    onClick={() => {
+                      change({ runsAtOnce: v });
+                    }}
+                  >
+                    {String(v)}
+                  </button>
+                ))}
+              </div>
+            </Row>
           </>
         );
       case "core":
