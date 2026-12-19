@@ -1345,6 +1345,12 @@ export function Think({
               p.id === r.focus && (privateNext || alwaysPrivate) ? { ...p, private: true } : p,
             ),
           );
+        // Plans it took in (mock frame 4): their tabs fold into its, the first of them its own.
+        if (r.focus && r.took?.length) {
+          const kept = r.took.map((id) => planTabs.current.get(id) ?? null).find(Boolean) ?? null;
+          for (const id of r.took) planTabs.current.delete(id);
+          planTabs.current.set(r.focus, kept);
+        }
         // Its tasks already running in a plan: that plan's tab comes forward.
         const tab = r.focus && !r.changed ? planTabs.current.get(r.focus) : null;
         if (tab)
@@ -1983,7 +1989,7 @@ export function Think({
     if (!steps) return;
     planSays.set(
       allPlans.flatMap((run) => {
-        if (!run.id || run.ended) return [];
+        if (!run.id) return [];
         const here = !run.doc || run.doc === docPath;
         const away = run.doc && !here ? planDocs.get(run.doc) : undefined;
         const at = here ? (tree ? { tree, threads } : null) : away;
@@ -2002,6 +2008,7 @@ export function Think({
                 : name,
             needsYou: stuck(run).length > 0,
             waits: !!run.queued,
+            ended: !!run.ended,
             step: waiting ?? currents(run)[0]?.path ?? null,
           },
         ];
@@ -2080,9 +2087,13 @@ export function Think({
           const t = latestRun(path);
           if (t) openChat(t.id);
         }}
-        onStop={() => {
-          stopPlan(run.id);
-        }}
+        onStop={
+          run.ended
+            ? undefined
+            : () => {
+                stopPlan(run.id);
+              }
+        }
       />
     );
   };

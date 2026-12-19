@@ -1024,7 +1024,7 @@ export function RightRail({
   const agent = useShownAgent();
   const picked = usePanelFace();
   // A plan waits on the person: the agent's icon says so, whatever the panel shows (frame 3).
-  const needsYou = usePlanSays().some((p) => p.needsYou);
+  const needsYou = usePlanSays().some((p) => p.needsYou && !p.ended);
   // A face not offered here (Style, away from the map) shows as the chat.
   const face: PanelFace = picked !== "chat" && faces.includes(picked) ? picked : "chat";
   // Shut, the panel floats in while the rail is hovered: it shows the face of the icon the
@@ -1363,7 +1363,7 @@ export function StatusBar({
  * the plan, the step waiting on you in front.
  */
 function PlansRunning() {
-  const all = usePlanSays();
+  const all = usePlanSays().filter((p) => !p.ended);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement | null>(null);
   // Closed when none runs, so it never opens by itself with the next; and on a click outside

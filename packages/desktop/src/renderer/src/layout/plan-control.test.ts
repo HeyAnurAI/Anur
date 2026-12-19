@@ -109,10 +109,16 @@ describe("Execute on a box (38.7), several plans at once (Design - Several Plans
     expect(r.says[0]).toMatch(/^Nothing left to run under “Launch”/);
   });
 
-  it("never queues a step another plan holds", () => {
+  it("on a box above a plan going, takes that plan in, its other tasks after it", () => {
     const first = launch().plans;
     const r = execute(first, ["Plan"], { id: "p2" });
-    expect(r.plans[1]?.left.map((x) => x.path.at(-1))).toEqual(["Build iOS", "Build web"]);
+    expect(r).toMatchObject({ changed: true, focus: "p2", took: ["p1"] });
+    expect(r.plans[0]?.together?.[0]?.left.map((x) => x.path.at(-1))).toEqual([
+      "Write the tagline",
+      "Write the announcement",
+      "Write the thank-you",
+    ]);
+    expect(r.plans[0]?.left.map((x) => x.path.at(-1))).toEqual(["Build iOS", "Build web"]);
   });
 
   it("drops the doc's ended plans when a new one starts", () => {
@@ -497,5 +503,134 @@ describe("Several plans: which plan, and steps never twice (Design - Several Pla
     expect(
       executeAfter([launchPlan], [{ path: tagline }], { id: "n", doc, before: null }),
     ).toBeNull();
+  });
+});
+
+describe("Execute above running plans takes them in (mock frame 4)", () => {
+  const Q1 = `# Q1
+
+## Q1 launch
+
+### Launch week
+
+#### Write the draft ◌
+
+#### Make the cover ◌
+
+### Hire a designer
+
+#### Write the job post ◌
+
+#### Book calls ◌
+
+### Update the pricing page ◌
+
+Change the prices.
+`;
+  const q1 = buildSectionTree(Q1, { fileName: "Q1.md" });
+  const at = (box: string[], id: string, list: TaskRun[] = []) =>
+    executeBox(list, { id, doc: "Q1.md", text: Q1, tree: q1, box, tools: [] });
+  const week = ["Q1", "Q1 launch", "Launch week"];
+  const hire = ["Q1", "Q1 launch", "Hire a designer"];
+  const draft = [...week, "Write the draft"];
+  const post = [...hire, "Write the job post"];
+
+  it("makes one plan of them, each a lane as it stands, the box's other tasks after", () => {
+    const a = at(week, "a").plans;
+    const b = at(hire, "b", a).plans;
+    const running = b.map((p) =>
+      p.id === "a" ? { ...p, current: { path: draft, since: T0 }, left: p.left.slice(1) } : p,
+    );
+    const r = at(["Q1", "Q1 launch"], "q", running);
+    expect(r).toMatchObject({ changed: true, focus: "q", took: ["a", "b"] });
+    expect(r.plans.map((p) => p.id)).toEqual(["q"]);
+    const q = r.plans[0];
+    expect(q?.together?.map((l) => l.current?.path ?? l.left[0]?.path)).toEqual([draft, post]);
+    expect(q?.left.map((s) => s.path.at(-1))).toEqual(["Update the pricing page"]);
+  });
+
+  it("keeps a plan waiting on the person waiting, as its lane", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      current: { path: draft, since: T0 },
+      held: true,
+      left: p.left.slice(1),
+    }));
+    const q = at(["Q1", "Q1 launch"], "q", a).plans[0];
+    expect(q?.together?.[0]).toMatchObject({ held: true, current: { path: draft } });
+  });
+
+  it("waits on its lanes' runs, starting nothing twice, the rest after them", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      current: { path: draft, since: T0 },
+      left: p.left.slice(1),
+    }));
+    const q = at(["Q1", "Q1 launch"], "q", a).plans[0] ?? null;
+    const busy = chat(draft, { state: "running" });
+    const t = tick(q, { doc: "Q1.md", tree: q1, text: () => Q1, threads: [busy], now: T0, cap: 3 });
+    // Its lane's run goes on: nothing starts twice, and the box's other tasks wait for it.
+    expect(t.starts).toEqual([]);
+    expect(t.start).toBeNull();
+    expect(q?.left.map((x) => x.path.at(-1))).toEqual([
+      "Write the job post",
+      "Book calls",
+      "Update the pricing page",
+    ]);
+  });
+
+  it("starts a taken-in plan's Ask me step on Go, its lane not held for good", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      current: { path: draft, since: T0 },
+      left: p.left.slice(1),
+      held: true,
+      asking: true,
+    }));
+    const q = at(["Q1", "Q1 launch"], "q", a).plans[0];
+    expect(q?.together?.[0]).toMatchObject({ asking: true });
+    expect(q?.together?.[0]?.held).toBeUndefined();
+    const gone = q ? goNow(q, "", draft) : null;
+    const t = tick(gone, { doc: "Q1.md", tree: q1, text: () => Q1, threads: [], now: T0, cap: 3 });
+    expect(t.starts.map((x) => x.at.path.at(-1))).toEqual(["Write the draft"]);
+  });
+
+  it("won't take in a plan with a Together box still to run", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      left: p.left.map((x, i) => (i === 0 ? { ...x, lane: { group: 0, lane: 0 } } : x)),
+    }));
+    const r = at(["Q1", "Q1 launch"], "q", a);
+    expect(r).toMatchObject({ changed: false, focus: "a" });
+    expect(r.says[0]).toMatch(/Together box of its own/);
+  });
+
+  it("won't take in a plan waiting to start on a tool", () => {
+    const a = at(week, "a").plans.map((p) => ({
+      ...p,
+      check: [{ path: draft, tool: "Figma", why: "sign-in" as const, connect: null }],
+    }));
+    const r = at(["Q1", "Q1 launch"], "q", a);
+    expect(r).toMatchObject({ changed: false, focus: "a" });
+    expect(r.says[0]).toMatch(/can't be taken in yet: it waits to start on a tool/);
+  });
+
+  it("won't take them in while one of the box's other tasks can't start on its tool", () => {
+    const text = Q1.replace(
+      "### Update the pricing page ◌",
+      "### Update the pricing page in Figma ◌",
+    );
+    const tree = buildSectionTree(text, { fileName: "Q1.md" });
+    const a = executeBox([], { id: "a", doc: "Q1.md", text, tree, box: week, tools: [] }).plans;
+    const r = executeBox(a, {
+      id: "q",
+      doc: "Q1.md",
+      text,
+      tree,
+      box: ["Q1", "Q1 launch"],
+      tools: [{ name: "figma", state: "sign-in" }],
+    });
+    expect(r).toMatchObject({ changed: false, focus: "a" });
+    expect(r.says[0]).toMatch(/waits to start: .*needs sign-in/i);
   });
 });

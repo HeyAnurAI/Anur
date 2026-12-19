@@ -1,6 +1,14 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import { canExecute, going, planLines, plans, stuck, usePlans } from "../layout/task-run.ts";
+import {
+  canExecute,
+  going,
+  planLines,
+  plans,
+  planSays,
+  stuck,
+  usePlans,
+} from "../layout/task-run.ts";
 import { executeAfter, withPlan } from "../layout/plan-control.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
@@ -4810,6 +4818,9 @@ export function MapView({
   // While voice mode is on, a run that ends is said aloud: each is a chat of its own, and this
   // is how word of it comes back to the one being talked to (layout/voice-runs.ts).
   const voiceSince = useRef<string | null>(null);
+  // Maps kept behind stay mounted: only the one shown tells voice of plans, or news comes twice.
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   const runStates = useRef(new Map<string, RunNow["state"]>());
   useEffect(() => {
     const on = () => {
@@ -4835,6 +4846,8 @@ export function MapView({
       for (const now of list) {
         // A step held for the person, with more behind it (38.11).
         const left = now.left.length;
+        // A plan on another doc is told of, with where, by the effect below.
+        if (!shownNow.current || now.doc !== docPath) continue;
         if (voiceSince.current && now.held && !was.get(now.id)?.held && left > 0)
           window.dispatchEvent(
             new CustomEvent("anur:voice-news", {
@@ -4844,7 +4857,29 @@ export function MapView({
       }
       was = new Map(list.map((p) => [p.id, p]));
     });
-  }, []);
+  }, [docPath]);
+  // A plan on another doc (Design - Several Plans): its chats aren't this map's, so voice is
+  // told from the plans' own lines when one needs the person, or is done.
+  useEffect(() => {
+    let was = new Map(planSays.get().map((p) => [p.id, p]));
+    return planSays.subscribe(() => {
+      const now = planSays.get();
+      for (const p of now) {
+        const before = was.get(p.id);
+        if (!shownNow.current || !voiceSince.current || !before || !p.doc || p.doc === docPath)
+          continue;
+        const where = p.doc.split("/").at(-1)?.replace(/\.md$/i, "") ?? p.doc;
+        const line =
+          p.needsYou && !before.needsYou
+            ? `${p.step?.at(-1) ?? p.name} needs you, in ${where}.`
+            : p.ended && !before.ended
+              ? `${p.name} is done, in ${where}.`
+              : null;
+        if (line) window.dispatchEvent(new CustomEvent("anur:voice-news", { detail: line }));
+      }
+      was = new Map(now.map((p) => [p.id, p]));
+    });
+  }, [docPath]);
   useEffect(() => {
     if (!voiceSince.current) return;
     for (const line of runNews(runStates.current, runsSince(threads, voiceSince.current)))
@@ -6795,8 +6830,19 @@ export function MapView({
               const s = tree.sections[0];
               if (!s) return null;
               // The runs started while talking: how each stands, so "how is the email going" has an answer.
+              // Plans on other docs too: their chats aren't this map's, so from the plans' own lines.
+              const elsewhere = planSays
+                .get()
+                // This map's too while one waits for a free run: it has no chat yet to be told by.
+                .filter((p) => p.doc && !p.ended && (p.doc !== docPath || p.waits))
+                .map(
+                  (p) =>
+                    `plan "${p.name}" ${p.doc === docPath ? "here" : `in ${p.doc ?? ""}`}: ${p.needsYou ? `waiting on the person at "${p.step?.at(-1) ?? p.name}"` : p.waits ? "waiting for a free run" : p.says || "running"}`,
+                );
               const runs = voiceSince.current
-                ? runsLine(runsSince(threads, voiceSince.current))
+                ? [runsLine(runsSince(threads, voiceSince.current)), ...elsewhere]
+                    .filter(Boolean)
+                    .join("; ")
                 : "";
               // Who answers, with which model and thinking level: Settings → Voice.
               const picks = voicePicksNow();

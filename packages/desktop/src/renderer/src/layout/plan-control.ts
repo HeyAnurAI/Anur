@@ -55,8 +55,16 @@ export function executeBox(
   /** The plan to bring forward: the new one, or the one already running the box's tasks. */
   focus: string | null;
   changed: boolean;
+  /** Plans under the box it took in (mock frame 4): their tabs fold into its. */
+  took?: string[];
 } {
   const mine = going(list, o.doc);
+  // Plans running under this box are taken in (mock frame 4), each a lane of the new plan as it
+  // stands; its other tasks run after them, in reading order.
+  const inside = (p: TaskRun) =>
+    !!p.box && p.box.length > o.box.length && o.box.every((x, i) => p.box?.[i] === x);
+  const under = mine.filter(inside);
+  if (under.length) return takeIn(list, under, o);
   const queued = (p: string[]) =>
     mine.some(
       (r) =>
@@ -506,4 +514,89 @@ export function executeAfter(
         doc: o.doc,
       }
     : { id: o.id, left: [...fresh], current: null, all, doc: o.doc };
+}
+
+/**
+ * Execute on a box above running plans (mock frame 4): one plan of them, each a lane as it
+ * stands (running, waiting on the person or for a run), steps done counted; the box's other
+ * tasks after them, in reading order, none twice. A plan stopped before it starts on a tool,
+ * or running a Together box of its own, isn't taken in yet: said so.
+ */
+function takeIn(
+  list: readonly TaskRun[],
+  under: readonly TaskRun[],
+  o: {
+    id: string;
+    doc: string;
+    text: string;
+    tree: SectionTree;
+    box: string[];
+    tools: readonly ToolState[];
+  },
+): {
+  plans: TaskRun[];
+  says: Said;
+  focus: string | null;
+  changed: boolean;
+  took?: string[];
+} {
+  const blocked = under.find(
+    (p) => !!p.check?.length || !!p.together || p.left.some((s) => s.lane),
+  );
+  if (blocked)
+    return {
+      plans: [...list],
+      says: [
+        `“${blocked.box?.at(-1) ?? "A plan"}” under “${o.box.at(-1) ?? ""}” can't be taken in yet: ${blocked.check?.length ? "it waits to start on a tool" : "it has a Together box of its own"}.`,
+      ],
+      focus: blocked.id ?? null,
+      changed: false,
+    };
+  const others = going(list, o.doc).filter((p) => !under.includes(p));
+  const rest: Step[] = next
+    .plan(o.text, o.tree, o.box)
+    .filter((s) => !holding(under, s.path, o.doc) && !holding(others, s.path, o.doc))
+    .map((s) => ({
+      path: s.path,
+      waits: s.waits,
+      ask: s.ask,
+      ...(s.lane ? { lane: s.lane } : {}),
+    }));
+  // Its other tasks need their tools as Execute does (38.26): with one that can't start, not yet.
+  const problem = toolProblems(rest, o.tools)[0];
+  if (problem)
+    return {
+      plans: [...list],
+      says: [
+        `“${o.box.at(-1) ?? ""}” waits to start: ${problem.tool} ${problem.why === "sign-in" ? "needs sign-in" : "isn't working"}.`,
+      ],
+      focus: under[0]?.id ?? null,
+      changed: false,
+    };
+  const lanes = under.map((p) => ({
+    left: p.left,
+    current: p.current,
+    // An Ask me step stopped at is `asking` alone in a lane: Go clears it, and a lane `held` too would never start again.
+    ...(p.asking ? { asking: true } : p.held ? { held: true } : {}),
+  }));
+  const queued = under.flatMap((p) => (p.queued ? [p.queued] : [])).sort()[0];
+  const run: TaskRun = {
+    id: o.id,
+    left: rest,
+    current: null,
+    box: o.box,
+    all: [...under.flatMap((p) => p.all ?? []), ...rest.map((s) => s.path)],
+    doc: o.doc,
+    together: lanes,
+    done: under.flatMap((p) => p.done ?? []),
+    ...(queued ? { queued } : {}),
+    ...(under.some((p) => p.private) ? { private: true } : {}),
+  };
+  return {
+    plans: [...list.filter((p) => !under.includes(p) && !(p.ended && p.doc === o.doc)), run],
+    says: [],
+    focus: o.id,
+    changed: true,
+    took: under.flatMap((p) => (p.id ? [p.id] : [])),
+  };
 }

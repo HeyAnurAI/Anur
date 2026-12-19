@@ -1779,11 +1779,18 @@ describe("Threads", () => {
       what: "Check the prices.",
     })) as { text?: string };
     expect(item.text).toMatch(/On the map as a task/);
+    // Its own box named is its own box, not another.
+    const own = (await tool(b.thread.id, "anur_propose_action", {
+      title: "Verify the host",
+      what: "Check the host.",
+      section: "Risks",
+    })) as { text?: string };
+    expect(own.text).toMatch(/On the map as a task under this chat's box/);
     // Never under another box, nor from a Fact-check.
     const elsewhere = (await tool(b.thread.id, "anur_propose_action", {
       title: "Email the team",
       what: "Tell them.",
-      section: "Roadmap",
+      section: "Budget",
     })) as { text?: string };
     expect(elsewhere.text).toMatch(/doesn't plan more work/);
     const c = await t.start("plan.md", DOC, risks, "-", undefined, [], "check");
@@ -1799,7 +1806,11 @@ describe("Threads", () => {
         i.kind === "options" ? i.options.filter((o) => o.task).map((o) => o.title) : [],
       ),
     );
-    expect(tasks.sort()).toEqual(["Draft the Roadmap page", "Verify the price anchors"]);
+    expect(tasks.sort()).toEqual([
+      "Draft the Roadmap page",
+      "Verify the host",
+      "Verify the price anchors",
+    ]);
     expect(
       (await t.list("plan.md", DOC)).some((v) => v.items.some((i) => i.kind === "proposed-action")),
     ).toBe(false);

@@ -3740,7 +3740,9 @@ export class Threads {
     const own = await this.linesOf(live.doc, thread);
     const begun = own.find((l) => l.kind === "thread");
     const named = str(a.section, 200);
-    if (begun?.kind === "thread" && begun.purpose && (begun.purpose !== "build" || named))
+    // For another box (the person named it from this chat); its own box named counts as none.
+    const there = named ? await this.boxNamed(live, named, begun) : null;
+    if (begun?.kind === "thread" && begun.purpose && (begun.purpose !== "build" || there))
       return {
         text: "Nothing was added: an Execute or Check doesn't plan more work. Say in your reply what's left, in a line.",
       };
@@ -3771,9 +3773,8 @@ export class Threads {
       return {
         text: `Nothing was added: "${task.path.at(-1) ?? ""}" is already a task in the doc. Mark it or work on it; don't propose it again.`,
       };
-    // For another box (the person named it from this chat): drawn and kept under that box, and
-    // kept in this chat, which proposed it (2026-12-12): no chat is made there to hold it.
-    const there = named ? await this.boxNamed(live, named, begun) : null;
+    // Under another box: drawn and kept there, and kept in this chat, which proposed it
+    // (2026-12-12): no chat is made there to hold it.
     // Every task lands at once (2026-12-12): only choices wait for Keep. The person deletes
     // any they don't want; the chat's line takes a reply's tasks back with Undo.
     await this.append(live.doc, thread, {

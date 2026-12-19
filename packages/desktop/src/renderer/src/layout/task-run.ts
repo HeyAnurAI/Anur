@@ -110,6 +110,8 @@ export type PlanSaid = {
   needsYou: boolean;
   /** It waits for a free run. */
   waits: boolean;
+  /** Every step has run: kept for a moment, so voice can say it's done. */
+  ended: boolean;
   /** The step to open: the one waiting on the person, else the one running. */
   step: string[] | null;
 };
