@@ -20,7 +20,6 @@ import {
   type EarlierStep,
   type SectionNode,
   type SectionTree,
-  next,
   RUNS_AT_ONCE,
   sectionText,
   tasksUnder,
@@ -92,25 +91,15 @@ import { Composer } from "./Composer.tsx";
 import { PanelView } from "./PanelView.tsx";
 import { checkState } from "../layout/check-state.ts";
 import {
-  addSteps,
   canExecute,
   currents,
-  fromHere,
-  goStep,
   holdAt,
   stuck,
   waitingAt,
-  idle,
-  passStep,
   planLines,
   planSummary,
-  retryStep,
   recheck,
   skipChecked,
-  pathsOf,
-  remap,
-  limited,
-  stepTasks,
   taskRun,
   useTaskRun,
   type PlanLine,
@@ -118,6 +107,27 @@ import {
 } from "../layout/task-run.ts";
 import { planNews } from "../layout/plan-news.ts";
 import { toolProblems, type ToolState } from "../layout/tool-check.ts";
+import {
+  adoptAdded,
+  executeBox,
+  goNow,
+  keep,
+  lostSteps,
+  nextReset,
+  passed,
+  relocate,
+  restore,
+  retried,
+  retryDue,
+  runFromHere,
+  tick,
+  whyHeld,
+} from "../layout/plan-control.ts";
+
+/** Said on the map where the person looks, and by voice. */
+function mapNote(detail: string) {
+  window.dispatchEvent(new CustomEvent("anur:map-note", { detail }));
+}
 import { AskCard, PlanBar, StepControls, ToolCheckCard } from "./PlanBar.tsx";
 import { openWebLink } from "./open-link.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
@@ -1239,64 +1249,18 @@ export function Think({
       // A box with tasks under it runs them in reading order (38.7); a lone task runs as itself.
       const node = at && tree ? tree.sections[at.index] : undefined;
       if (at && tree && node && tasksUnder(tree.sections, node).length > 0) {
-        // A plan going on this doc takes these after its own; one held, ended or elsewhere
-        // gives way to this one (its steps stay as they are, to Execute again).
-        const was = taskRun.get();
-        const going = idle(was, docPath) ? null : was;
+        if (!docPath) return;
+        const r = executeBox(taskRun.get(), {
+          doc: docPath,
+          text: docText(),
+          tree,
+          box: at.path,
+          tools: toolsNow.current,
+        });
         // The plan this one replaces is left, not kept: it won't come back after a restart.
-        if (was && !going && was.doc && was.doc !== docPath)
-          void anur.call("plan:save", { path: was.doc, plan: null });
-        if (was?.held && !going)
-          window.dispatchEvent(
-            new CustomEvent("anur:map-note", {
-              detail: `Left “${was.box?.at(-1) ?? "the plan"}” waiting on “${waitingAt(was)?.path.at(-1) ?? ""}”.`,
-            }),
-          );
-        const queued = (p: string[]) =>
-          currents(going).some((c) => samePath(c.path, p)) ||
-          !!going?.left.some((l) => samePath(l.path, p)) ||
-          !!going?.together?.some((l) => l.left.some((x) => samePath(x.path, p)));
-        const steps = next.plan(docText(), tree, at.path).filter((s) => !queued(s.path));
-        if (steps.length === 0) {
-          window.dispatchEvent(
-            new CustomEvent("anur:map-note", {
-              detail: `Nothing left to run under “${at.path.at(-1) ?? ""}”: its tasks are done or under way.`,
-            }),
-          );
-          return;
-        }
-        const left = steps.map((s) => ({
-          path: s.path,
-          waits: s.waits,
-          ask: s.ask,
-          ...(s.lane ? { lane: s.lane } : {}),
-        }));
-        const problems = going ? [] : toolProblems(left, toolsNow.current);
-        // Said on the map too, where the person pressed Execute.
-        const first = problems[0];
-        if (first)
-          window.dispatchEvent(
-            new CustomEvent("anur:map-note", {
-              detail: `“${at.path.at(-1) ?? ""}” waits to start: ${first.tool} ${first.why === "sign-in" ? "needs sign-in" : "isn't working"}.`,
-            }),
-          );
-        taskRun.set(
-          going
-            ? {
-                ...going,
-                left: [...going.left, ...left],
-                all: [...(going.all ?? []), ...left.map((l) => l.path)],
-              }
-            : {
-                left,
-                current: null,
-                box: at.path,
-                all: left.map((l) => l.path),
-                doc: docPath,
-                // A task whose tool the agent has but can't use now stops it before it starts (38.26).
-                ...(problems.length ? { check: problems } : {}),
-              },
-        );
+        if (r.forget) void anur.call("plan:save", { path: r.forget, plan: null });
+        for (const said of r.says) mapNote(said);
+        if (r.changed) taskRun.set(r.run);
         return;
       }
       void start(note?.trim() || "-", "build", undefined, on);
@@ -1327,18 +1291,11 @@ export function Think({
           savedFor.current = null;
           return;
         }
-        const ids = await idsByPath();
         // This plan's steps only: an ID read now, else the one it was kept with.
-        const kept: Record<string, string> = {};
-        for (const p of pathsOf(run)) {
-          const key = p.join("\u0000");
-          const id = ids?.get(key) ?? keptIds.current[key];
-          if (id) kept[key] = id;
-        }
-        keptIds.current = kept;
+        const kept = keep(run, await idsByPath(), keptIds.current);
+        keptIds.current = kept.ids;
         savedFor.current = doc;
-        if (doc)
-          await anur.call("plan:save", { path: doc, plan: JSON.stringify({ run, ids: kept }) });
+        if (doc) await anur.call("plan:save", { path: doc, plan: kept.json });
       })();
     }, 400);
     return () => {
@@ -1357,45 +1314,27 @@ export function Think({
     void (async () => {
       const r = await anur.call("plan:load", { path: docPath }).catch(() => null);
       if (!r?.plan || going(taskRun.get())) return;
-      let kept: { run: TaskRun; ids: Record<string, string> };
-      try {
-        kept = JSON.parse(r.plan) as { run: TaskRun; ids: Record<string, string> };
-      } catch {
-        return;
-      }
+      const plan = r.plan;
       const ids = await idsByPath();
       // An Execute pressed meanwhile is the person's: it stays.
       if (going(taskRun.get())) return;
-      const byId = new Map([...(ids ?? new Map<string, string>())].map(([p, id]) => [id, p]));
+      const kept = restore(plan, docPath, ids);
+      if (!kept) return;
       keptIds.current = kept.ids;
-      taskRun.set(
-        remap({ ...kept.run, doc: docPath }, (p) => {
-          const at = byId.get(kept.ids[p.join("\u0000")] ?? "");
-          return at ? at.split("\u0000") : null;
-        }),
-      );
+      taskRun.set(kept.run);
     })();
   }, [docPath, tree, idsByPath]);
   // A step's heading renamed or moved while it runs: found again by its ID.
   useEffect(() => {
     const run = taskRun.get();
     if (!run || !tree || (run.doc && run.doc !== docPath)) return;
-    const here = new Set(tree.sections.map((sec) => sec.path.join("\u0000")));
-    const lost = pathsOf(run).filter(
-      (p) => !here.has(p.join("\u0000")) && keptIds.current[p.join("\u0000")],
-    );
-    if (lost.length === 0) return;
+    if (lostSteps(run, tree, keptIds.current).length === 0) return;
     void (async () => {
       const ids = await idsByPath();
-      if (!ids) return;
-      const byId = new Map([...ids].map(([p, id]) => [id, p]));
       const now = taskRun.get();
-      if (!now) return;
-      const moved = remap(now, (p) => {
-        const at = byId.get(keptIds.current[p.join("\u0000")] ?? "");
-        return at && !here.has(p.join("\u0000")) ? at.split("\u0000") : null;
-      });
-      if (JSON.stringify(moved) !== JSON.stringify(now)) taskRun.set(moved);
+      if (!ids || !now) return;
+      const moved = relocate(now, tree, ids, keptIds.current);
+      if (moved !== now) taskRun.set(moved);
     })();
   }, [tree, docPath, idsByPath]);
   // A plan stopped before it starts on a tool (38.26): read the tools again when the person
@@ -1431,97 +1370,43 @@ export function Think({
   /** Settings → Agents → Runs at once: a Together box's steps running together (38.19). */
   const [runsAtOnce, setRunsAtOnce] = useState(RUNS_AT_ONCE);
   useEffect(() => {
-    // Only on its own doc, where its chats and boxes are; a finished one waits for the next.
-    if (!tasksNow || tasksNow.ended || (tasksNow.doc && tasksNow.doc !== docPath)) return;
+    const t = tick(tasksNow, {
+      doc: docPath,
+      tree,
+      text: docText,
+      threads,
+      now: new Date().toISOString(),
+      cap: runsAtOnce,
+    });
     // A plan with nothing started or done yet is new: no tab of an earlier plan is its.
-    if (!tasksNow.done?.length && !currents(tasksNow).length && !tasksNow.together)
-      planTab.current = null;
-    // An Ask me step whose box is gone (renamed or deleted): passed by, said on the map.
-    const gone = stuck(tasksNow).find(
-      (w) => w.asking && tree && !tree.sections.some((s) => samePath(s.path, w.path)),
-    );
-    if (gone) {
-      window.dispatchEvent(
-        new CustomEvent("anur:map-note", {
-          detail: `“${gone.path.at(-1) ?? ""}” is gone from the map, so the plan went on without it.`,
-        }),
-      );
-      taskRun.set(passStep(tasksNow, "skipped", "Its box is gone.", gone.path));
-      return;
-    }
-    // Tasks a running step added under its own box run after it (38.20).
-    // As the plan would take them: cancelled branches cut, Ask me kept (no lane inside one).
-    const grown = tree
-      ? addSteps(tasksNow, (p) =>
-          next
-            .plan(docText(), tree, p)
-            .filter((s) => !samePath(s.path, p))
-            .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask })),
-        )
-      : tasksNow;
-    if (grown !== tasksNow) {
-      taskRun.set(grown);
-      return;
-    }
-    const step = stepTasks(tasksNow, threads, new Date().toISOString(), runsAtOnce);
-    if (step.run === tasksNow) return;
-    taskRun.set(step.run);
-    // Stopped before an Ask me step (38.22): said where the person looks, map and voice.
-    const wasAsking = stuck(tasksNow).filter((w) => w.asking);
-    const asks = stuck(step.run).find(
-      (w) => w.asking && !wasAsking.some((x) => samePath(x.path, w.path)),
-    );
-    if (asks)
-      window.dispatchEvent(
-        new CustomEvent("anur:map-note", {
-          detail: `“${asks.path.at(-1) ?? ""}” asks you first: Go or Skip in its panel.`,
-        }),
-      );
-    // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
-    for (const s of step.starts ?? []) {
-      const n = tree?.sections.find((x) => samePath(x.path, s.path));
-      if (!n) {
-        const now = taskRun.get();
-        if (now) taskRun.set(holdAt(now, s.path));
-        continue;
-      }
-      void start(
-        s.note ?? "-",
-        "build",
-        undefined,
-        { index: n.index, path: n.path },
-        false,
-        false,
-        step.earlier,
-      ).then((started) => {
-        const now = taskRun.get();
-        if (!started && now) taskRun.set(holdAt(now, s.path));
-      });
-    }
-    const path = step.start;
-    if (!path) return;
-    const node = tree?.sections.find((x) => samePath(x.path, path));
-    if (!node) {
-      taskRun.set(null);
-      return;
-    }
-    void start(
-      step.note ?? "-",
-      "build",
-      undefined,
-      { index: node.index, path: node.path },
-      false,
-      false,
-      step.earlier,
-      false,
-      undefined,
-      undefined,
-      true,
-    ).then((started) => {
-      // Refused: the plan holds there, never waiting on a chat that won't come.
+    if (t.fresh) planTab.current = null;
+    if (!t.changed) return;
+    taskRun.set(t.run);
+    for (const said of t.says) mapNote(said);
+    // Refused: the step holds there, never waiting on a chat that won't come.
+    const held = (path: string[]) => (started: boolean) => {
       const now = taskRun.get();
       if (!started && now) taskRun.set(holdAt(now, path));
-    });
+    };
+    // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
+    for (const s of t.starts)
+      void start(s.note ?? "-", "build", undefined, s.at, false, false, t.earlier).then(
+        held(s.at.path),
+      );
+    if (t.start)
+      void start(
+        t.start.note ?? "-",
+        "build",
+        undefined,
+        t.start.at,
+        false,
+        false,
+        t.earlier,
+        false,
+        undefined,
+        undefined,
+        true,
+      ).then(held(t.start.at.path));
   }, [tasksNow, threads, tree, start, docPath, runsAtOnce, docText]);
 
   // A lone Execute whose own chat added tasks under its box, one per item of a list (38.20):
@@ -1535,33 +1420,9 @@ export function Think({
         watched.current.add(t.id);
         continue;
       }
-      if (!watched.current.delete(t.id) || !t.action || !next.goesOn(t.action)) continue;
-      const run = taskRun.get();
-      const at = t.path;
-      // A plan's own step: addSteps took its tasks.
-      if ((run?.all ?? []).some((p) => samePath(p, at))) continue;
-      const proposed = t.items.some(
-        (x) => x.kind === "options" && !x.box && x.options.some((o) => o.task),
-      );
-      if (!proposed) continue;
-      const known = (p: string[]) =>
-        (run?.all ?? []).some((x) => samePath(x, p)) ||
-        !!run?.left.some((l) => samePath(l.path, p));
-      const left = next
-        .plan(docText(), tree, at)
-        .filter((s) => !samePath(s.path, at) && !known(s.path))
-        .map((s) => ({ path: s.path, waits: s.waits, ask: s.ask }));
-      if (!left.length) continue;
-      const going = idle(run, docPath) ? null : run;
-      taskRun.set(
-        going
-          ? {
-              ...going,
-              left: [...going.left, ...left],
-              all: [...(going.all ?? []), ...left.map((l) => l.path)],
-            }
-          : { left, current: null, box: at, all: left.map((l) => l.path), doc: docPath },
-      );
+      if (!watched.current.delete(t.id)) continue;
+      const added = adoptAdded(taskRun.get(), t, { doc: docPath, text: docText(), tree });
+      if (added) taskRun.set(added);
     }
   }, [threads, tree, docPath, docText]);
 
@@ -1585,48 +1446,24 @@ export function Think({
   }, [latestRun]);
   /** Why a waiting step can't take this control now; null when it can. */
   const heldWhy = useCallback(
-    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null => {
-      const run = taskRun.get();
-      // The step this control is for, among lanes held and asking at once (38.19).
-      const w = waitingAt(run, path, kind === "go" ? true : kind === "skip" ? undefined : false);
-      if (!run || !w) {
-        const any = waitingAt(run, path);
-        if (kind === "go") return "No step is waiting for a Go.";
-        if (any?.asking) return "It hasn't run yet: say go, or skip it.";
-        return "No step is waiting.";
-      }
-      if (!docPath || (run.doc && run.doc !== docPath))
-        return `Open ${run.doc ?? "its doc"} to answer its waiting step.`;
-      if (latestRun(w.path)?.busy) return "Its chat is working; wait for it to finish.";
-      return null;
-    },
+    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null =>
+      whyHeld(taskRun.get(), kind, path, {
+        doc: docPath,
+        busy: (p) => !!latestRun(p)?.busy,
+      }),
     [docPath, latestRun],
   );
   // Steps a usage limit stopped start again at their reset (38.25), earliest first; one with
   // no time, or limited again with no later reset, waits for Retry, so it never loops.
   const retriedFor = useRef(new Map<string, number>());
-  const due = (l: { path: string[]; resets: string | null }) => {
-    const at = l.resets ? Date.parse(l.resets) : NaN;
-    return !Number.isNaN(at) && at > (retriedFor.current.get(l.path.join("\u0000")) ?? 0)
-      ? at
-      : null;
-  };
-  const resetAt = limited(tasksNow, threads)
-    .flatMap((l) => due(l) ?? [])
-    .sort((a, b) => a - b)[0];
+  const resetAt = nextReset(tasksNow, threads, retriedFor.current);
   const [resetTick, setResetTick] = useState(0);
   useEffect(() => {
     if (resetAt === undefined) return;
     const timer = setTimeout(
       () => {
         const run = taskRun.get();
-        let after = run;
-        for (const l of limited(run, threads)) {
-          const at = due(l);
-          if (!after || at === null || at > Date.now()) continue;
-          retriedFor.current.set(l.path.join("\u0000"), at);
-          after = retryStep(after, l.path);
-        }
+        const after = retryDue(run, threads, retriedFor.current, Date.now());
         if (after !== run) taskRun.set(after);
         // Woken early (a reset past a day away, or a sleeping Mac): look again.
         else setResetTick((n) => n + 1);
@@ -1642,7 +1479,8 @@ export function Think({
     (path?: readonly string[] | null) => {
       const run = taskRun.get();
       const w = waitingAt(run, path, false);
-      if (run && w && !heldWhy("retry", w.path)) taskRun.set(retryStep(run, w.path));
+      const after = run && w && !heldWhy("retry", w.path) ? retried(run, w.path) : null;
+      if (after) taskRun.set(after);
     },
     [heldWhy],
   );
@@ -1651,17 +1489,19 @@ export function Think({
       const run = taskRun.get();
       const w = waitingAt(run, path, how === "done" ? false : undefined);
       if (!run || !w || !docPath || heldWhy(how === "done" ? "done" : "skip", w.path)) return;
+      const r = passed(run, how, note, w.path, new Date());
+      if (!r) return;
       // Its status and line, written as a run's are (38.11): by the page, or into the file.
       void anur
         .call("thread:step-status", {
           path: docPath,
           text: docText(),
-          section: w.path,
-          status: how === "done" ? "done" : "cancelled",
-          result: next.passed(how, note, new Date()),
+          section: r.section,
+          status: r.status,
+          result: r.result,
         })
         .catch(() => undefined);
-      taskRun.set(passStep(run, how, note, w.path));
+      taskRun.set(r.run);
     },
     [docPath, docText, heldWhy],
   );
@@ -1669,7 +1509,8 @@ export function Think({
     (note: string, path?: readonly string[] | null) => {
       const run = taskRun.get();
       const w = waitingAt(run, path, true);
-      if (run && w && !heldWhy("go", w.path)) taskRun.set(goStep(run, note, w.path));
+      const after = run && w && !heldWhy("go", w.path) ? goNow(run, note, w.path) : null;
+      if (after) taskRun.set(after);
     },
     [heldWhy],
   );
@@ -1713,44 +1554,20 @@ export function Think({
   useEffect(() => {
     const on = (e: Event) => {
       const { path } = (e as CustomEvent<{ index: number; path: string[] }>).detail;
-      const node = tree?.sections.find((s) => samePath(s.path, path));
-      if (!tree || !node || path.length < 2) return;
-      const was = taskRun.get();
-      // A plan going on another doc isn't left running untracked.
-      if (was && !idle(was, docPath) && was.doc && was.doc !== docPath) {
-        window.dispatchEvent(
-          new CustomEvent("anur:map-note", {
-            detail: `A plan is running in ${was.doc}: stop it there first.`,
-          }),
-        );
-        return;
-      }
-      // Its plan: the one going that holds it, else the box under the title it sits in.
-      const box =
-        was?.box && (was.all ?? []).some((p) => samePath(p, path)) ? was.box : path.slice(0, 2);
-      // What runs now stops first, a lane's each: no step goes on untracked.
-      const stopping: string[][] = [];
-      for (const c of currents(was)) {
-        const going = latestRun(c.path);
-        if (!going?.busy) continue;
-        stopping.push(c.path);
-        void anur.call("thread:stop", { thread: going.id });
-      }
-      const plan = next.plan(docText(), tree, box);
-      // It and every step after it in reading order, each kept waiting on a run of its own
-      // that's going; it runs again even done, unless its tasks run for it.
-      // A step whose run is stopping runs again, never waiting on that run (38.19).
-      const left = fromHere(plan, node, tasksUnder(tree.sections, node).length > 0).map((l) =>
-        l.waits && stopping.some((p) => samePath(p, l.path)) ? { ...l, waits: false } : l,
-      );
-      if (!left.length) return;
-      taskRun.set({
-        left,
-        current: null,
-        box,
-        all: left.map((l) => l.path),
+      if (!tree || !docPath) return;
+      const r = runFromHere(taskRun.get(), path, {
         doc: docPath,
+        text: docText(),
+        tree,
+        busy: (p) => {
+          const t = latestRun(p);
+          return t?.busy ? t : undefined;
+        },
       });
+      if (!r) return;
+      for (const said of r.says) mapNote(said);
+      for (const id of r.stop) void anur.call("thread:stop", { thread: id });
+      if (r.run !== taskRun.get()) taskRun.set(r.run);
     };
     window.addEventListener("anur:run-from-here", on);
     return () => {
