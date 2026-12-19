@@ -2339,24 +2339,53 @@
   line-height: 1;
   pointer-events: none;
 }
-/* A run's rows in the hover card: Made, Used, then its actions (38.23). */
+/* A run's rows in the hover card: Made, Used, then its actions (38.23, mock frame "Results"). */
 .map-peek-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 2px 0 0;
-  font-size: 12px;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font: 12px/1.45 var(--font-ui);
 }
 .map-peek-row > b {
-  min-width: 38px;
+  flex: none;
+  width: 38px;
   color: var(--graphite);
   font-weight: 600;
+}
+/* Its values wrap beside the label, never under it. */
+.map-peek-vals {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
 }
 .map-peek-row .made {
   overflow: hidden;
   max-width: 220px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.map-peek-acts {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+.map-peek-act {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 12px var(--font-ui);
+  cursor: pointer;
+}
+.map-peek-act:hover {
+  background: var(--hover);
 }
 /* A plan's box, while it runs: how far on, "2 of 4" (38.23); under the box, so a short name keeps its width. */
 .map-roll {
