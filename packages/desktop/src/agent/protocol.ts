@@ -82,6 +82,8 @@ export type ToMain =
    * none yet. With a request, they answer that probe, its picks applied.
    */
   | { type: "agent-options"; agent: AgentId; options: SessionOption[]; request?: string }
+  /** Its MCP servers' states, as a throwaway session reads them (38.26). */
+  | { type: "agent-tools"; agent: AgentId; tools: ToolState[]; request: string }
   | { type: "text"; thread: string; turn: string; text: string }
   | {
       type: "tool";
@@ -153,6 +155,8 @@ export type ToHost =
       picks?: { id: string; value: string }[];
       request?: string;
     }
+  /** Read the agent's MCP servers' states (38.26); the answer names the request. */
+  | { type: "tools"; agent: AgentId; cwd: string; request: string }
   | { type: "auth"; agent: AgentId }
   | { type: "sign-in"; agent: AgentId; method: string }
   | { type: "sign-in-cancel"; agent: AgentId }
@@ -175,3 +179,6 @@ export type AgentAuth = {
   /** The sign-ins the agent's adapter offers, each run by Anur without a terminal. */
   methods: { id: string; name: string; description: string | null }[];
 };
+
+/** An MCP server the agent has, and whether a run could use it now (38.26). */
+export type ToolState = { name: string; state: "ready" | "sign-in" | "failed" | "starting" };

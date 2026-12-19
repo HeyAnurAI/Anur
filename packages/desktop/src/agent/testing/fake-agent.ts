@@ -191,6 +191,27 @@ function handle(m: Rpc): void {
         notFound(m.id, sessionId);
         return;
       }
+      // FAKE_MCP: its MCP servers, as Claude Code's init lists them on a turn; `/mcp` is
+      // answered by the adapter itself, with no model call.
+      if (process.env.FAKE_MCP) {
+        write({
+          method: "_claude/sdkMessage",
+          params: {
+            sessionId,
+            message: {
+              type: "system",
+              subtype: "init",
+              mcp_servers: JSON.parse(process.env.FAKE_MCP) as unknown,
+            },
+          },
+        });
+        if (
+          /^\s*\/mcp\s*$/.test(((p.prompt as { text?: string }[] | undefined) ?? [])[0]?.text ?? "")
+        ) {
+          write({ id: m.id, result: { stopReason: "end_turn" } });
+          return;
+        }
+      }
       // FAKE_LIMIT: the turn hits a usage limit, as Claude Code ("reset") or Kiro ("monthly")
       // say it, or Kiro's too many requests ("busy"); FAKE_LIMIT_ONCE: only the first turn.
       const limit = process.env.FAKE_LIMIT;

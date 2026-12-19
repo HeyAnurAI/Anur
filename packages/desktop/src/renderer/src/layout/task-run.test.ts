@@ -10,6 +10,8 @@ import {
   goStep,
   idle,
   limited,
+  recheck,
+  skipChecked,
   passStep,
   planLines,
   planSummary,
@@ -583,5 +585,39 @@ describe("A usage limit holds the plan until it resets (38.25)", () => {
       startedAt: "2026-12-04T10:00:01.000Z",
     } as ThreadView;
     expect(stepTasks(a, [failed], t0, 2).starts?.map((x) => x.path.at(-1))).toEqual(["L3"]);
+  });
+});
+
+describe("check before start (38.26)", () => {
+  const problem = {
+    path: invite,
+    tool: "Google Calendar",
+    why: "sign-in" as const,
+    connect: null,
+  };
+  const r: TaskRun = {
+    left: [{ path: invite }, { path: post }],
+    current: null,
+    all: [invite, post],
+    check: [problem],
+  };
+  const t0 = "2026-12-04T10:00:00.000Z";
+
+  it("starts nothing while a task's tool can't be used, and gives way to a new Execute", () => {
+    expect(stepTasks(r, [], t0)).toMatchObject({ start: null, run: r });
+    expect(idle(r, null)).toBe(true);
+  });
+
+  it("starts once the tool is ready, every task in its place", () => {
+    const ready = recheck(r, []);
+    expect(ready.check).toBeNull();
+    expect(stepTasks(ready, [], t0).start).toEqual(invite);
+    expect(recheck(r, [problem])).toBe(r);
+  });
+
+  it("on Skip runs the rest without it", () => {
+    const rest = skipChecked(r);
+    expect(rest).toMatchObject({ left: [{ path: post }], all: [post], check: null });
+    expect(stepTasks(rest, [], t0).start).toEqual(post);
   });
 });

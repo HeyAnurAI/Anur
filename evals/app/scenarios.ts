@@ -836,6 +836,115 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "plan-check",
+    about:
+      "A plan whose task's tool needs sign-in stops before it starts, with a card naming it (Connect where Anur knows the page), the rest ready; Skip runs the rest (38.26)",
+    folder: {
+      open: "Ops.md",
+      files: {
+        "Ops.md":
+          "# Ops\n\n## Weekly ops\n\n### Triage the Sentry errors ◌\n\nList this week's top Sentry errors.\n\n### Write a one-line ops note ◌\n\nWrite Note.md in this folder: one line, Ops checked.\n",
+      },
+      // The agent's tools as Claude Code would list them: Sentry signed out on claude.ai.
+      env: {
+        ANUR_CHECK_TOOLS: JSON.stringify([
+          { name: "claude.ai Sentry", status: "needs-auth" },
+          { name: "claude.ai Gmail", status: "connected" },
+        ]),
+      },
+    },
+    async run(s, check) {
+      const before = await s.file();
+      await s.win.waitForTimeout(3000);
+      await s.select("Weekly ops");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.win.waitForTimeout(4000);
+      await s.shot("check");
+      const card = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>(".check-card")?.innerText ?? "",
+      );
+      check(
+        "card",
+        /Triage the Sentry errors/.test(card) &&
+          /Sentry needs sign-in/.test(card) &&
+          /Connect Sentry/.test(card) &&
+          /1 ready/.test(card),
+        "The card names the task and its tool, with Connect, the rest folded as ready",
+        card,
+      );
+      check("none-run", (await s.file()) === before, "Nothing runs before the person answers");
+      await s.click(".check-card .step-control", "Skip Triage the Sentry errors");
+      for (let n = 0; n < 90 && !/ops note ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      check(
+        "skip-runs-rest",
+        after.includes("### Write a one-line ops note ✅") &&
+          after.includes("### Triage the Sentry errors ◌"),
+        "Skip runs the rest; the skipped task stays as it was",
+        after,
+      );
+    },
+  },
+  {
+    name: "plan-check-ready",
+    about:
+      "With this Mac's own Claude Code tools read, a Gmail task's plan starts with no card (Gmail connected through claude.ai; a plugin's failed Gmail is no alarm), and a Sentry task's gets one (Sentry signed out on claude.ai here) (38.26)",
+    folder: {
+      open: "Mail.md",
+      files: {
+        // ✋ Ask me stops it before it runs, so nothing is sent.
+        "Mail.md":
+          "# Mail\n\n## Send the update\n\n### Email the team this week's update in Gmail ✋ ◌\n\nA short update: 3 pilots live.\n\n## Errors\n\n### Triage the Sentry errors ✋ ◌\n\nList this week's top Sentry errors.\n",
+      },
+    },
+    async run(s, check) {
+      // The tools are read once the app is up; a few seconds, as claude.ai lists its connectors late.
+      await s.win.waitForTimeout(10_000);
+      await s.select("Send the update");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.win.waitForTimeout(3000);
+      const check0 = await s.win.evaluate(() => !!document.querySelector(".check-card"));
+      // Its Ask me card shows on the task's own box.
+      await s.select("Email the team this week's update in Gmail");
+      await s.win.waitForTimeout(1000);
+      await s.shot("ready");
+      const seen = await s.win.evaluate(
+        (c) => ({
+          check: c || !!document.querySelector(".check-card"),
+          ask: !!document.querySelector(".ask-card:not(.check-card)"),
+        }),
+        check0,
+      );
+      check(
+        "no-card",
+        !seen.check && seen.ask,
+        "No check card: the plan goes straight on, to its Ask me stop",
+        seen,
+      );
+      // The same read, where it should speak: Sentry needs sign-in on this Mac.
+      await s.select("Errors");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.win.waitForTimeout(3000);
+      await s.shot("sentry");
+      const card = await s.win.evaluate(
+        () => document.querySelector<HTMLElement>(".check-card")?.innerText ?? "",
+      );
+      check(
+        "card-when-signed-out",
+        /Sentry needs sign-in/.test(card) && /Connect Sentry/.test(card),
+        "A task whose tool is signed out gets the card, from the same real read",
+        card,
+      );
+    },
+  },
+  {
     name: "plan-order",
     about:
       "Picking a box with tasks under it numbers them in run order, done ones too; at rest the map shows no numbers (38.21)",

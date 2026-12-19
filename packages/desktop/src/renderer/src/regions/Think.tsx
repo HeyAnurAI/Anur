@@ -1,4 +1,4 @@
-import { ServiceIcon, serviceOf } from "../icons/services/index.tsx";
+import { ServiceIcon, serviceOf, servicesNamed } from "../icons/services/index.tsx";
 import { asOneStep, chatDid } from "../editor/map-history.ts";
 import { whoMarks } from "../layout/who-marks.ts";
 import { inlineRuns } from "../layout/inline-markdown.ts";
@@ -105,6 +105,8 @@ import {
   planLines,
   planSummary,
   retryStep,
+  recheck,
+  skipChecked,
   limited,
   stepTasks,
   taskRun,
@@ -113,7 +115,9 @@ import {
   type TaskRun,
 } from "../layout/task-run.ts";
 import { planNews } from "../layout/plan-news.ts";
-import { AskCard, PlanBar, StepControls } from "./PlanBar.tsx";
+import { toolProblems, type ToolState } from "../layout/tool-check.ts";
+import { AskCard, PlanBar, StepControls, ToolCheckCard } from "./PlanBar.tsx";
+import { openWebLink } from "./open-link.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
 import { told, toldElsewhere } from "../layout/action-told.ts";
@@ -462,6 +466,34 @@ export function Think({
   }, []);
   /** The agent a new thread runs on: the default from settings, unless picked here. */
   const [newAgent, setNewAgent] = useState<AgentId>("claude-code");
+  /** The agent's MCP servers' states (38.26), for a plan's check before it starts. */
+  const [tools, setTools] = useState<ToolState[]>([]);
+  const toolsNow = useRef(tools);
+  toolsNow.current = tools;
+  const readTools = useCallback(
+    (fresh: boolean) => {
+      void anur
+        .call("agent:tools", { agent: newAgent, ...(fresh ? { fresh } : {}) })
+        .then((r) => {
+          // None said: unknown (a read that timed out), not "no tools"; what's known stays.
+          if (r.tools.length) setTools(r.tools);
+        })
+        .catch(() => undefined);
+    },
+    [newAgent],
+  );
+  // Read on opening, per folder's doc, and each time Anur comes back to the front, so an
+  // Execute later uses what's true then (the read is kept a few minutes; this is cheap).
+  useEffect(() => {
+    readTools(false);
+    const again = () => {
+      readTools(false);
+    };
+    window.addEventListener("focus", again);
+    return () => {
+      window.removeEventListener("focus", again);
+    };
+  }, [readTools, docPath]);
   /** The agents switched on in Settings → Agents; null until read. */
   const [agentsOn, setAgentsOn] = useState<AgentId[] | null>(null);
   /** The agent to install, when none is on and none is on this computer to switch on. */
@@ -1234,6 +1266,15 @@ export function Think({
           ask: s.ask,
           ...(s.lane ? { lane: s.lane } : {}),
         }));
+        const problems = going ? [] : toolProblems(left, toolsNow.current);
+        // Said on the map too, where the person pressed Execute.
+        const first = problems[0];
+        if (first)
+          window.dispatchEvent(
+            new CustomEvent("anur:map-note", {
+              detail: `“${at.path.at(-1) ?? ""}” waits to start: ${first.tool} ${first.why === "sign-in" ? "needs sign-in" : "isn't working"}.`,
+            }),
+          );
         taskRun.set(
           going
             ? {
@@ -1247,6 +1288,8 @@ export function Think({
                 box: at.path,
                 all: left.map((l) => l.path),
                 doc: docPath,
+                // A task whose tool the agent has but can't use now stops it before it starts (38.26).
+                ...(problems.length ? { check: problems } : {}),
               },
         );
         return;
@@ -1257,6 +1300,36 @@ export function Think({
   );
   // A box's tasks run in order (31.8): the next starts once the one before ends well.
   const tasksNow = useTaskRun();
+  // A plan stopped before it starts on a tool (38.26): read the tools again when the person
+  // comes back, as after signing in, and every half minute; a task whose tool is ready goes.
+  const checking = !!tasksNow?.check?.length;
+  useEffect(() => {
+    if (!checking) return;
+    // At once, as what was kept may be old: a card that was wrong goes in a moment.
+    readTools(true);
+    const again = () => {
+      readTools(true);
+    };
+    window.addEventListener("focus", again);
+    const every = window.setInterval(again, 30_000);
+    return () => {
+      window.removeEventListener("focus", again);
+      window.clearInterval(every);
+    };
+  }, [checking, readTools]);
+  // A step held with a tool in its name: its tool read again, to name it if it's the cause.
+  const heldTool = stuck(tasksNow).some(
+    (w) => !w.asking && servicesNamed(w.path.at(-1) ?? "").length > 0,
+  );
+  useEffect(() => {
+    if (heldTool) readTools(true);
+  }, [heldTool, readTools]);
+  useEffect(() => {
+    const run = taskRun.get();
+    if (!run?.check?.length) return;
+    const after = recheck(run, toolProblems(run.check, tools));
+    if (after !== run) taskRun.set(after);
+  }, [tools]);
   /** Settings → Agents → Runs at once: a Together box's steps running together (38.19). */
   const [runsAtOnce, setRunsAtOnce] = useState(RUNS_AT_ONCE);
   useEffect(() => {
@@ -1655,6 +1728,33 @@ export function Think({
           if (t) openChat(t.id);
         }}
         onStop={stopPlan}
+      />
+    );
+  };
+
+  /** A plan stopped before it starts on a tool (38.26): its card, on the plan's box. */
+  const checkCard = (run: TaskRun | null, on: readonly string[]) => {
+    if (!run?.check?.length || !run.box || !samePath(run.box, on)) return null;
+    if (run.doc && run.doc !== docPath) return null;
+    const out = new Set(run.check.map((c) => c.path.join("\u0000")));
+    const ready = run.left
+      .filter((l) => !out.has(l.path.join("\u0000")))
+      .map((l) => l.path.at(-1) ?? "");
+    return (
+      <ToolCheckCard
+        name={run.box.at(-1) ?? "Plan"}
+        problems={run.check}
+        ready={ready}
+        onConnect={(url) => {
+          void openWebLink(url);
+        }}
+        onSkip={() => {
+          const r = taskRun.get();
+          if (r?.check?.length) taskRun.set(skipChecked(r));
+        }}
+        onCancel={() => {
+          taskRun.set(null);
+        }}
       />
     );
   };
@@ -2511,6 +2611,8 @@ export function Think({
       <>
         {/* An Ask me step on this box, stopped before it runs (38.22). */}
         {askCard(tasksNow, section.path)}
+        {/* A plan stopped before it starts on a tool (38.26). */}
+        {checkCard(tasksNow, section.path)}
         {/* No agent on: only the way to turn one on, below. */}
         {webAgent || agentsOn?.length === 0 ? null : notConnected(newAgent)}
         {error ? <p className="think-error">{error}</p> : null}
@@ -3251,6 +3353,10 @@ export function Think({
                 }}
                 onPass={(how, note) => {
                   passHeld(how, note, thread.path);
+                }}
+                tool={toolProblems([{ path: thread.path ?? [] }], tools)[0] ?? null}
+                onConnect={(url) => {
+                  void openWebLink(url);
                 }}
               />
             ) : null}

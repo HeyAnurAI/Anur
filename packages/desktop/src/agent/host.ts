@@ -18,6 +18,7 @@ import type {
   SessionSpec,
   ToHost,
   ToMain,
+  ToolState,
 } from "./protocol.ts";
 import { selfTest } from "./self-test.ts";
 import { usageLimit } from "@anur/core";
@@ -117,6 +118,10 @@ export class AgentHost {
   private readonly lastOptions = new Map<string, SessionOption[]>();
   /** Probe sessions waiting for the agent's later word on their choices. */
   private readonly probeWaits = new Map<string, (raw: unknown) => void>();
+  /** A tools probe's session, waiting on Claude Code's init with its MCP servers (38.26). */
+  private readonly initWaits = new Map<string, (servers: unknown) => void>();
+  /** Tools probes' sessions, gone: Kiro's late reports on them are dropped. */
+  private readonly probed = new Set<string>();
   /** Choices said of a session no thread holds yet, as of a probe's before its answer. */
   private readonly unclaimed = new Map<string, unknown>();
   /** Each Kiro session's context as it last said it, in or out of a turn. */
@@ -163,6 +168,9 @@ export class AgentHost {
         return;
       case "probe":
         void this.probe(m.agent, m.cwd, m.picks ?? [], m.request);
+        return;
+      case "tools":
+        void this.tools(m.agent, m.cwd, m.request);
         return;
       case "auth":
         void this.auth(m.agent);
@@ -275,11 +283,23 @@ export class AgentHost {
         ({ params }) => {
           const p = params as { sessionId?: unknown; servers?: unknown };
           if (typeof p.sessionId !== "string" || !Array.isArray(p.servers)) return;
+          if (this.probed.has(p.sessionId)) return;
           const states = new Map<string, string>();
           for (const s of p.servers as { name?: unknown; status?: unknown }[])
             if (typeof s.name === "string" && typeof s.status === "string")
               states.set(s.name, s.status);
           this.mcpStates.set(p.sessionId, states);
+        },
+      )
+      // Claude Code's own messages, asked for only by a tools probe: its init lists its MCP servers.
+      .onNotification(
+        "_claude/sdkMessage",
+        (raw: unknown) => raw,
+        ({ params }) => {
+          const p = params as { sessionId?: unknown; message?: Record<string, unknown> };
+          const m = p.message;
+          if (typeof p.sessionId === "string" && m?.type === "system" && m.subtype === "init")
+            this.initWaits.get(p.sessionId)?.(m.mcp_servers);
         },
       )
       // ACP's auth extension is unstable, so it is called by name.
@@ -643,6 +663,98 @@ export class AgentHost {
     } finally {
       if (sessionId) {
         this.probeWaits.delete(sessionId);
+        await this.discard(c, sessionId);
+      }
+    }
+  }
+
+  /**
+   * The agent's MCP servers and their states (38.26), from a throwaway session, so a plan
+   * can say before it starts that a task's tool needs sign-in. Claude Code says them in the
+   * init of a turn: `/mcp`, which its adapter answers itself, with no model call. Kiro says
+   * them as its servers connect. Other agents: none known.
+   */
+  private async tools(agent: AgentId, cwd: string, request: string): Promise<void> {
+    const answer = (tools: ToolState[]) => {
+      this.send({ type: "agent-tools", agent, tools, request });
+    };
+    // An app eval's tools (ANUR_CHECK_TOOLS, as Claude Code's init lists them), so it can't hang on this Mac's sign-ins.
+    const given = process.env.ANUR_SCREENSHOT ? process.env.ANUR_CHECK_TOOLS : undefined;
+    if (given) {
+      answer(claudeTools(JSON.parse(given)));
+      return;
+    }
+    // Only Claude Code and Kiro say their servers' states: no other agent is started for it.
+    const kiro = this.env.adapters[agent]?.hookFlavor === "kiro";
+    if (!kiro && agent !== "claude-code") {
+      answer([]);
+      return;
+    }
+    const c = (await this.connect(agent)) ? this.connected(agent) : null;
+    if (!c) {
+      answer([]);
+      return;
+    }
+    let sessionId: string | null = null;
+    try {
+      const s = await c.conn.agent.request(acp.methods.agent.session.new, {
+        cwd,
+        mcpServers: [],
+        ...(kiro
+          ? {}
+          : {
+              _meta: { claudeCode: { emitRawSDKMessages: [{ type: "system", subtype: "init" }] } },
+            }),
+      });
+      sessionId = s.sessionId;
+      if (kiro) {
+        // Its servers connect in the background: wait for those still connecting, a while.
+        for (let i = 0; i < 60; i++) {
+          const states = this.mcpStates.get(s.sessionId);
+          if (states && states.size > 0 && ![...states.values()].includes("connecting")) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        answer(kiroTools(this.mcpStates.get(s.sessionId)));
+        return;
+      }
+      const id = s.sessionId;
+      const conn = c.conn;
+      const ask = async (): Promise<unknown> => {
+        const init = new Promise<unknown>((resolve) => {
+          this.initWaits.set(id, resolve);
+        });
+        // Its init comes before the turn ends; a turn that ends without one, or fails, waits no more.
+        const ended = conn.agent
+          .request(acp.methods.agent.session.prompt, {
+            sessionId: id,
+            prompt: [{ type: "text", text: "/mcp" }],
+          })
+          .then(
+            () => new Promise((r) => setTimeout(r, 300)),
+            () => undefined,
+          )
+          .then(() => null);
+        return Promise.race([init, ended, new Promise((r) => setTimeout(r, 8000))]);
+      };
+      // Its claude.ai connectors are listed a moment after the session opens: ask again,
+      // a second apart, until they are, three times at most.
+      let servers = await ask();
+      for (
+        let n = 0;
+        n < 2 && !claudeTools(servers).some((t) => /^claude\.ai\s/i.test(t.name));
+        n++
+      ) {
+        await new Promise((r) => setTimeout(r, 1000));
+        servers = await ask();
+      }
+      answer(claudeTools(servers));
+    } catch {
+      answer([]);
+    } finally {
+      if (sessionId) {
+        this.initWaits.delete(sessionId);
+        this.probed.add(sessionId);
+        this.mcpStates.delete(sessionId);
         await this.discard(c, sessionId);
       }
     }
@@ -1107,6 +1219,40 @@ export function limitOf(e: unknown): string | null | undefined {
   return typeof message === "string" && /monthly usage limit has been reached/i.test(message)
     ? null
     : undefined;
+}
+
+/** Claude Code's MCP servers as its init lists them; a disabled one isn't there to use. */
+export function claudeTools(raw: unknown): ToolState[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as { name?: unknown; status?: unknown }[]).flatMap((s) => {
+    if (typeof s.name !== "string") return [];
+    const state =
+      s.status === "connected"
+        ? "ready"
+        : s.status === "needs-auth"
+          ? "sign-in"
+          : s.status === "failed"
+            ? "failed"
+            : s.status === "pending"
+              ? "starting"
+              : null;
+    return state ? [{ name: s.name, state }] : [];
+  });
+}
+
+/** Kiro's MCP servers as it reports them. */
+export function kiroTools(states: ReadonlyMap<string, string> | undefined): ToolState[] {
+  return [...(states ?? new Map<string, string>())].flatMap(([name, status]) => {
+    const state =
+      status === "connected"
+        ? "ready"
+        : status === "failed"
+          ? "failed"
+          : status === "connecting"
+            ? "starting"
+            : null;
+    return state ? [{ name, state }] : [];
+  });
 }
 
 /** ACP's "resource not found" for a prompt: the agent has no such session any more. */

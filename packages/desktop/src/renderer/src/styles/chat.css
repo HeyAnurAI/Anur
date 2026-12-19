@@ -3814,6 +3814,7 @@ a.md-link:hover {
 /* A held step's Retry, Skip and I did it, above the reply box (38.11; mock frame 4). */
 .step-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 0 12px 6px;
 }
@@ -3880,4 +3881,38 @@ a.md-link:hover {
 }
 .ask-card .step-controls {
   margin: 0;
+}
+/* Check before start (38.26): a row per task whose tool can't be used now. */
+.check-rows {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 0;
+}
+.check-task {
+  font-weight: 500;
+}
+.check-why {
+  flex: 1;
+  color: var(--slate);
+}
+.check-ready,
+.check-note {
+  margin: 0 0 6px;
+  color: var(--slate);
+}
+.check-ready summary {
+  cursor: pointer;
+}
+.step-tool {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--slate);
+  font-size: 12px;
 }
