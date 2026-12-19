@@ -1345,6 +1345,12 @@ export function Think({
               p.id === r.focus && (privateNext || alwaysPrivate) ? { ...p, private: true } : p,
             ),
           );
+        // Plans it took in (mock frame 4): their tabs fold into its, the first of them its own.
+        if (r.focus && r.took?.length) {
+          const kept = r.took.map((id) => planTabs.current.get(id) ?? null).find(Boolean) ?? null;
+          for (const id of r.took) planTabs.current.delete(id);
+          planTabs.current.set(r.focus, kept);
+        }
         // Its tasks already running in a plan: that plan's tab comes forward.
         const tab = r.focus && !r.changed ? planTabs.current.get(r.focus) : null;
         if (tab)

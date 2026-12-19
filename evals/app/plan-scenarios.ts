@@ -714,4 +714,75 @@ Write Evening.md in this folder: three things to wrap up tonight.
       );
     },
   },
+  {
+    name: "plan-fold",
+    about:
+      "Execute on a box above two running plans takes them in as one (mock frame 4): one plan in the status bar, every task runs once, and the box's own last task only after both",
+    folder: {
+      open: "Q1.md",
+      files: {
+        "Q1.md":
+          "# Q1\n\n## Q1 launch\n\n### Launch week\n\n#### Write W1 ◌\n\nWrite W1.md in this folder: the word one, alone.\n\n#### Write W2 ◌\n\nWrite W2.md in this folder: the word two, alone.\n\n### Hire a designer\n\n#### Write H1 ◌\n\nWrite H1.md in this folder: the word three, alone.\n\n### Write the summary ◌\n\nWrite Summary.md in this folder: the text of W2.md and of H1.md, on one line, a space between.\n",
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Launch week");
+      await s.win.waitForTimeout(1500);
+      await execute(s, "Hire a designer");
+      await s.win.waitForTimeout(1500);
+      await execute(s, "Q1 launch");
+      const bar = () =>
+        s.win.evaluate(() => document.querySelector(".status-bar")?.textContent ?? "", null);
+      let one = "";
+      let early = false;
+      for (let n = 0; n < 240; n++) {
+        const doc = await s.file();
+        if (mark(doc, "Write the summary") === "✅") break;
+        const said = await bar();
+        if (/1 plan running/.test(said)) one = said;
+        if (
+          /Write the summary ◐/.test(doc) &&
+          !(mark(doc, "Write W2") === "✅" && mark(doc, "Write H1") === "✅")
+        )
+          early = true;
+        await s.win.waitForTimeout(1000);
+      }
+      await s.shot("end");
+      const doc = await s.file();
+      const summary = await s.file("Summary.md").catch(() => "");
+      // Each task's chats: one run each, none twice.
+      const runs = await s.win.evaluate(
+        () =>
+          (
+            window as unknown as {
+              anur: { call(c: string, r: unknown): Promise<{ threads: { title: string }[] }> };
+            }
+          ).anur
+            .call("thread:recent", { all: true })
+            .then((r) => r.threads.map((t) => t.title)),
+        null,
+      );
+      check("one-plan", one !== "", "The status bar counts one plan once they're taken in", one);
+      check(
+        "all-once",
+        ["Write W1", "Write W2", "Write H1", "Write the summary"].every(
+          (t) => mark(doc, t) === "✅",
+        ) &&
+          ["Write W1", "Write W2", "Write H1"].every(
+            (t) => runs.filter((x) => x.includes(t)).length <= 1,
+          ),
+        "Every task runs to done, none twice",
+        {
+          marks: ["Write W1", "Write W2", "Write H1", "Write the summary"].map((t) => mark(doc, t)),
+          runs,
+        },
+      );
+      check(
+        "summary-after",
+        !early && /two/i.test(summary) && /three/i.test(summary),
+        "The box's own last task runs only after both plans' tasks, and uses them",
+        { early, summary },
+      );
+    },
+  },
 ];
