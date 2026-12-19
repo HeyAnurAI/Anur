@@ -30,7 +30,7 @@ export function sameWork(a: string, b: string): boolean {
 export function sameTask(a: string, b: string): boolean {
   const plain = (t: string) =>
     t
-      .replace(/\s*[◌✅🚧⛔❌]\s*$/u, "")
+      .replace(/\s*[◌◐✅🚧⛔❌]\s*$/u, "")
       .replace(/\s+/g, " ")
       .trim()
       .toLowerCase();

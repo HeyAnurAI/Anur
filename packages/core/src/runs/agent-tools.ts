@@ -85,7 +85,7 @@ export function readReportRun(raw: unknown): RunOutcome | { error: string } {
 export function reportRunAnswer(run: RunOutcome): string {
   const says = {
     done: "done (✅)",
-    partial: "in progress, with what's left (🚧)",
+    partial: "in progress, with what's left (◐)",
     needs_you: run.send ? `waiting for the person to send ${run.send}` : "waiting on the person",
     nothing: "as it was: there was nothing to do",
     blocked: "blocked (⛔)",

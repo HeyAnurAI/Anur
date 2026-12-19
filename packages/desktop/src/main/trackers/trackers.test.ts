@@ -149,7 +149,7 @@ describe("a linked heading takes its issue's status", () => {
     );
     await f.trackers.sync(f.folder);
     expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ✅ [PIC-1](${url("PIC-1")})\n\nText.\n`);
-    expect(f.text("other.md")).toBe(`# Other\n\n## Copy 🚧 @duy [PIC-2](${url("PIC-2")})\n`);
+    expect(f.text("other.md")).toBe(`# Other\n\n## Copy ◐ @duy [PIC-2](${url("PIC-2")})\n`);
     expect(f.text("plain.md")).toBe("# Plain\n\n## Nothing linked\n");
     expect(f.changed()).toBe(1);
   });
@@ -223,7 +223,7 @@ describe("a linked heading takes its issue's status", () => {
     const { t } = tracker(has);
     const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
     await f.trackers.sync(f.folder);
-    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos 🚧 [PIC-1](${url("PIC-1")})\n`);
+    expect(f.text("plan.md")).toBe(`# Plan\n\n## Logos ◐ [PIC-1](${url("PIC-1")})\n`);
     // A second heading links it, and then the tracker can't be read.
     writeFileSync(
       path.join(f.folder, "plan.md"),
@@ -396,7 +396,7 @@ describe("owner, priority, due date and name, both ways", () => {
     const f = folderWith({ "plan.md": `# Plan\n\n## Logos [PIC-1](${url("PIC-1")})\n` }, t);
     await f.trackers.sync(f.folder);
     expect(f.text("plan.md")).toBe(
-      `# Plan\n\n## Logos 🚧 @Duy_Tran 🔺 [PIC-1](${url("PIC-1")}) 📅 2026-12-12\n`,
+      `# Plan\n\n## Logos ◐ @Duy_Tran 🔺 [PIC-1](${url("PIC-1")}) 📅 2026-12-12\n`,
     );
   });
 
