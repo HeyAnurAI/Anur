@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBundle } from "../../context/bundle.ts";
 import { buildSectionTree } from "../../sections/tree.ts";
+import type { RunOutcome } from "../runs.ts";
 import {
   findingsInReply,
   mayHaveBeenBuilt,
@@ -206,8 +207,34 @@ describe("Next: what a run leaves behind", () => {
 
   it("sets the box's status from how it ended, and waits for the person", () => {
     expect(next.after("done", "in_progress")).toEqual({ status: "done", then: { kind: "wait" } });
-    expect(next.after("nothing", "pending").status).toBe("pending");
+    expect(next.after("nothing", "pending").status).toBe("done");
+    expect(next.after("needs_you", "pending").status).toBe("blocked");
     expect(next.after("partial", null).status).toBe("in_progress");
+  });
+
+  it("tells an empty task: no text of its own and nothing under it", () => {
+    const doc = "# Q\n\n## Empty ◌\n\n## Asked ◌\n\nReply to each.\n\n## Parent ◌\n\n### Child ◌\n";
+    const t = buildSectionTree(doc, { fileName: "Q.md" });
+    const at = (n: string) => t.sections.find((x) => x.path.at(-1) === n);
+    const empty = (n: string) => {
+      const node = at(n);
+      return node ? next.empty(doc, t, node) : null;
+    };
+    expect([empty("Empty"), empty("Asked"), empty("Parent")]).toEqual([true, false, false]);
+    expect(next.after("nothing", "pending", true).status).toBe("pending");
+  });
+
+  it("goes on only after a step that ends ✅: partly done holds the plan too", () => {
+    const end = (kind: RunOutcome["kind"]) => ({
+      state: "done" as const,
+      outcome: { kind, note: "", send: null },
+    });
+    expect(next.goesOn(end("done"))).toBe(true);
+    expect(next.goesOn(end("nothing"))).toBe(true);
+    expect(next.goesOn(end("partial"))).toBe(false);
+    expect(next.goesOn(end("needs_you"))).toBe(false);
+    expect(next.goesOn({ state: "done" })).toBe(true);
+    expect(next.goesOn({ state: "stopped" })).toBe(false);
   });
 });
 

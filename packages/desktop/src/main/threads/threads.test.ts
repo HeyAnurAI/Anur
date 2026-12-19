@@ -1490,7 +1490,7 @@ describe("Threads", () => {
     });
   });
 
-  it("sets an Execute's box by how its agent reports the run: waiting to send stays ◐ (31.6, 31.16)", async () => {
+  it("sets an Execute's box by how its agent reports the run: waiting on the person is ⛔ (31.6, 31.16)", async () => {
     const { folder, threads: t, reply } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
@@ -1507,9 +1507,9 @@ describe("Threads", () => {
     await reply(r.thread.id, "Drafted it.");
     const heading = async () =>
       /## Risks.*$/m.exec(await readFile(path.join(folder, "plan.md"), "utf8"))?.[0];
-    for (let n = 0; n < 50 && (await heading()) !== "## Risks ◐"; n++)
+    for (let n = 0; n < 50 && (await heading()) !== "## Risks ⛔"; n++)
       await new Promise((res) => setTimeout(res, 100));
-    expect(await heading()).toBe("## Risks ◐");
+    expect(await heading()).toBe("## Risks ⛔");
     const view = (await t.list("plan.md", DOC)).find((x) => x.id === r.thread.id);
     expect(view?.action).toMatchObject({
       state: "needs",
@@ -1682,7 +1682,7 @@ describe("Threads", () => {
     expect(await file()).toBe(DOC);
   });
 
-  it("leaves a box as it was when its Execute had nothing to do (31.16)", async () => {
+  it("marks a box ✅ when its Execute had nothing to do (31.16; one definition, 2026-12-19)", async () => {
     const { folder, threads: t, reply } = await setup();
     await writeFile(path.join(folder, "plan.md"), DOC);
     const r = await t.start("plan.md", DOC, risks, "-", undefined, [], "build");
@@ -1692,14 +1692,14 @@ describe("Threads", () => {
     ).tool.bind(t);
     await tool(r.thread.id, "anur_report_run", { outcome: "nothing", note: "Nothing to build." });
     await reply(r.thread.id, "Nothing to do.");
-    // It went ◐ as it started; with nothing done it goes back to no status at all.
+    // It went ◐ as it started; nothing to do is through, so ✅.
     for (
       let n = 0;
       n < 50 && (await readFile(path.join(folder, "plan.md"), "utf8")).includes("◐");
       n++
     )
       await new Promise((res) => setTimeout(res, 100));
-    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("## Risks\n");
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toContain("## Risks ✅\n");
   });
 
   it("marks a check's spelling slips as wording, and anything unmarked as a fact (17.3)", async () => {
