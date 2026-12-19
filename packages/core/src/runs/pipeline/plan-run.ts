@@ -189,6 +189,7 @@ export function stepTasks(
       ...done,
       {
         task: cur.path.at(-1) ?? "",
+        path: cur.path,
         outcome: t.action.outcome?.kind ?? null,
         note: t.action.outcome?.note ?? t.action.detail,
         reply: t.lastReply ?? "",
@@ -290,6 +291,7 @@ function stepLanes(
       ...done,
       {
         task: l.current.path.at(-1) ?? "",
+        path: l.current.path,
         outcome: t.action.outcome?.kind ?? null,
         note: t.action.outcome?.note ?? t.action.detail,
         reply: t.lastReply ?? "",
@@ -419,6 +421,7 @@ export function passStep(
     : run.current?.path;
   if (!at) return run;
   const step: EarlierStep = {
+    // No path: a skip's line reads skipped from its ❌, never as nothing to do.
     task: at.at(-1) ?? "",
     outcome: how === "done" ? "done" : "nothing",
     note: note || (how === "done" ? "Done by hand." : "Skipped."),
@@ -581,6 +584,8 @@ export function planLines(
   const waits = stuck(run);
   const next = queuedNext(run);
   const cut = cancelledIn(run, sections);
+  // Steps the plan ran that found nothing to do: through, though their box keeps its mark.
+  const idle = (run.done ?? []).filter((d) => d.outcome === "nothing" && d.path);
   const all = run.all ?? [
     ...now.map((c) => c.path),
     ...(run.together ?? []).flatMap((l) => l.left.map((x) => x.path)),
@@ -620,9 +625,11 @@ export function planLines(
                 ? "done"
                 : status === "cancelled" || cut(path)
                   ? "skipped"
-                  : status === "blocked"
-                    ? "failed"
-                    : "todo";
+                  : idle.some((d) => d.path && same(d.path, path))
+                    ? "done"
+                    : status === "blocked"
+                      ? "failed"
+                      : "todo";
     const depth = Math.max(0, path.length - 1 - base);
     lines.push(
       state === "limit"
@@ -706,5 +713,6 @@ export function remap(run: TaskRun, to: (path: readonly string[]) => string[] | 
         }
       : {}),
     ...(run.check ? { check: run.check.map(step) } : {}),
+    ...(run.done ? { done: run.done.map((d) => (d.path ? { ...d, path: at(d.path) } : d)) } : {}),
   };
 }
