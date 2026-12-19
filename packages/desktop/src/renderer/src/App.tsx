@@ -48,6 +48,7 @@ import {
   pasteBox,
   renameBox,
 } from "./layout/map-edits.ts";
+import { PluginPanel, usePluginPanels } from "./regions/PluginPanel.tsx";
 import type { FileNotice } from "./regions/Regions.tsx";
 import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree.ts";
 import { DrawingView } from "./regions/DrawingView.tsx";
@@ -1037,6 +1038,7 @@ export function App() {
   const addTabNow = useRef<() => void>(() => undefined);
   /** The section panel's switch, which a blank tab has its own of. */
   const toggleRightNow = useRef<() => void>(() => undefined);
+  const pressFilesNow = useRef<() => void>(() => undefined);
   const askQuestion = useCallback(
     async (asked: Asked): Promise<string | null> => {
       if (!folder) return "No folder is open.";
@@ -2335,7 +2337,7 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "Backslash") {
         e.preventDefault();
         if (e.altKey) toggleRightNow.current();
-        else toggle("left");
+        else pressFilesNow.current();
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
@@ -2373,6 +2375,25 @@ export function App() {
     setPanelAt((at) => (at === blankKey ? null : blankKey));
   };
   toggleRightNow.current = toggleRight;
+  // A plugin's panel shows where the files were (Mock - Plugin Panel on the Left, B).
+  const panels = usePluginPanels(folder?.path ?? null);
+  const [leftFace, setLeftFace] = useState<string | null>(null);
+  const sidePanel = (open.left && panels.find((p) => p.plugin === leftFace)) || null;
+  /** Files, or ⌘\: over a plugin's panel the files come back; else the panel hides or shows. */
+  const pressFiles = () => {
+    if (!sidePanel) toggle("left");
+    setLeftFace(null);
+  };
+  pressFilesNow.current = pressFiles;
+  /** A panel's icon: its panel shows; pressed again while it shows, the left panel hides. */
+  const pressPanel = (plugin: string) => {
+    if (sidePanel?.plugin === plugin) {
+      toggle("left");
+      return;
+    }
+    setLeftFace(plugin);
+    if (!open.left) toggle("left");
+  };
   const askSpace = () => {
     if (asking) setPanelAt(blankKey);
     ask();
@@ -2560,11 +2581,12 @@ export function App() {
       />
       <Ribbon
         files={folder !== null}
-        filesOpen={open.left}
+        filesOpen={open.left && !sidePanel}
         filesPeek={peek === "on" && !open.left}
-        onFiles={() => {
-          toggle("left");
-        }}
+        onFiles={pressFiles}
+        panels={panels}
+        panel={sidePanel?.plugin ?? null}
+        onPanel={pressPanel}
         onFilesHover={leftPeek.onHover}
         searchOpen={paletteOpen}
         onSearch={() => {
@@ -2608,7 +2630,7 @@ export function App() {
         }
         selected={selected}
         onSelect={openDoc}
-        hidden={!(open.left || peek !== "off") || !folder}
+        hidden={!(open.left || peek !== "off") || !folder || sidePanel !== null}
         peek={
           !open.left && peek !== "off"
             ? {
@@ -2635,6 +2657,7 @@ export function App() {
           )
         }
       />
+      {folder && sidePanel ? <PluginPanel panel={sidePanel} /> : null}
       <Center
         folder={shown}
         selected={selected}

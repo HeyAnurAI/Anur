@@ -1,0 +1,180 @@
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { describe, expect, it } from "vitest";
+import { openAnurFolder } from "../../vault/anur-folder.ts";
+import { Plugins, type PanelView } from "./plugins.ts";
+
+const temp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
+
+/** "clip" draws a panel that names the page in front; "plain" declares none and tries anyway. */
+const CLIP = `export function activate(ctx) {
+  const draw = (extra = []) => ctx.panel([
+    { type: "text", label: "Page", value: ctx.page()?.path ?? "none" },
+    { type: "setting", key: "length" },
+    { type: "list", action: "open", rows: [{ id: "a.mp4", label: "A" }] },
+    ...extra,
+  ]);
+  draw();
+  ctx.onPage(() => draw());
+  return {
+    actions: {
+      make: async () => {
+        draw([{ type: "media", kind: "video", file: ctx.setting("file") }]);
+        return "made";
+      },
+      open: async (id) => "opened " + id,
+      read: async () => (await ctx.page()?.read()) ?? "no page",
+      bad: async () => {
+        ctx.panel([{ type: "banner", text: "x" }]);
+        return undefined;
+      },
+    },
+  };
+}\n`;
+const PLAIN = `export function activate(ctx) {
+  ctx.panel([{ type: "text", value: "hello" }]);
+  return {};
+}\n`;
+
+function feed() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const dir = temp("anur-feed-panel-");
+  const entry = (id: string, body: string, more: object) => {
+    writeFileSync(path.join(dir, `${id}-1.0.0.mjs`), body);
+    return {
+      id,
+      name: id,
+      what: "A test plugin.",
+      version: "1.0.0",
+      apiVersion: 3,
+      kind: "standard",
+      file: `${id}-1.0.0.mjs`,
+      sha256: createHash("sha256").update(body).digest("hex"),
+      ...more,
+    };
+  };
+  const index = Buffer.from(
+    JSON.stringify({
+      plugins: [
+        entry("clip", CLIP, {
+          panel: { name: "Clip", icon: "video" },
+          settings: [
+            {
+              type: "choice",
+              key: "length",
+              label: "Length",
+              choices: [
+                { value: "15", label: "15 s" },
+                { value: "60", label: "1 min" },
+              ],
+              default: "15",
+            },
+            { type: "text", key: "file", label: "File", default: "" },
+          ],
+        }),
+        entry("plain", PLAIN, {}),
+      ],
+    }),
+  );
+  writeFileSync(path.join(dir, "index.json"), index);
+  writeFileSync(path.join(dir, "index.json.sig"), sign(null, index, privateKey).toString("base64"));
+  return {
+    feed: pathToFileURL(dir).href,
+    key: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+  };
+}
+
+async function open() {
+  const folder = temp("anur-panel-folder-");
+  await openAnurFolder(folder);
+  const panels: { plugin: string; panel: PanelView | null }[] = [];
+  const p = new Plugins({
+    ...feed(),
+    dir: temp("anur-plugins-home-"),
+    openFolders: () => [folder],
+    person: () => Promise.resolve({ name: "Sam", handle: "sam" }),
+    path: () => Promise.resolve(process.env.PATH ?? ""),
+    status: () => undefined,
+    panel: (_f, plugin, panel) => panels.push({ plugin, panel }),
+    notify: () => undefined,
+    filesChanged: () => undefined,
+    secret: () => ({ get: () => Promise.resolve(null), set: () => Promise.resolve() }),
+    openExternal: () => Promise.resolve(),
+  });
+  const last = () => panels.at(-1)?.panel ?? null;
+  const texts = () => last()?.pieces.flatMap((x) => (x.type === "text" ? [x.value] : [])) ?? [];
+  return { folder, p, panels, last, texts };
+}
+
+describe("a plugin's panel on the left", () => {
+  it("draws what the plugin gives, its settings filled in, and follows a setting", async () => {
+    const { folder, p, last } = await open();
+    await p.install("clip", folder);
+    expect(last()).toMatchObject({ plugin: "clip", name: "Clip", icon: "video" });
+    expect(last()?.pieces.map((x) => x.type)).toEqual(["text", "setting", "list"]);
+    expect(last()?.pieces[1]).toMatchObject({ kind: "choice", label: "Length", value: "15" });
+    await p.setValue(folder, "clip", "length", "60");
+    expect(last()?.pieces[1]).toMatchObject({ value: "60" });
+    expect(p.panelsIn(folder)).toEqual([last()]);
+    // A list's row runs its action with the row's id.
+    expect(await p.action(folder, "clip", "open", "a.mp4")).toBe("opened a.mp4");
+  });
+
+  it("refuses pieces it can't draw whole, keeping the panel's last", async () => {
+    const { folder, p, panels, last } = await open();
+    await p.install("clip", folder);
+    const before = panels.length;
+    await p.action(folder, "clip", "bad");
+    expect(panels.length).toBe(before);
+    expect(last()?.pieces.map((x) => x.type)).toEqual(["text", "setting", "list"]);
+  });
+
+  it("shows no panel for a plugin that declares none, and takes one away with its plugin", async () => {
+    const { folder, p, panels, last } = await open();
+    await p.install("plain", folder);
+    expect(panels).toEqual([]);
+    expect(p.panelsIn(folder)).toEqual([]);
+    await p.install("clip", folder);
+    await p.setOn(folder, "clip", false);
+    expect(panels.at(-1)).toEqual({ plugin: "clip", panel: null });
+    expect(last()).toBeNull();
+    expect(p.panelsIn(folder)).toEqual([]);
+  });
+
+  it("tells a plugin the page in front, and when it changes", async () => {
+    const { folder, p, texts } = await open();
+    writeFileSync(path.join(folder, "plan.md"), "# Plan\n");
+    await p.install("clip", folder);
+    expect(texts()).toEqual(["none"]);
+    expect(await p.action(folder, "clip", "read")).toBe("no page");
+    p.pageChanged(folder, "plan.md");
+    expect(texts()).toEqual(["plan.md"]);
+    expect(await p.action(folder, "clip", "read")).toBe("# Plan\n");
+    p.pageChanged(folder, null);
+    expect(texts()).toEqual(["none"]);
+  });
+
+  it("hands over only a file its panel shows now, of a kind it plays", async () => {
+    const { folder, p } = await open();
+    const video = path.join(temp("anur-clip-"), "out.mp4");
+    const other = path.join(temp("anur-clip-"), "secret.mp4");
+    const script = path.join(temp("anur-clip-"), "out.sh");
+    for (const f of [video, other, script]) writeFileSync(f, "bytes");
+    await p.install("clip", folder);
+    await p.setValue(folder, "clip", "file", video);
+    // Not in the panel yet.
+    expect(await p.media(folder, "clip", video)).toHaveProperty("error");
+    await p.action(folder, "clip", "make");
+    expect(await p.media(folder, "clip", video)).toEqual({
+      type: "video/mp4",
+      base64: Buffer.from("bytes").toString("base64"),
+    });
+    expect(await p.media(folder, "clip", other)).toHaveProperty("error");
+    await p.setValue(folder, "clip", "file", script);
+    await p.action(folder, "clip", "make");
+    expect(await p.media(folder, "clip", script)).toHaveProperty("error");
+  });
+});

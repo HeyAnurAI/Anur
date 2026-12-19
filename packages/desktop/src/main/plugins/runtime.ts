@@ -1,13 +1,16 @@
 import { execFile } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import type {
-  FeedPlugin,
-  OpenFrom,
-  PluginContext,
-  PluginInstance,
-  PluginStatus,
-  RunResult,
-  TaskTracker,
+import {
+  PanelPieces,
+  type FeedPlugin,
+  type OpenFrom,
+  type PanelPiece,
+  type PluginContext,
+  type PluginInstance,
+  type PluginPage,
+  type PluginStatus,
+  type RunResult,
+  type TaskTracker,
 } from "@anur/core";
 
 /**
@@ -31,10 +34,14 @@ type Module = {
 };
 
 /** What the app gives every plugin's context for one folder. */
-export type HostFor = Omit<PluginContext, "every" | "onQuit" | "run" | "status"> & {
+export type HostFor = Omit<
+  PluginContext,
+  "every" | "onQuit" | "run" | "status" | "panel" | "onPage"
+> & {
   /** The person's login PATH, so `git` and `gh` are found from Finder too. */
   path: () => Promise<string>;
   status: (plugin: string, s: PluginStatus | null) => void;
+  panel: (plugin: string, pieces: PanelPiece[] | null) => void;
 };
 
 /** Runs a program, never throwing for a non-zero exit. */
@@ -82,6 +89,8 @@ type Running = {
   instance: PluginInstance;
   timers: Set<ReturnType<typeof setInterval>>;
   quit: (() => Promise<void>)[];
+  /** Who hears the page in front change. */
+  pages: Set<(page: PluginPage | null) => void>;
 };
 
 export class PluginRuntime {
@@ -94,6 +103,7 @@ export class PluginRuntime {
     if (typeof mod.activate !== "function") throw new Error(`${plugin.name} has nothing to start.`);
     const timers = new Set<ReturnType<typeof setInterval>>();
     const quit: (() => Promise<void>)[] = [];
+    const pages = new Set<(page: PluginPage | null) => void>();
     const ctx: PluginContext = {
       ...host,
       run: runWith(host.path),
@@ -115,10 +125,24 @@ export class PluginRuntime {
       onQuit: (fn) => {
         quit.push(fn);
       },
+      panel: (pieces) => {
+        if (!plugin.panel) return;
+        // Checked here, so the page only ever draws pieces it knows.
+        const ok = pieces === null ? null : PanelPieces.safeParse(pieces);
+        if (ok && !ok.success)
+          console.error(`${plugin.name}'s panel wasn't drawn:`, ok.error.message);
+        else host.panel(plugin.id, ok ? ok.data : null);
+      },
+      onPage: (fn) => {
+        pages.add(fn);
+        return () => {
+          pages.delete(fn);
+        };
+      },
     };
     const instance = await mod.activate(ctx);
     const forFolder = this.running.get(folder) ?? new Map<string, Running>();
-    forFolder.set(plugin.id, { plugin, instance, timers, quit });
+    forFolder.set(plugin.id, { plugin, instance, timers, quit, pages });
     this.running.set(folder, forFolder);
   }
 
@@ -126,6 +150,7 @@ export class PluginRuntime {
     const r = this.running.get(folder)?.get(id);
     if (!r) return;
     for (const t of r.timers) clearInterval(t);
+    r.pages.clear();
     this.running.get(folder)?.delete(id);
     await Promise.resolve(r.instance.stop?.()).catch(() => undefined);
   }
@@ -148,11 +173,28 @@ export class PluginRuntime {
     );
   }
 
-  async action(folder: string, id: string, action: string): Promise<string | null> {
+  /** The page in front changed in a folder: each of its plugins that asked hears. */
+  pageChanged(folder: string, page: PluginPage | null): void {
+    for (const r of this.running.get(folder)?.values() ?? [])
+      for (const fn of [...r.pages]) {
+        try {
+          fn(page);
+        } catch (e) {
+          console.error(`${r.plugin.name} failed on a page change:`, e);
+        }
+      }
+  }
+
+  /** The plugins running for a folder. */
+  runningIn(folder: string): FeedPlugin[] {
+    return [...(this.running.get(folder)?.values() ?? [])].map((r) => r.plugin);
+  }
+
+  async action(folder: string, id: string, action: string, arg?: string): Promise<string | null> {
     const fn = this.running.get(folder)?.get(id)?.instance.actions?.[action];
     if (!fn) return "That plugin isn't on for this folder.";
     try {
-      return (await fn()) ?? null;
+      return (await fn(arg)) ?? null;
     } catch (e) {
       return e instanceof Error ? e.message : String(e);
     }

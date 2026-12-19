@@ -55,6 +55,8 @@ export type SpaceHooks = {
   opened?: (folder: FolderState, doc: { path: string; text: string; mode: string }) => void;
   /** A client's page moved off a doc, to another or to none. */
   left?: (folder: FolderState, rel: string) => void;
+  /** The doc in front in a client's window changed: its path, or null for none. */
+  front?: (folder: FolderState, rel: string | null) => void;
   /** A client's page wrote a doc. */
   saved?: (folder: FolderState, request: Request<"doc:save">) => void;
   /** A watched doc changed outside Anur, told before the page hears it. */
@@ -154,6 +156,15 @@ export class SpaceRequests {
     if (before && before !== next) this.left(folder, before);
   }
 
+  /** A client's doc in front is `rel` now, or none: kept, and told to whoever follows the page. */
+  private setShown(client: number, rel: string | null): void {
+    if ((this.shown.get(client) ?? null) === rel) return;
+    if (rel) this.shown.set(client, rel);
+    else this.shown.delete(client);
+    const folder = this.folders.current(client);
+    if (folder) this.hooks.front?.(folder, rel);
+  }
+
   /** A doc's typing session ends (2.24): its history keeps it as one version. */
   private left(folder: FolderState, rel: string): void {
     void this.versionsFor(folder)?.endSession(rel);
@@ -179,7 +190,7 @@ export class SpaceRequests {
       if (opened.kind === "doc") {
         // Moving to another doc ends the typing session on the one before (2.24).
         this.leave(folder, client, opened.path);
-        this.shown.set(client, opened.path);
+        this.setShown(client, opened.path);
         // Beside the docs kept behind other tabs, which go on being watched (doc:kept).
         this.docWatcher.watch(client, folder.path, opened.path, opened.hash);
         // Its sections get their IDs, then the Mac app's own steps.
@@ -204,13 +215,13 @@ export class SpaceRequests {
       // rather than waiting on a page that stands down behind another tab.
       if (rel === null) {
         if (folder) this.leave(folder, client, null);
-        this.shown.delete(client);
+        this.setShown(client, null);
         return { kept: false };
       }
       // Its page followed every change while behind, so there's nothing to read.
       if (!folder || !this.docWatcher.has(client, rel)) return { kept: false };
       this.leave(folder, client, rel);
-      this.shown.set(client, rel);
+      this.setShown(client, rel);
       return { kept: true };
     },
     "doc:kept": ({ paths }, client) => {
@@ -492,7 +503,7 @@ export class SpaceRequests {
   /** A client's open or kept docs are moving or going: stop watching them, so they aren't reported gone. */
   letGoOf(client: number, docs: readonly string[]): void {
     const shown = this.shown.get(client);
-    if (shown && docs.includes(shown)) this.shown.delete(client);
+    if (shown && docs.includes(shown)) this.setShown(client, null);
     for (const rel of docs) this.docWatcher.stopDoc(client, rel);
   }
 
@@ -501,7 +512,7 @@ export class SpaceRequests {
     const folder = this.folders.current(client);
     const shown = this.shown.get(client);
     if (folder && shown) this.left(folder, shown);
-    this.shown.delete(client);
+    this.setShown(client, null);
     this.docWatcher.stop(client);
     this.folderWatch.stop(client);
   }

@@ -1,9 +1,12 @@
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import type {
   FeedPlugin,
   OpenFromItem,
+  PanelPiece,
   PluginContext,
+  PluginPage,
   PluginStatus,
   TaskTracker,
 } from "@anur/core";
@@ -29,6 +32,40 @@ import { inICloud } from "../folder/icloud.ts";
  * themselves unless the person turned that off.
  */
 
+/** A panel's piece as a window draws it: a setting comes with how it's drawn and its value. */
+export type PanelPieceView =
+  | Exclude<PanelPiece, { type: "setting" }>
+  | {
+      type: "setting";
+      key: string;
+      kind: "toggle" | "choice" | "text";
+      label: string;
+      detail?: string;
+      choices?: { value: string; label: string }[];
+      value: Value;
+    };
+/** A plugin's panel on the left: its name, its ribbon icon and its pieces. */
+export type PanelView = { plugin: string; name: string; icon: string; pieces: PanelPieceView[] };
+
+/** The most a panel's file may weigh to be played in it. */
+export const MEDIA_MAX_BYTES = 64 * 1024 * 1024;
+const MEDIA_TYPES: Record<string, Record<string, string>> = {
+  video: {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+  },
+  audio: { ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg" },
+  image: {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+  },
+};
+
 export type PluginsDeps = {
   dir: string;
   /** Folders open now. */
@@ -36,6 +73,8 @@ export type PluginsDeps = {
   person: (folder: string) => Promise<{ name: string; handle: string | null }>;
   path: () => Promise<string>;
   status: (folder: string, plugin: string, s: PluginStatus | null) => void;
+  /** A plugin's panel changed, or went (null); absent where no window draws panels. */
+  panel?: (folder: string, plugin: string, panel: PanelView | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
   filesChanged: (folder: string) => void;
   /** A plugin's one secret on this Mac, kept encrypted outside every folder. */
@@ -56,6 +95,10 @@ export class Plugins {
   /** Each open folder's plugin files, as last read. */
   private readonly folders = new Map<string, FolderPlugins>();
   private feedCache: { at: number; plugins: FeedPlugin[] } | null = null;
+  /** Each folder's plugins' panel pieces, as each last gave them. */
+  private readonly panels = new Map<string, Map<string, PanelPiece[]>>();
+  /** Each folder's page in front, as its path in the folder. */
+  private readonly front = new Map<string, string>();
 
   constructor(private readonly d: PluginsDeps) {
     this.store = new PluginStore(d.dir);
@@ -109,6 +152,71 @@ export class Plugins {
     c.values[id] = now;
     await writeValues(folder, id, now);
     this.runtime.settingsChanged(folder, id);
+    // A setting drawn in its panel shows its new value.
+    const p = this.runtime.runningIn(folder).find((x) => x.id === id);
+    if (p?.panel) this.d.panel?.(folder, id, this.panelView(folder, p));
+  }
+
+  /** A running plugin's panel as a window draws it; null when it declares none. */
+  private panelView(folder: string, p: FeedPlugin): PanelView | null {
+    if (!p.panel) return null;
+    const pieces = (this.panels.get(folder)?.get(p.id) ?? []).flatMap((piece): PanelPieceView[] => {
+      if (piece.type !== "setting") return [piece];
+      const def = p.settings.find((x) => x.key === piece.key);
+      if (!def) return [];
+      return [
+        {
+          type: "setting",
+          key: def.key,
+          kind: def.type,
+          label: def.label,
+          ...(def.detail ? { detail: def.detail } : {}),
+          ...(def.type === "choice" ? { choices: def.choices } : {}),
+          value: this.value(folder, p, def.key),
+        },
+      ];
+    });
+    return { plugin: p.id, name: p.panel.name, icon: p.panel.icon, pieces };
+  }
+
+  /** The panels of the plugins running for a folder. */
+  panelsIn(folder: string): PanelView[] {
+    return this.runtime.runningIn(folder).flatMap((p) => this.panelView(folder, p) ?? []);
+  }
+
+  private pageOf(folder: string): PluginPage | null {
+    const rel = this.front.get(folder);
+    return rel ? { path: rel, read: () => readFile(path.join(folder, rel), "utf8") } : null;
+  }
+
+  /** The page in front changed in a folder's window: `rel` is its path there, null for none. */
+  pageChanged(folder: string, rel: string | null): void {
+    if ((this.front.get(folder) ?? null) === rel) return;
+    if (rel) this.front.set(folder, rel);
+    else this.front.delete(folder);
+    this.runtime.pageChanged(folder, this.pageOf(folder));
+  }
+
+  /** A file a plugin's panel shows now, as bytes for the window; never any other file. */
+  async media(
+    folder: string,
+    id: string,
+    file: string,
+  ): Promise<{ type: string; base64: string } | { error: string }> {
+    const piece = this.panels
+      .get(folder)
+      ?.get(id)
+      ?.find((x) => x.type === "media" && x.file === file);
+    if (piece?.type !== "media") return { error: "That file isn't in the panel now." };
+    const type = MEDIA_TYPES[piece.kind]?.[path.extname(file).toLowerCase()];
+    if (!type) return { error: "Anur can't play that kind of file here." };
+    try {
+      if ((await stat(file)).size > MEDIA_MAX_BYTES)
+        return { error: "That file is too large to play here." };
+      return { type, base64: (await readFile(file)).toString("base64") };
+    } catch {
+      return { error: "That file is gone." };
+    }
   }
 
   /**
@@ -194,6 +302,13 @@ export class Plugins {
       status: (plugin: string, st: PluginStatus | null) => {
         this.d.status(folder, plugin, st);
       },
+      panel: (_plugin: string, pieces: PanelPiece[] | null) => {
+        const now = this.panels.get(folder) ?? new Map<string, PanelPiece[]>();
+        now.set(p.id, pieces ?? []);
+        this.panels.set(folder, now);
+        this.d.panel?.(folder, p.id, this.panelView(folder, p));
+      },
+      page: () => this.pageOf(folder),
       notify: (text: string, tone: "info" | "warn" = "info") => {
         this.d.notify(folder, text, tone);
       },
@@ -204,14 +319,20 @@ export class Plugins {
       openExternal: this.d.openExternal,
       ...(this.d.subscribe ? { subscribe: this.d.subscribe } : {}),
     };
+    this.panels.get(folder)?.delete(p.id);
     await this.runtime.start(folder, p, file, host);
     if (p.tracker) this.d.trackersChanged?.(folder);
+    // Its icon shows on the ribbon from the start, whatever it has drawn yet.
+    if (p.panel) this.d.panel?.(folder, p.id, this.panelView(folder, p));
   }
 
   /** Stops a plugin for a folder, telling the map when a task tracker went with it. */
   private async stop(folder: string, id: string): Promise<void> {
     const had = this.runtime.trackers(folder).some((t) => t.plugin.id === id);
+    const panel = this.runtime.runningIn(folder).some((p) => p.id === id && p.panel);
     await this.runtime.stop(folder, id);
+    this.panels.get(folder)?.delete(id);
+    if (panel) this.d.panel?.(folder, id, null);
     if (had) this.d.trackersChanged?.(folder);
   }
 
@@ -224,6 +345,8 @@ export class Plugins {
   async closeFolder(folder: string, ms = 3500): Promise<void> {
     await this.runtime.quitFolder(folder, ms);
     await this.runtime.stopFolder(folder);
+    this.panels.delete(folder);
+    this.front.delete(folder);
   }
 
   /** Installs from the feed, switches it on for `folder` and starts it, all at once. */
@@ -257,8 +380,8 @@ export class Plugins {
     if (p) await this.start(folder, p);
   }
 
-  action(folder: string, id: string, action: string): Promise<string | null> {
-    return this.runtime.action(folder, id, action);
+  action(folder: string, id: string, action: string, arg?: string): Promise<string | null> {
+    return this.runtime.action(folder, id, action, arg);
   }
 
   isRunning(folder: string, id: string): boolean {

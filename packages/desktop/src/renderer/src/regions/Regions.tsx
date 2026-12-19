@@ -16,6 +16,7 @@ import { anur } from "../bridge.ts";
 import { AgentMark } from "./AgentMark.tsx";
 import { setPanelFace, usePanelFace, type PanelFace } from "../layout/panel-face.ts";
 import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
+import { PanelIcon } from "./PluginPanel.tsx";
 import { PluginStatusItem, usePluginStatuses } from "./PluginUI.tsx";
 import { SpaceSwitcher } from "./Spaces.tsx";
 import { SpacesStart } from "./SpacesStart.tsx";
@@ -82,6 +83,9 @@ export function Ribbon({
   view = null,
   openTasks = 0,
   onView,
+  panels = [],
+  panel = null,
+  onPanel,
 }: {
   /** A space is open, so there are files to show. */
   files: boolean;
@@ -103,6 +107,11 @@ export function Ribbon({
   /** This person's open tasks, counted on the Tasks button. */
   openTasks?: number;
   onView?: (view: SpaceView) => void;
+  /** Plugins' panels, each an icon under the space views (Mock - Plugin Panel on the Left). */
+  panels?: readonly { plugin: string; name: string; icon: string }[];
+  /** The plugin whose panel shows where the files were, if any: its icon shows pressed. */
+  panel?: string | null;
+  onPanel?: (plugin: string) => void;
 }) {
   return (
     <nav
@@ -166,6 +175,26 @@ export function Ribbon({
                   {openTasks > 99 ? "99+" : openTasks}
                 </span>
               ) : null}
+            </button>
+          ))}
+        </>
+      ) : null}
+      {files && panels.length ? (
+        <>
+          <div className="ribbon-rule" />
+          {panels.map((p) => (
+            <button
+              key={p.plugin}
+              className={`ribbon-button${panel === p.plugin ? " pressed" : ""}`}
+              type="button"
+              aria-label={p.name}
+              aria-pressed={panel === p.plugin}
+              title={p.name}
+              onClick={() => {
+                onPanel?.(p.plugin);
+              }}
+            >
+              <PanelIcon name={p.icon} />
             </button>
           ))}
         </>
