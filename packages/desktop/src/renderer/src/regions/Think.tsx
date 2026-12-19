@@ -1945,7 +1945,13 @@ export function Think({
         showing.current = { id: d.id, step: d.step };
         window.dispatchEvent(
           new CustomEvent("anur:open-path", {
-            detail: { path: d.doc, heading: d.name, view: "map", existing: true },
+            // At the waiting step's own box, where its ask card is; else the plan's.
+            detail: {
+              path: d.doc,
+              heading: d.step?.at(-1) ?? d.name,
+              view: "map",
+              existing: true,
+            },
           }),
         );
         return;
