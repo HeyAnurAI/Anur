@@ -142,8 +142,6 @@ export function installBridge(
       await plans.save(path, plan);
       return {};
     },
-    // The agent's tools for a plan's check before start (38.26): the web map runs no plans yet.
-    "agent:tools": () => Promise.resolve({ tools: [] }),
     // A notification's click (38.24): the tab in front, as far as a page can.
     "window:front": () => {
       window.focus();
@@ -461,6 +459,8 @@ export function installBridge(
           session.call(channel, request).catch((e: unknown) => {
             if (channel === "spaces:list") return { spaces: [] };
             if (channel === "folder:current") return null;
+            // A Connect from before 38.26 doesn't know it: no check before start.
+            if (channel === "agent:tools") return { tools: [] };
             throw e;
           }),
       ]),

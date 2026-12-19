@@ -55,6 +55,8 @@ import { AgentChoices, replacesKnown } from "../main/threads/agent-choices.ts";
 import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
 import { actionAsker } from "../main/threads/ask-action.ts";
+import { toolsReader } from "./tools-read.ts";
+import { runsThreads, type AgentId } from "../shared/agents.ts";
 import { FOLDER_DOC, withVirtualDocs } from "../main/threads/system-doc.ts";
 
 /** What a folder's chats run with in Connect: its agent host, in this process, and Anur's tools. */
@@ -181,6 +183,10 @@ export function spaceHost(options: {
   const actions = actionAsker();
   /** Each agent's mode, model and effort as its last session left them: a new chat starts on them, as on the Mac. */
   const choices = new AgentChoices(dataDir);
+  // Each agent's tools as last read in a folder (38.26), as the Mac app keeps them.
+  const toolsRead = toolsReader((agent: AgentId, cwd: string) =>
+    options.chats ? options.chats.hub.tools(agent, cwd) : Promise.resolve([]),
+  );
   void choices.load();
   function threadsFor(folder: FolderState): Threads | null {
     const chats = options.chats;
@@ -552,6 +558,12 @@ export function spaceHost(options: {
     },
     // A new chat's choices, as the Mac app answers them: those its agent's last session left.
     "agent:options": ({ agent }) => ({ options: choices.get(agent) }),
+    // The agent's tools for a plan's check before start (38.26), read in the page's folder.
+    "agent:tools": async ({ agent, fresh }, { webContentsId }) => {
+      const folder = folders.current(webContentsId);
+      if (!folder || !options.chats || !runsThreads(agent)) return { tools: [] };
+      return { tools: await toolsRead(agent, folder.path, !!fresh) };
+    },
     "spaces:list": () => space.list(dataDir),
     "spaces:peek": ({ path: at }) => space.peek(dataDir, at),
     "spaces:forget": ({ path: at }) => space.forget(dataDir, at),
