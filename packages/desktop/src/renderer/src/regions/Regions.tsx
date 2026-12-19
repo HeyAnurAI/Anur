@@ -1357,10 +1357,16 @@ export function StatusBar({
 
 /** How many plans run now, only while one does (Design - Several Plans, mock frame 1). */
 function PlansRunning() {
-  const n = usePlans().filter((p) => !p.ended).length;
-  if (n === 0) return null;
+  const running = usePlans().filter((p) => !p.ended);
+  if (running.length === 0) return null;
+  const n = running.length;
+  // Waiting for a free run (mock frame 2): said beside the count, as nothing failed.
+  const waits = running.filter((p) => !!p.queued).length;
   return (
-    <span className="status-item">{n === 1 ? "1 plan running" : `${String(n)} plans running`}</span>
+    <span className="status-item">
+      {n === 1 ? "1 plan running" : `${String(n)} plans running`}
+      {waits ? ` · ${String(waits)} waits` : ""}
+    </span>
   );
 }
 

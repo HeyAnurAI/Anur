@@ -594,8 +594,9 @@ Write Evening.md in this folder: three things to wrap up tonight.
         const doc = await s.file();
         if (["Write A2", "Write B2"].every((t) => mark(doc, t) === "✅")) break;
         most = Math.max(most, (await working(s)).length);
+        // Where it's said with no tab yet: the status bar (mock frame 2), else its checklist.
         const said = await s.win.evaluate(() => document.body.textContent, null);
-        if (/Waits for a free run/.test(said)) waited = true;
+        if (/Waits for a free run|plans running · 1 waits/.test(said)) waited = true;
         await s.win.waitForTimeout(1000);
       }
       await s.shot("end");
