@@ -15,6 +15,7 @@ import {
   policy,
   runStart,
   runState,
+  usageLimit,
   type RunFacts,
   type RunKind,
 } from "./index.ts";
@@ -159,6 +160,22 @@ describe("Check: what a run's box shows", () => {
   it("counts what it made and did in services when it ends unreported", () => {
     const steps = [{ title: "mcp__claude_ai_Gmail__send_email", status: "completed" }];
     expect(runState(facts({ steps, made: 2 })).detail).toBe("2 docs · 1 in services");
+  });
+  it("reads a usage limit apart from other failures, with when it resets (38.25)", () => {
+    const resets = new Date(Date.now() + 3_600_000).toISOString();
+    const hit = runState(facts({ ended: { how: "error", why: usageLimit.reason(resets) } }));
+    expect(hit).toMatchObject({ state: "failed", limit: { resets } });
+    expect(hit.detail).toMatch(/^Limit · resets \S/);
+    const monthly = runState(facts({ ended: { how: "error", why: usageLimit.reason(null) } }));
+    expect(monthly).toMatchObject({
+      state: "failed",
+      detail: "Usage limit",
+      limit: { resets: null },
+    });
+    // Too many requests stays an ordinary failure, with Retry; a time it can't read waits for the person.
+    for (const why of ["Too many requests", "Quota exceeded"])
+      expect(runState(facts({ ended: { how: "error", why } })).limit).toBeUndefined();
+    expect(usageLimit.of("Usage limit · resets soon")).toEqual({ resets: null });
   });
 });
 

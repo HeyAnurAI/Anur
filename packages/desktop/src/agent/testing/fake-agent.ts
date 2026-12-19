@@ -110,6 +110,8 @@ function kiroOptions(model: string) {
   };
 }
 
+let limitHit = false;
+
 function handle(m: Rpc): void {
   const p = m.params ?? {};
   if ((m.method === "session/close" || m.method === "session/delete") && process.env.FAKE_CALLS)
@@ -187,6 +189,35 @@ function handle(m: Rpc): void {
       const s = sessions.get(sessionId);
       if (!s) {
         notFound(m.id, sessionId);
+        return;
+      }
+      // FAKE_LIMIT: the turn hits a usage limit, as Claude Code ("reset") or Kiro ("monthly")
+      // say it, or Kiro's too many requests ("busy"); FAKE_LIMIT_ONCE: only the first turn.
+      const limit = process.env.FAKE_LIMIT;
+      if (limit && !(process.env.FAKE_LIMIT_ONCE === "1" && limitHit)) {
+        limitHit = true;
+        write({
+          id: m.id,
+          error:
+            limit === "reset"
+              ? {
+                  code: -32003,
+                  message: "Quota exceeded",
+                  data: {
+                    resetsAt:
+                      process.env.FAKE_LIMIT_AT ?? new Date(Date.now() + 3_600_000).toISOString(),
+                    errorKind: "rate_limit",
+                    meterId: "five_hour",
+                  },
+                }
+              : limit === "monthly"
+                ? { code: -32603, message: "The monthly usage limit has been reached" }
+                : {
+                    code: -32603,
+                    message:
+                      "Too many requests have been sent recently, please wait and try again later",
+                  },
+        });
         return;
       }
       const prompt = ((p.prompt as { text?: string }[] | undefined) ?? [])

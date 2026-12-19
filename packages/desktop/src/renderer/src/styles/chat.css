@@ -3722,7 +3722,7 @@ a.md-link:hover {
 }
 .plan-bar-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 4px 0 6px;
 }
@@ -3738,9 +3738,11 @@ a.md-link:hover {
   text-align: left;
 }
 .plan-bar-summary {
+  /* Two lines at most, so what the step waits on isn't the part cut. */
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .plan-bar-chevron {
   color: var(--graphite);

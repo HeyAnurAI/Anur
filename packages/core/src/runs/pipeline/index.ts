@@ -29,6 +29,7 @@ export {
   readRunReport,
   runReportAnswer,
   runState,
+  usageLimit,
   type ReplyFinding,
   type RunFacts,
   type RunState,

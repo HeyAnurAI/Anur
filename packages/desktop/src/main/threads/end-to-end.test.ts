@@ -242,6 +242,27 @@ describe("The app works end to end", { timeout: 30_000 }, () => {
     expect(await t.claudeSession(r.thread.id)).toEqual({ cwd: folder, session: first });
   });
 
+  it("keeps a usage limit and when it resets, and a burst of requests stays an ordinary failure (38.25)", async () => {
+    const at = "2030-01-02T08:30:00.000Z";
+    for (const [limit, said] of [
+      ["reset", `Usage limit · resets ${at}`],
+      ["monthly", "Usage limit · reset unknown"],
+      ["busy", "Too many requests have been sent recently, please wait and try again later"],
+    ] as const) {
+      const { threads: t } = await loop({
+        from: "The host is untested.",
+        to: "The host has no tests yet.",
+        env: { FAKE_LIMIT: limit, FAKE_LIMIT_AT: at },
+      });
+      const r = await t.start("plan.md", DOC, { index: 1, path: ["Plan", "Risks"] }, "Tighten it.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      const done = await settled(t, DOC);
+      expect(done.items.filter((i) => i.kind === "error").map((i) => i.text)).toEqual([said]);
+      await t.close();
+      threads = null;
+    }
+  });
+
   it("rebuilds the thread in a new session when the ended one wasn't saved", async () => {
     const { threads: t, sessions } = await loop({
       from: "The host is untested.",

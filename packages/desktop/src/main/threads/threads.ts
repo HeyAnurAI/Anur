@@ -4184,8 +4184,9 @@ export class Threads {
         const views = await this.list(rel, text);
         const own = views.find((v) => v.id === thread);
         const state = own?.action?.state;
-        // Stopped by the person: the box goes back to the status it had before the run.
-        if (state === "stopped") {
+        // Stopped by the person, or a usage limit, which isn't blocked (38.25): the box goes
+        // back to the status it had before the run.
+        if (state === "stopped" || own?.action?.limit) {
           const before = this.beforeRun.get(thread) ?? null;
           this.beforeRun.delete(thread);
           await this.setRunStatus(rel, text, begun.section, before);

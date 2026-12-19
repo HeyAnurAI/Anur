@@ -36,6 +36,37 @@ export type RunState = {
   detail: string;
   ask: { request: string; option: string } | null;
   outcome?: RunOutcome;
+  /** A usage limit stopped it (38.25): when it resets, or null when the agent didn't say. */
+  limit?: { resets: string | null };
+};
+
+const LIMIT = /^Usage limit · (?:resets (\S+)|reset unknown)$/;
+
+/** A run a usage limit stopped (38.25), as its stop reason keeps it and the box says it. */
+export const usageLimit = {
+  /** The stop reason: when it resets, if the agent says (Kiro's monthly limit doesn't). */
+  reason: (resets: string | null) =>
+    `Usage limit · ${resets ? `resets ${resets}` : "reset unknown"}`,
+  of(why: string): { resets: string | null } | null {
+    const m = LIMIT.exec(why.trim());
+    if (!m) return null;
+    const at = m[1] && !Number.isNaN(Date.parse(m[1])) ? m[1] : null;
+    return { resets: at };
+  },
+  /** "8:30 AM", or "Fri 8:30 AM" when it isn't today. */
+  when(resets: string, now = new Date()): string {
+    const at = new Date(resets);
+    const time = at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    return at.toDateString() === now.toDateString()
+      ? time
+      : `${at.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+  },
+  /** What the chat says where the run stopped; a plan says when it starts again itself. */
+  words(l: { resets: string | null }, now = new Date()): string {
+    return l.resets
+      ? `You've hit your usage limit. It resets at ${usageLimit.when(l.resets, now)}.`
+      : "You've hit your usage limit. Run it again once you have more.";
+  },
 };
 
 /** A run as its box shows it (Mock 10): running, waiting on the person, or how it ended. */
@@ -68,6 +99,14 @@ export function runState(f: RunFacts): RunState {
   if (f.outcome) return { ...outcomeState(f.outcome, did), ask: null, outcome: f.outcome };
   if (f.ended?.how === "stopped")
     return { state: "stopped", detail: `At step ${String(f.steps.length)}`, ask: null };
+  const limit = f.ended?.how === "error" ? usageLimit.of(f.ended.why) : null;
+  if (limit)
+    return {
+      state: "failed",
+      detail: limit.resets ? `Limit · resets ${usageLimit.when(limit.resets)}` : "Usage limit",
+      ask: null,
+      limit,
+    };
   if (f.ended?.how === "error")
     return { state: "failed", detail: f.ended.why.slice(0, 40) || "It failed", ask: null };
   // It ended saying it couldn't do the work: a ✓ would claim what isn't there.

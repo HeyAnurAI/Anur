@@ -2358,10 +2358,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A plan's box, while it runs: how far on, "2 of 4" (38.23). */
+/* A plan's box, while it runs: how far on, "2 of 4" (38.23); under the box, so a short name keeps its width. */
 .map-roll {
-  flex: none;
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
   color: var(--graphite);
   font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateX(-50%);
   white-space: nowrap;
 }
