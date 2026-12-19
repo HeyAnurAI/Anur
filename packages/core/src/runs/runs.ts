@@ -20,7 +20,7 @@ export type RunOutcome = {
   /** What is ready to go out and waits for Send. */
   send: string | null;
   /** What the run made: links, file names or ids (38.12). */
-  made?: string[];
+  made?: string[] | undefined;
 };
 export const OUTCOMES = ["done", "partial", "needs_you", "nothing", "blocked"] as const;
 
