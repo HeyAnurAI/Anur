@@ -1,6 +1,7 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
 import { canExecute, going, planLines, plans, stuck, usePlans } from "../layout/task-run.ts";
+import { executeAfter, withPlan } from "../layout/plan-control.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -4447,20 +4448,15 @@ export function MapView({
         lastExecute.current = { at: Date.now(), path: first, since: new Date().toISOString() };
         if (paths.length > 1 || before) {
           // Asked for right after another, as an agent does for "all of these": it waits its
-          // turn. A plan of its own, beside the doc's others (Design - Several Plans).
-          const all = steps.map((s) => s.path);
-          const id = plans.newId();
-          plans.put(
-            id,
-            before
-              ? {
-                  left: steps,
-                  current: { path: before.path, since: before.since },
-                  all: [before.path, ...all],
-                  doc: docPath,
-                }
-              : { left: steps, current: null, all, doc: docPath },
-          );
+          // turn, in the plan running the one before, else a plan of its own beside the doc's
+          // others (Design - Several Plans).
+          const run = executeAfter(plans.get(), steps, {
+            id: plans.newId(),
+            doc: docPath,
+            before: before ? { path: before.path, since: before.since } : null,
+          });
+          if (!run) return { ok: false, why: "Those tasks run in a plan already." };
+          plans.set(withPlan(plans.get(), run));
           return {
             ok: true,
             says:

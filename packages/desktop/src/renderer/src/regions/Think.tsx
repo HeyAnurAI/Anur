@@ -111,6 +111,8 @@ import { planNews } from "../layout/plan-news.ts";
 import { toolProblems, type ToolState } from "../layout/tool-check.ts";
 import {
   adoptAdded,
+  chatPlan,
+  controlPlan,
   executeBox,
   goNow,
   keep,
@@ -124,6 +126,7 @@ import {
   runFromHere,
   tick,
   whyHeld,
+  withPlan,
 } from "../layout/plan-control.ts";
 
 /** Said on the map where the person looks, and by voice. */
@@ -1172,29 +1175,38 @@ export function Think({
                 : openNew(s, placeholder.id),
       );
       const voiceStyle = byVoice ? loadVoiceStyle() : "";
-      const r = await anur.call("thread:start", {
-        path: docPath,
-        text: docText(),
-        section: { index: at.index, path: at.path },
-        message,
-        agent,
-        options,
-        ...(purpose ? { purpose } : {}),
-        ...(branch && !purpose ? { branch: { thread: branch.thread, upTo: branch.upTo } } : {}),
-        ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
-        ...(asked ? { asked: true } : {}),
-        ...(plan ? { plan: true } : {}),
-        ...(earlier.length ? { earlier: [...earlier] } : {}),
-        ...(byVoice ? { voice: true } : {}),
-        // Said on the page: no map is in view for the agent to show boxes on.
-        ...(byVoice && view === "page" ? { page: true } : {}),
-        ...(byVoice && seen ? { seen } : {}),
-        ...(voiceStyle ? { style: voiceStyle } : {}),
-        ...(privateNext || alwaysPrivate ? { private: true } : {}),
-        ...(alwaysPrivate ? { privateLocked: true } : {}),
-        ...(about && docPath === FOLDER_DOC ? { about } : {}),
-        ...(capped ? { capped: true } : {}),
-      });
+      const ask = (withCap: boolean) =>
+        anur.call("thread:start", {
+          path: docPath,
+          text: docText(),
+          section: { index: at.index, path: at.path },
+          message,
+          agent,
+          options,
+          ...(purpose ? { purpose } : {}),
+          ...(branch && !purpose ? { branch: { thread: branch.thread, upTo: branch.upTo } } : {}),
+          ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
+          ...(asked ? { asked: true } : {}),
+          ...(plan ? { plan: true } : {}),
+          ...(earlier.length ? { earlier: [...earlier] } : {}),
+          ...(byVoice ? { voice: true } : {}),
+          // Said on the page: no map is in view for the agent to show boxes on.
+          ...(byVoice && view === "page" ? { page: true } : {}),
+          ...(byVoice && seen ? { seen } : {}),
+          ...(voiceStyle ? { style: voiceStyle } : {}),
+          ...(privateNext || alwaysPrivate ? { private: true } : {}),
+          ...(alwaysPrivate ? { privateLocked: true } : {}),
+          ...(about && docPath === FOLDER_DOC ? { about } : {}),
+          ...(withCap ? { capped: true } : {}),
+        });
+      // An Anur Connect from before several plans refuses `capped`: asked again without it.
+      // Failed outright, the step holds, never left running with no chat.
+      const r = (await ask(capped)
+        .catch(() => (capped ? ask(false) : null))
+        .catch(() => null)) ?? {
+        kind: "refused" as const,
+        reason: "It couldn't start: try again.",
+      };
       setStarting(null);
       if (r.kind !== "started") {
         setTabs((s) =>
@@ -1297,13 +1309,7 @@ export function Think({
   const docPlans = useMemo(() => going(allPlans, docPath), [allPlans, docPath]);
   /** The plan a chat belongs to: its tab, or one of its steps' runs; a side chat on a step isn't. */
   const planOfChat = (on: ThreadView): TaskRun | null =>
-    docPlansAll.find(
-      (p) =>
-        (!!p.id && planTabs.current.get(p.id) === on.id) ||
-        (on.purpose === "build" &&
-          !!on.path &&
-          (p.all ?? []).some((x) => samePath(x, on.path ?? []))),
-    ) ?? null;
+    chatPlan(docPlansAll, on, planTabs.current);
   // The plans kept on this device (38.8): saved as they change, a list per doc, with each step's
   // section ID, so a restart picks them up, and a renamed step is found again by its ID.
   const keptIds = useRef(new Map<string, Record<string, string>>());
@@ -1431,26 +1437,46 @@ export function Think({
   }, [tools]);
   /** Settings → Agents → Runs at once: a Together box's steps running together (38.19). */
   const [runsAtOnce, setRunsAtOnce] = useState(RUNS_AT_ONCE);
-  // A step waiting for a free run asks again every 10 s: a run ending in another folder or
-  // window isn't seen here.
+  // Runs free on the host, read while a plan waits for one: when an Execute chat here ends,
+  // and every 10 s, as a run ending in another folder or window isn't seen here. A plan
+  // waiting asks again only when one is free, never in a loop of refusals.
   const waitingRun = docPlans.some((p) => !!p.queued);
-  const [askAgain, setAskAgain] = useState(0);
+  const buildsBusy = threads.filter((t) => t.purpose === "build" && t.busy).length;
+  const [free, setFree] = useState(Number.POSITIVE_INFINITY);
   useEffect(() => {
-    if (!waitingRun) return;
-    const every = window.setInterval(() => {
-      setAskAgain((n) => n + 1);
-    }, 10_000);
+    if (!waitingRun) {
+      setFree(Number.POSITIVE_INFINITY);
+      return;
+    }
+    let live = true;
+    const read = () => {
+      void anur.call("runs:free", {}).then(
+        (r) => {
+          if (live) setFree(r.free);
+        },
+        // A Connect from before several plans: no cap of its own to wait for.
+        () => {
+          if (live) setFree(1);
+        },
+      );
+    };
+    read();
+    const every = window.setInterval(read, 10_000);
     return () => {
+      live = false;
       window.clearInterval(every);
     };
-  }, [waitingRun]);
+  }, [waitingRun, buildsBusy]);
   useEffect(() => {
     // Plans waiting for a run go first, longest waiting first (Design - Several Plans).
     const order = [...docPlans].sort((a, b) => (a.queued ?? "￿").localeCompare(b.queued ?? "￿"));
+    let room = free;
     for (const p of order) {
       const id = p.id;
       const now = id ? plans.of(id) : null;
       if (!id || !now) continue;
+      // Waiting for a run: only once one is free.
+      if (now.queued && room <= 0) continue;
       const t = tick(now, {
         doc: docPath,
         tree,
@@ -1466,12 +1492,14 @@ export function Think({
       for (const said of t.says) mapNote(said);
       // Every run in use: the step waits for a free one. Refused: it holds there, never
       // waiting on a chat that won't come.
-      const after = (path: string[]) => (r: boolean | "waits") => {
+      if (now.queued) room -= t.starts.length + (t.start ? 1 : 0);
+      const after = (path: string[], note?: string) => (r: boolean | "waits") => {
         const at = plans.of(id);
         if (r === true || !at) return;
+        if (r === "waits") setFree(0);
         plans.put(
           id,
-          r === "waits" ? requeue(at, path, new Date().toISOString()) : holdAt(at, path),
+          r === "waits" ? requeue(at, path, new Date().toISOString(), note) : holdAt(at, path),
         );
       };
       // A Together box's lanes (38.19): each step in a tab of its own, behind the one in front.
@@ -1489,7 +1517,7 @@ export function Think({
           undefined,
           false,
           true,
-        ).then(after(s.at.path));
+        ).then(after(s.at.path, s.note));
       if (t.start)
         void launch(
           t.start.note ?? "-",
@@ -1504,9 +1532,9 @@ export function Think({
           undefined,
           id,
           true,
-        ).then(after(t.start.at.path));
+        ).then(after(t.start.at.path, t.start.note));
     }
-  }, [docPlans, threads, tree, launch, docPath, runsAtOnce, docText, askAgain]);
+  }, [docPlans, threads, tree, launch, docPath, runsAtOnce, docText, free]);
 
   // A lone Execute whose own chat added tasks under its box, one per item of a list (38.20):
   // when it ends well they run as a plan of their own. Seen running here first.
@@ -1526,7 +1554,7 @@ export function Think({
         text: docText(),
         tree,
       });
-      if (added?.id) plans.put(added.id, added);
+      if (added) plans.set(withPlan(plans.get(), added));
     }
   }, [threads, tree, docPath, docText]);
 
@@ -1563,20 +1591,8 @@ export function Think({
   }, [docPath]);
   /** The plan a control is for: the one whose step it names, else the one in front. */
   const planFor = useCallback(
-    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null) => {
-      const mine = going(plans.get(), docPath);
-      const asking = kind === "go" ? true : kind === "skip" ? undefined : false;
-      if (path)
-        return (
-          mine.find((p) => waitingAt(p, path, asking)) ??
-          mine.find((p) => waitingAt(p, path)) ??
-          null
-        );
-      const front = planInFront();
-      if (front) return front;
-      const waiting = mine.filter((p) => waitingAt(p, null));
-      return waiting.length === 1 ? (waiting[0] ?? null) : null;
-    },
+    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null) =>
+      controlPlan(going(plans.get(), docPath), kind, path, planInFront()),
     [docPath, planInFront],
   );
   /** Why a waiting step can't take this control now; null when it can. */
@@ -1716,9 +1732,9 @@ export function Think({
           return t?.busy ? t : undefined;
         },
       });
-      if (!r?.run.id) return;
+      if (!r) return;
       for (const id of r.stop) void anur.call("thread:stop", { thread: id });
-      plans.put(r.run.id, r.run);
+      plans.set(withPlan(plans.get(), r.run));
     };
     window.addEventListener("anur:run-from-here", on);
     return () => {

@@ -54,6 +54,9 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
       const { t } = threadsOf(client);
       return { threads: t ? await t.list(doc, text) : [] };
     },
+    "runs:free": () => ({
+      free: h.runs ? Math.max(0, h.runs.allowed() - h.runs.running() - starting) : 1,
+    }),
     "thread:recent": async ({ all }, client) => {
       const { t } = threadsOf(client);
       return {

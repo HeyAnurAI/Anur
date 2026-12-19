@@ -2564,6 +2564,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { options: await hub.choicesWith(agent, cwd, picks) };
   },
   "thread:start": (req, { webContentsId }) => threadRequests["thread:start"](req, webContentsId),
+  "runs:free": (req, { webContentsId }) => threadRequests["runs:free"](req, webContentsId),
   "thread:send": (req, { webContentsId }) => threadRequests["thread:send"](req, webContentsId),
   "preview:list": (req, { webContentsId }) => threadRequests["preview:list"](req, webContentsId),
   "preview:update": (req, { webContentsId }) =>

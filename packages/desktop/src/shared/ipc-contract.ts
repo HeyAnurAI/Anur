@@ -2194,6 +2194,11 @@ export const ipcContract = {
     }),
   },
   /** Start a thread on a section with its first message (3.5). */
+  /** Runs free now across this host, for a plan waiting for one (Design - Several Plans). */
+  "runs:free": {
+    request: z.object({}).strict(),
+    response: z.object({ free: z.number().int() }),
+  },
   "thread:start": {
     request: z
       .object({

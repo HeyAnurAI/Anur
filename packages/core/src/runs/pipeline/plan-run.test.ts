@@ -703,3 +703,33 @@ describe("A step waits for a free run (Design - Several Plans)", () => {
     expect(queuedNext(back)).toEqual([post]);
   });
 });
+
+describe("A step turned away keeps what it was given (Design - Several Plans)", () => {
+  const T = "2026-12-19T10:00:00.000Z";
+  it("keeps the person's Go note", () => {
+    const plan: TaskRun = { left: [], current: { path: invite, since: T } };
+    expect(requeue(plan, invite, T, "shorter, please").left[0]).toMatchObject({
+      path: invite,
+      go: true,
+      note: "shorter, please",
+    });
+  });
+
+  it("stops waiting once every lane's next step has started", () => {
+    const back = requeue(
+      {
+        left: [],
+        current: null,
+        together: [
+          { left: [], current: { path: invite, since: T } },
+          { left: [], current: { path: post, since: T } },
+        ],
+      },
+      post,
+      T,
+    );
+    const again = stepTasks(back, [], T, 3);
+    expect(again.starts?.map((s) => s.path)).toEqual([post]);
+    expect(again.run?.queued).toBeNull();
+  });
+});

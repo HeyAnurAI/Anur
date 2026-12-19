@@ -362,6 +362,10 @@ function stepLanes(
     return stepTasks(out, threads, now, cap);
   }
   const waiting = running === 0 && after.some((l) => l.held || l.asking);
+  // Turned away earlier and every lane's next step started since: no longer waiting for a run.
+  const stillQueued =
+    !!run.queued && after.some((l) => !l.current && !l.held && !l.stopped && l.left.length > 0);
+  if (run.queued && !stillQueued) run = { ...run, queued: null };
   const changed =
     starts.length > 0 ||
     done !== before ||
@@ -516,8 +520,14 @@ export function holdAt(run: TaskRun, path: readonly string[]): TaskRun {
  * the front of its plan or lane, Go already given, and the plan waiting for a free run since
  * it first waited.
  */
-export function requeue(run: TaskRun, path: readonly string[], now: string): TaskRun {
-  const back: Step = { path: [...path], go: true };
+export function requeue(
+  run: TaskRun,
+  path: readonly string[],
+  now: string,
+  /** What the person said with Go, kept for when it starts. */
+  note?: string,
+): TaskRun {
+  const back: Step = { path: [...path], go: true, ...(note ? { note } : {}) };
   const queued = run.queued ?? now;
   if (run.together)
     return {

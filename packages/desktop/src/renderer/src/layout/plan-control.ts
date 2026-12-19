@@ -65,13 +65,20 @@ export function executeBox(
         !!r.together?.some((l) => l.left.some((x) => samePath(x.path, p))),
     );
   const steps = next.plan(o.text, o.tree, o.box).filter((s) => !queued(s.path));
-  if (steps.length === 0)
+  if (steps.length === 0) {
+    const plan = holding(mine, o.box, o.doc);
+    const waits = plan && (stuck(plan).length > 0 || !!plan.check?.length);
     return {
       plans: [...list],
-      says: [`Nothing left to run under “${o.box.at(-1) ?? ""}”: its tasks are done or under way.`],
-      focus: holding(list, o.box, o.doc)?.id ?? null,
+      says: [
+        waits
+          ? `“${o.box.at(-1) ?? ""}” waits on you: answer it in its plan's tab.`
+          : `Nothing left to run under “${o.box.at(-1) ?? ""}”: its tasks are done or under way.`,
+      ],
+      focus: plan?.id ?? holding(list, o.box, o.doc)?.id ?? null,
       changed: false,
     };
+  }
   const left: Step[] = steps.map((s) => ({
     path: s.path,
     waits: s.waits,
@@ -254,11 +261,17 @@ export function runFromHere(
   // It and every step after it in reading order, each kept waiting on a run of its own
   // that's going; it runs again even done, unless its tasks run for it.
   // A step whose run is stopping runs again, never waiting on that run (38.19).
+  const others = going(list, o.doc).filter((p) => p.id !== was?.id);
   const left = fromHere(
     next.plan(o.text, o.tree, box),
     node,
     tasksUnder(o.tree.sections, node).length > 0,
-  ).map((l) => (l.waits && stopping.some((p) => samePath(p, l.path)) ? { ...l, waits: false } : l));
+  )
+    // A step another plan holds runs there, never twice (Design - Several Plans).
+    .filter((l) => !holding(others, l.path, o.doc))
+    .map((l) =>
+      l.waits && stopping.some((p) => samePath(p, l.path)) ? { ...l, waits: false } : l,
+    );
   if (!left.length) return null;
   return {
     run: {
@@ -421,4 +434,76 @@ export function lostSteps(
 ) {
   const here = new Set(tree.sections.map((s) => key(s.path)));
   return pathsOf(run).filter((p) => !here.has(key(p)) && keptIds[key(p)]);
+}
+
+/** The window's plans with this one in place: a new plan drops the doc's ended ones. */
+export function withPlan(list: readonly TaskRun[], run: TaskRun): TaskRun[] {
+  const known = list.some((p) => p.id === run.id);
+  return known
+    ? list.map((p) => (p.id === run.id ? run : p))
+    : [...list.filter((p) => !(p.ended && p.doc === run.doc)), run];
+}
+
+/**
+ * The plan a chat belongs to: the one whose tab it is, else the running plan one of whose
+ * steps it ran, the latest first, else an ended one, for its finished checklist.
+ */
+export function chatPlan(
+  list: readonly TaskRun[],
+  on: Pick<ThreadView, "id" | "purpose" | "path">,
+  tabs: ReadonlyMap<string, string | null>,
+): TaskRun | null {
+  const byTab = list.find((p) => !!p.id && tabs.get(p.id) === on.id);
+  if (byTab) return byTab;
+  const path = on.path;
+  if (on.purpose !== "build" || !path) return null;
+  const ran = [...list].reverse().filter((p) => (p.all ?? []).some((x) => samePath(x, path)));
+  return ran.find((p) => !p.ended) ?? ran[0] ?? null;
+}
+
+/**
+ * The plan a control acts on (Retry, Skip, I did it, Go): the one whose step it names, else the
+ * plan in front if a step of its waits, else the one plan with such a step.
+ */
+export function controlPlan(
+  list: readonly TaskRun[],
+  kind: "retry" | "skip" | "done" | "go",
+  path: readonly string[] | null | undefined,
+  front: TaskRun | null,
+): TaskRun | null {
+  const asking = kind === "go" ? true : kind === "skip" ? undefined : false;
+  if (path)
+    return (
+      list.find((p) => waitingAt(p, path, asking)) ?? list.find((p) => waitingAt(p, path)) ?? null
+    );
+  if (front && waitingAt(front, null, asking)) return front;
+  const waiting = list.filter((p) => waitingAt(p, null, asking));
+  return waiting.length === 1 ? (waiting[0] ?? null) : null;
+}
+
+/**
+ * Tasks asked for right after another Execute, as an agent does for "all of these" (voice and
+ * the map's tools): they run after it. In the plan that holds the one before, else a plan of
+ * their own that waits on that one's run. Steps another plan holds are left out.
+ */
+export function executeAfter(
+  list: readonly TaskRun[],
+  steps: readonly Step[],
+  o: { id: string; doc: string; before: { path: string[]; since: string } | null },
+): TaskRun | null {
+  const mine = going(list, o.doc);
+  const fresh = steps.filter((s) => !holding(mine, s.path, o.doc));
+  if (!fresh.length) return null;
+  const all = fresh.map((s) => s.path);
+  const host = o.before ? holding(mine, o.before.path, o.doc) : null;
+  if (host) return { ...host, left: [...host.left, ...fresh], all: [...(host.all ?? []), ...all] };
+  return o.before
+    ? {
+        id: o.id,
+        left: [...fresh],
+        current: { path: o.before.path, since: o.before.since },
+        all: [o.before.path, ...all],
+        doc: o.doc,
+      }
+    : { id: o.id, left: [...fresh], current: null, all, doc: o.doc };
 }

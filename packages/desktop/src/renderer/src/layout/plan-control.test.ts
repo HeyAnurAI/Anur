@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
   adoptAdded,
+  chatPlan,
+  controlPlan,
+  executeAfter,
   executeBox,
   goNow,
   keep,
@@ -16,6 +19,7 @@ import {
   runFromHere,
   tick,
   whyHeld,
+  withPlan,
 } from "./plan-control.ts";
 import type { TaskRun } from "./task-run.ts";
 
@@ -404,5 +408,94 @@ describe("A plan kept through a restart and a rename (38.8)", () => {
       "Thank the testers",
     ]);
     expect(relocate(run, tree, ids, kept)).toBe(run);
+  });
+});
+
+describe("Several plans: which plan, and steps never twice (Design - Several Plans)", () => {
+  const p1: TaskRun = {
+    id: "p1",
+    left: [],
+    current: { path: tagline, since: T0 },
+    all: [tagline, announce],
+    doc,
+    box: ["Plan", "Launch"],
+  };
+  const ended: TaskRun = { id: "p0", left: [], current: null, all: [tagline], ended: true, doc };
+
+  it("finds a chat's plan by its tab first, then a running plan over an ended one", () => {
+    const step = { id: "c1", purpose: "build" as const, path: tagline };
+    expect(chatPlan([ended, p1], step, new Map())?.id).toBe("p1");
+    expect(chatPlan([ended, p1], step, new Map([["p0", "c1"]]))?.id).toBe("p0");
+    expect(chatPlan([p1], { id: "x", purpose: null, path: tagline }, new Map())).toBeNull();
+  });
+
+  it("acts on the plan whose step waits, not the one in front that doesn't", () => {
+    const asking: TaskRun = {
+      id: "p2",
+      left: [],
+      current: { path: thanks, since: T0 },
+      held: true,
+      asking: true,
+      doc,
+    };
+    expect(controlPlan([p1, asking], "go", null, p1)?.id).toBe("p2");
+    expect(controlPlan([p1, asking], "go", null, asking)?.id).toBe("p2");
+    expect(controlPlan([p1, { ...asking, id: "p3" }, asking], "go", null, p1)).toBeNull();
+  });
+
+  it("Run from here leaves out a step another plan holds", () => {
+    const other: TaskRun = {
+      id: "p2",
+      left: [{ path: thanks }],
+      current: null,
+      all: [thanks],
+      doc,
+      box: ["Plan", "Launch"],
+    };
+    const r = runFromHere([other], announce, {
+      id: "new",
+      doc,
+      text: DOC,
+      tree,
+      busy: () => undefined,
+    });
+    expect(r?.run.left.map((s) => s.path)).toEqual([announce]);
+  });
+
+  it("says a plan waits on the person, not that its tasks run, on Execute again", () => {
+    const held: TaskRun = {
+      ...p1,
+      held: true,
+      left: [{ path: announce }, { path: thanks }],
+      all: [tagline, announce, thanks],
+    };
+    const r = execute([held], ["Plan", "Launch"], { id: "p2" });
+    expect(r).toMatchObject({ changed: false, focus: "p1" });
+    expect(r.says).toEqual(["“Launch” waits on you: answer it in its plan's tab."]);
+  });
+
+  it("a new plan drops the doc's ended ones; a known one is replaced in place", () => {
+    expect(withPlan([ended, p1], { ...p1, id: "p9" }).map((p) => p.id)).toEqual(["p1", "p9"]);
+    expect(withPlan([ended, p1], { ...p1, held: true }).map((p) => p.held)).toEqual([
+      undefined,
+      true,
+    ]);
+  });
+
+  it("tasks asked for right after another join the plan running it", () => {
+    const launchPlan = { ...p1, box: ["Plan", "Launch"] };
+    const ship = [{ path: ["Plan", "Ship", "iOS", "Build iOS"] }];
+    const joined = executeAfter([launchPlan], ship, {
+      id: "n",
+      doc,
+      before: { path: ["Plan", "Launch"], since: T0 },
+    });
+    expect(joined).toMatchObject({ id: "p1" });
+    expect(joined?.left.map((s) => s.path.at(-1))).toEqual(["Build iOS"]);
+    const alone = executeAfter([], ship, { id: "n", doc, before: { path: tagline, since: T0 } });
+    expect(alone).toMatchObject({ id: "n", current: { path: tagline } });
+    expect(
+      executeAfter([launchPlan], [{ path: tagline }], { id: "n", doc, before: null }),
+    ).toBeNull();
   });
 });
