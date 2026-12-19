@@ -20,6 +20,7 @@ import type { Session } from "./session.ts";
 import type { Analytics, UsageEventName } from "@anur/services";
 import { pngBlob } from "./png-blob.ts";
 import { watchRelease } from "./connect-release.ts";
+import { planStore, type PlanLocks } from "./plan-store.ts";
 
 type Call = (request: never) => unknown;
 declare const __ANUR_WEB_VERSION__: string | undefined;
@@ -129,10 +130,18 @@ export function installBridge(
   const fromConnect = new Set<string>();
   /** Each agent's choices as its last chat left them, from Connect: what a new chat starts on. */
   const remembered = new Map<string, SessionOption[]>();
+  // Each doc's plan, kept in this browser (38.8).
+  const plans = planStore(
+    window.localStorage,
+    // Not on an insecure page (http on another host) or an older browser.
+    (navigator as { locks?: PlanLocks }).locks ?? null,
+  );
   const calls: Record<string, Call> = {
-    // A doc's plan kept on the Mac (38.8): the web map runs no plans yet, so it keeps none.
-    "plan:load": () => Promise.resolve({ plan: null }),
-    "plan:save": () => Promise.resolve({}),
+    "plan:load": async ({ path }: { path: string }) => ({ plan: await plans.load(path) }),
+    "plan:save": async ({ path, plan }: { path: string; plan: string | null }) => {
+      await plans.save(path, plan);
+      return {};
+    },
     // The agent's tools for a plan's check before start (38.26): the web map runs no plans yet.
     "agent:tools": () => Promise.resolve({ tools: [] }),
     // A notification's click (38.24): the tab in front, as far as a page can.
