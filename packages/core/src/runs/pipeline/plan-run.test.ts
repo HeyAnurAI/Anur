@@ -106,6 +106,7 @@ describe("Execute on a box with tasks under it (31.8)", () => {
     expect(step.earlier).toEqual([
       {
         task: invite.at(-1),
+        path: invite,
         outcome: "done",
         note: "Filed WEB-12",
         reply: "Filed it: https://linear.app/x/issue/WEB-12",
@@ -208,6 +209,56 @@ describe("the plan's checklist (38.10)", () => {
 
   it("folds to one line", () => {
     expect(planSummary("Launch", planLines(r, s, ended))).toBe("Launch · 2 of 4 · Cover needs you");
+  });
+});
+
+describe("a step that found nothing to do (2026-12-19)", () => {
+  const doc = "# Plan\n\n## Week\n\n### Reply to customers ◌\n\n### Write the brief ◌\n";
+  const reply = ["Plan", "Week", "Reply to customers"];
+  const brief = ["Plan", "Week", "Write the brief"];
+  const T = "2026-12-04T10:00:00.000Z";
+  const plan: TaskRun = {
+    left: [{ path: reply }, { path: brief }],
+    current: null,
+    all: [reply, brief],
+    box: ["Plan", "Week"],
+  };
+
+  it("counts as through, so the plan reads done though its box keeps ◌", () => {
+    const a = stepTasks(plan, [], T).run as TaskRun;
+    const none = run(reply, {
+      state: "done",
+      detail: "",
+      ask: null,
+      outcome: { kind: "nothing", note: "No customer emails.", send: null },
+    });
+    const b = stepTasks(a, [none], T).run as TaskRun;
+    expect(b.done?.[0]).toMatchObject({ path: reply, outcome: "nothing" });
+    const wrote = run(brief, {
+      state: "done",
+      detail: "",
+      ask: null,
+      outcome: { kind: "done", note: "Wrote it.", send: null },
+    });
+    const end = stepTasks(b, [none, wrote], T).run as TaskRun;
+    expect(end.ended).toBe(true);
+    // The brief's ✅ as its run writes it; the reply's box still ◌.
+    const after = buildSectionTree(doc.replace("brief ◌", "brief ✅"), {
+      fileName: "Plan.md",
+    }).sections;
+    const lines = planLines(end, after, [none, wrote]);
+    expect(lines.map((l) => l.state)).toEqual(["done", "done"]);
+    expect(planSummary("Week", lines)).toBe("Week · 2 of 2 · done");
+  });
+
+  it("a skipped step still reads skipped", () => {
+    const a = stepTasks(plan, [], T).run as TaskRun;
+    const held = { ...a, held: true };
+    const skipped = passStep(held, "skipped", "", reply);
+    const after = buildSectionTree(doc.replace("customers ◌", "customers ❌"), {
+      fileName: "Plan.md",
+    }).sections;
+    expect(planLines(skipped, after, [])[0]?.state).toBe("skipped");
   });
 });
 

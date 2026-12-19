@@ -22,6 +22,8 @@ export type RunKind = Purpose | "plan" | "ask" | "chat";
 export type EarlierStep = {
   /** The task's box. */
   task: string;
+  /** Its box's path, for the plan's checklist; plans kept before 2026-12-19 have none. */
+  path?: string[];
   /** How it ended, as its run reported it; null when it didn't say. */
   outcome: string | null;
   /** Its report's line on what it did. */
