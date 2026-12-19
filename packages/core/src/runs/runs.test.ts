@@ -44,8 +44,12 @@ describe("runs, shared by the Mac and the web map", () => {
   it("maps each outcome to a state and a status", () => {
     expect(statusAfterRun("done", null)).toBe("done");
     expect(statusAfterRun("blocked", "pending")).toBe("blocked");
-    expect(statusAfterRun("nothing", "pending")).toBe("pending");
-    expect(statusAfterRun("needs_you", "pending")).toBe("in_progress");
+    // The status is the one place a run's result shows (2026-12-19).
+    expect(statusAfterRun("nothing", "pending")).toBe("done");
+    // An empty task with nothing to do was asked nothing: left as it was (31.16).
+    expect(statusAfterRun("nothing", "pending", true)).toBe("pending");
+    expect(statusAfterRun("done", "pending", true)).toBe("done");
+    expect(statusAfterRun("needs_you", "pending")).toBe("blocked");
     expect(statusAfterRun("partial", null)).toBe("in_progress");
     expect(outcomeState({ kind: "needs_you", note: "", send: "the draft" }, "").state).toBe(
       "needs",

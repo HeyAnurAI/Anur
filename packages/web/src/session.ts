@@ -320,6 +320,8 @@ export function createSession(
   const broke = new Set<string>();
   /** A box's status before its run, which a run with nothing to do leaves as it was. */
   const beforeRun = new Map<string, SectionStatus | null>();
+  /** Runs started on a task with no text and nothing under it (31.16). */
+  const emptyRun = new Set<string>();
   let released = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -677,9 +679,11 @@ export function createSession(
     // An Execute's task says how it went (31.6, 31.16), from its report when it made one.
     if (thread?.purpose === "build") {
       const before = beforeRun.get(id) ?? null;
+      const empty = emptyRun.has(id);
       beforeRun.delete(id);
+      emptyRun.delete(id);
       const reported = thread.outcome?.turn === turn.id ? thread.outcome : null;
-      if (reported) setStatus(thread.box, next.after(reported.kind, before).status);
+      if (reported) setStatus(thread.box, next.after(reported.kind, before, empty).status);
       else if (how === "error" && !limited(thread, turn.id)) setStatus(thread.box, "blocked");
       // Stopped, or a usage limit, which isn't blocked (38.25): back to how it was before the run.
       else if (how !== "done") setStatus(thread.box, before);
@@ -1099,7 +1103,13 @@ export function createSession(
     say(id, { kind: "message", turn: turn.id, role: "person", text: shownText });
     // An Execute's task is in progress while it runs (31.6).
     if (thread.purpose === "build") {
-      if (!beforeRun.has(id)) beforeRun.set(id, statusOf(thread.box));
+      if (!beforeRun.has(id)) {
+        beforeRun.set(id, statusOf(thread.box));
+        const at = boxes.findIndex((b) => b.id === thread.box);
+        const node = at > 0 ? tree?.sections[at] : undefined;
+        if (node && tree && next.empty(text, tree, node)) emptyRun.add(id);
+        else emptyRun.delete(id);
+      }
       setStatus(thread.box, "in_progress");
     }
     saveNow();

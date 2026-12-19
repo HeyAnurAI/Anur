@@ -35,7 +35,10 @@ export type PlanStep = {
 export const RUNS_AT_ONCE = 3;
 
 export type RunNext = {
-  after(outcome: RunOutcome["kind"], before: SectionStatus | null): NextStep;
+  /** `empty`: the task has no text and nothing under it (`next.empty`). */
+  after(outcome: RunOutcome["kind"], before: SectionStatus | null, empty?: boolean): NextStep;
+  /** A task with no text of its own and nothing under it: a run there was asked nothing. */
+  empty(text: string, tree: SectionTree, node: SectionNode): boolean;
   /**
    * Whether a plan's next task runs after this one ended (31.8): it stops at one
    * waiting on the person, blocked, failed or stopped, so none runs past it.
@@ -132,15 +135,19 @@ function planSteps(
 }
 
 export const next: RunNext = {
-  after: (outcome, before) => ({ status: statusAfterRun(outcome, before), then: { kind: "wait" } }),
+  after: (outcome, before, empty = false) => ({
+    status: statusAfterRun(outcome, before, empty),
+    then: { kind: "wait" },
+  }),
+  // Anur's own result line ("Blocked 19 Dec: …") is no text the person asked with.
+  empty: (text, tree, node) =>
+    node.children.length === 0 &&
+    sectionText(text, tree, node)
+      .split("\n")
+      .every((l) => !l.trim() || RESULT_LINE.test(l.trim())),
+  // Only a step that ends ✅ lets the plan go on; partly done holds it too (2026-12-19).
   goesOn: ({ state, outcome }) =>
-    !(
-      outcome?.kind === "needs_you" ||
-      outcome?.kind === "blocked" ||
-      state === "failed" ||
-      state === "stopped" ||
-      (!outcome && state === "needs")
-    ),
+    outcome ? outcome.kind === "done" || outcome.kind === "nothing" : state === "done",
   plan: (text, tree, box) => planSteps(text, tree, box, false),
   order: (text, tree, box) => {
     const out = new Map<number, number>();

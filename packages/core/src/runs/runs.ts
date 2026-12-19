@@ -181,19 +181,21 @@ export function outcomeState(
 }
 
 /**
- * The status a run leaves on its box, the field a person sets by hand: done ✅,
- * blocked ⛔, nothing to do left as it was, anything else still ◐.
+ * The status a run leaves on its box, the one place its result shows (2026-12-19): done or
+ * nothing to do ✅, needs the person or blocked ⛔, partly done still ◐. An empty task with
+ * nothing to do is left as it was: nothing was asked, so nothing is done (31.16).
  */
 export function statusAfterRun(
   outcome: RunOutcome["kind"],
   before: SectionStatus | null,
+  empty = false,
 ): SectionStatus | null {
-  return outcome === "done"
-    ? "done"
-    : outcome === "blocked"
-      ? "blocked"
-      : outcome === "nothing"
-        ? before
+  return outcome === "nothing" && empty
+    ? before
+    : outcome === "done" || outcome === "nothing"
+      ? "done"
+      : outcome === "blocked" || outcome === "needs_you"
+        ? "blocked"
         : "in_progress";
 }
 

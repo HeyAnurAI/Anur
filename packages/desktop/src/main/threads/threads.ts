@@ -2305,6 +2305,8 @@ export class Threads {
   /** A prompt waiting on the person in each thread (a plan to approve, a question), for its map box. */
   /** A box's status as an Execute on it began, by thread: what "nothing to do" goes back to. */
   private readonly beforeRun = new Map<string, SectionStatus | null>();
+  /** Runs started on a task with no text and nothing under it (31.16). */
+  private readonly emptyRun = new Set<string>();
   private readonly asking = new Map<string, { request: string; option: string }>();
 
   /** Whether any thread is working, or waiting on the person, so nothing should restart under it. */
@@ -4171,18 +4173,23 @@ export class Threads {
       if (phase === "start") {
         const at = await this.d.locate(rel, text);
         const index = at ? at.ids.indexOf(begun.section) : -1;
-        this.beforeRun.set(thread, (index > 0 && at?.tree.sections[index]?.marks?.status) || null);
+        const node = index > 0 ? at?.tree.sections[index] : undefined;
+        this.beforeRun.set(thread, node?.marks?.status || null);
+        if (at && node && next.empty(text, at.tree, node)) this.emptyRun.add(thread);
+        else this.emptyRun.delete(thread);
       }
       // How the run ended, as its agent reported it (31.6, 31.16): the status says that.
       const reported = phase === "end" ? outcomeOf(lines) : null;
       if (reported) {
         const before = this.beforeRun.get(thread) ?? null;
+        const empty = this.emptyRun.has(thread);
         this.beforeRun.delete(thread);
+        this.emptyRun.delete(thread);
         await this.setRunStatus(
           rel,
           text,
           begun.section,
-          next.after(reported.kind, before).status,
+          next.after(reported.kind, before, empty).status,
           next.result(reported, new Date()),
         );
         return;
