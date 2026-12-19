@@ -316,7 +316,7 @@ describe("the video plugin's panel", () => {
     const n = needs();
     const p = activate(h.ctx, { needs: n, base });
     await vi.waitFor(() => {
-      expect(h.buttons()).toEqual(["Make video"]);
+      expect(h.buttons()).toEqual(["Generate video"]);
     });
     // The page is named on the page itself: the panel says only what a video of it costs.
     await vi.waitFor(() => {
@@ -336,11 +336,11 @@ describe("the video plugin's panel", () => {
       "Onboarding Plan.mp4",
       "Onboarding Plan.vtt",
     ]);
-    expect(h.buttons()).toEqual(["Show in Finder", "Make again"]);
+    expect(h.buttons()).toEqual(["Show in Finder", "Generate again"]);
     const media = h.last().find((x) => x.type === "media");
     await p.actions?.reveal?.();
     expect(h.runs).toEqual([["open", "-R", media?.type === "media" ? media.file : ""]]);
-    // Make again renders the saved script, asking the agent nothing.
+    // Generate again renders the saved script, asking the agent nothing.
     await p.actions?.again?.();
     await vi.waitFor(() => {
       expect(h.statuses.filter((s) => s === null).length).toBe(2);
@@ -386,7 +386,7 @@ describe("the video plugin's panel", () => {
         expect(h.statuses.at(-1)).toMatch(at === "voicing" ? /voicing 1 of 2/ : /drawing/);
       });
       await p.actions?.stop?.();
-      expect(h.buttons()).toEqual(["Make video"]);
+      expect(h.buttons()).toEqual(["Generate video"]);
       release();
       await new Promise((r) => setTimeout(r, 20));
       expect(files(path.join(base, "Team Space"))).toEqual([]);
@@ -426,18 +426,19 @@ describe("the video plugin's panel", () => {
     });
     await p.actions?.make?.();
     h.setPage(null);
-    expect(h.texts()).toEqual(["Onboarding Plan"]);
+    expect(h.texts()).toEqual(["Generating video"]);
     expect(h.buttons()).toEqual(["Stop"]);
     release();
     await vi.waitFor(() => {
       expect(h.has("media")).toBe(true);
     });
     h.setPage({ path: "Pricing.md", read: () => Promise.resolve("") });
-    expect(h.buttons()).toEqual(["Make video"]);
+    expect(h.buttons()).toEqual(["Generate video"]);
     const list = h.last().find((x) => x.type === "list");
     const row = list?.type === "list" ? list.rows[0]?.id : undefined;
     await p.actions?.open?.(row);
-    expect(h.texts()).toEqual(["Onboarding Plan"]);
+    // The opened video shows with no title: its row in the list names it.
+    expect(h.texts()).toEqual([]);
     expect(h.last().find((x) => x.type === "media")).toMatchObject({
       file: row,
       label: "The first five minutes",

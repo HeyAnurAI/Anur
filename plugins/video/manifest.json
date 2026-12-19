@@ -1,7 +1,7 @@
 {
   "id": "video",
   "name": "Video",
-  "what": "Make a short video that explains the page in front: its idea, its parts and how they fit, voiced by Anur.",
+  "what": "Generate a short video that explains the page in front: its idea, its parts and how they fit, voiced by Anur.",
   "version": "0.1.0",
   "apiVersion": 4,
   "kind": "standard",

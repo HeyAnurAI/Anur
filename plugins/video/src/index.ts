@@ -140,7 +140,7 @@ export function activate(
       .filter((m) => m.file.length <= 400)
       .slice(0, 100)
       .map((m) => ({ id: m.file, label: cut(m.label, 120), detail: m.detail }));
-    return rows.length ? [{ type: "list", title: "Made before", action: "open", rows }] : [];
+    return rows.length ? [{ type: "list", title: "Earlier videos", action: "open", rows }] : [];
   };
 
   const status = () => {
@@ -180,7 +180,7 @@ export function activate(
             ? v.drawn * 0.4
             : 0;
       pieces.push(
-        { type: "text", label: "Making a video of", value: cut(v.page, 400) },
+        { type: "text", value: "Generating video" },
         {
           type: "steps",
           steps,
@@ -199,13 +199,12 @@ export function activate(
     if (view.at === "done") {
       pieces.push(
         ...noteRows(),
-        { type: "text", label: "Video of", value: cut(view.page, 400) },
         { type: "media", kind: "video", file: view.file, label: cut(view.title, 80) },
         {
           type: "buttons",
           buttons: [
             { action: "reveal", label: "Show in Finder" },
-            { action: "again", label: "Make again" },
+            { action: "again", label: "Generate again" },
           ],
         },
         ...list(),
@@ -223,7 +222,7 @@ export function activate(
         : null;
     pieces.push(
       ...noteRows(),
-      ...(page ? [] : [{ type: "text" as const, value: "Open a page to make a video of it." }]),
+      ...(page ? [] : [{ type: "text" as const, value: "Open a page to generate a video of it." }]),
       { type: "setting", key: "length" },
       { type: "setting", key: "narration", needs: "voice" },
       ...cant.map((c): PanelPiece => ({ type: "text", value: c })),
@@ -231,7 +230,7 @@ export function activate(
         ? [
             {
               type: "buttons" as const,
-              buttons: [{ action: "make", label: "Make video", primary: true }],
+              buttons: [{ action: "make", label: "Generate video", primary: true }],
             },
             ...(tokens ? [{ type: "text" as const, value: tokens }] : []),
           ]
@@ -334,7 +333,9 @@ export function activate(
           const wav = await speak(beat.say);
           stopped();
           if (!wav)
-            throw new Said("Anur's voice went off while voicing. Turn it on and make it again.");
+            throw new Said(
+              "Anur's voice went off while voicing. Turn it on and generate it again.",
+            );
           const line = trimQuiet(wav);
           wavs.push([line]);
           lengths.push(spread(beat.chunks, wavSeconds(line)));
@@ -374,7 +375,7 @@ export function activate(
       stopped();
       const stem =
         "script" in from ? from.out.replace(/\.mp4$/, "") : newVideoPath(folder, from.page.path);
-      // The video last, so "Made before" never lists one without its script.
+      // The video last, so "Earlier videos" never lists one without its script.
       await rename(files.json, `${stem}.json`);
       await rename(files.vtt, `${stem}.vtt`);
       await rename(files.mp4, `${stem}.mp4`);
@@ -383,7 +384,8 @@ export function activate(
       if (mine() && !signal.aborted) {
         view = before.at === "done" ? before : { at: "ready" };
         const message = e instanceof Error ? e.message : String(e);
-        notes = e instanceof Said ? message.split("\n") : [`Couldn't make the video: ${message}`];
+        notes =
+          e instanceof Said ? message.split("\n") : [`Couldn't generate the video: ${message}`];
       }
     } finally {
       if (temp) await rm(temp, { recursive: true, force: true });
@@ -433,7 +435,7 @@ export function activate(
           .catch(() => null);
         const checked = checkScript(raw, { text: "", seconds: Infinity });
         if (!checked.ok) {
-          notes = ["This video's script is gone or broken, so it can't be made again."];
+          notes = ["This video's script is gone or broken, so it can't be generated again."];
           draw();
           return undefined;
         }
