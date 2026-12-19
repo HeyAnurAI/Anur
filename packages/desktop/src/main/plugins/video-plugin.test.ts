@@ -318,7 +318,10 @@ describe("the video plugin's panel", () => {
     await vi.waitFor(() => {
       expect(h.buttons()).toEqual(["Make video"]);
     });
-    expect(h.texts()).toEqual(["Onboarding Plan"]);
+    // The page is named on the page itself: the panel says only what a video of it costs.
+    await vi.waitFor(() => {
+      expect(h.texts()).toEqual(["About 1,500 tokens"]);
+    });
     await p.actions?.make?.();
     await vi.waitFor(() => {
       expect(h.has("media")).toBe(true);

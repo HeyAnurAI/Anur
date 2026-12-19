@@ -24,7 +24,7 @@ import {
   wavSeconds,
   type Timeline,
 } from "./narration.ts";
-import { readAnswer, scriptPrompt } from "./propose.ts";
+import { estimateTokens, readAnswer, scriptPrompt } from "./propose.ts";
 import { kitMissing, renderWithKit } from "./render.ts";
 import { registerKinds } from "./scenes.ts";
 import { checkScript, type Script } from "./script.ts";
@@ -120,6 +120,8 @@ export function activate(
   let notes: string[] = [];
   let made: Made[] = [];
   let job: AbortController | null = null;
+  /** The page in front's size in characters, read once per page, for the token estimate. */
+  let size: { path: string; chars: number } | null = null;
 
   const narrationOn = () => ctx.setting<boolean>("narration");
   const missing = () => {
@@ -213,11 +215,15 @@ export function activate(
     }
     const page = ctx.page();
     const cant = missing();
+    const seconds = Number(ctx.setting<string>("length")) || 15;
+    // The page is named on the page itself; the panel says only what a video of it costs.
+    const tokens =
+      page && size?.path === page.path
+        ? `About ${estimateTokens(size.chars, seconds).toLocaleString("en-US")} tokens`
+        : null;
     pieces.push(
       ...noteRows(),
-      page
-        ? { type: "text", label: "Of the page in front", value: cut(pageName(page.path), 400) }
-        : { type: "text", value: "Open a page to make a video of it." },
+      ...(page ? [] : [{ type: "text" as const, value: "Open a page to make a video of it." }]),
       { type: "setting", key: "length" },
       { type: "setting", key: "narration", needs: "voice" },
       ...cant.map((c): PanelPiece => ({ type: "text", value: c })),
@@ -227,6 +233,7 @@ export function activate(
               type: "buttons" as const,
               buttons: [{ action: "make", label: "Make video", primary: true }],
             },
+            ...(tokens ? [{ type: "text" as const, value: tokens }] : []),
           ]
         : []),
       ...list(),
@@ -234,9 +241,23 @@ export function activate(
     ctx.panel(pieces);
   }
 
+  /** Reads how long the page in front is, once, so the estimate can be shown. */
+  async function measure() {
+    const page = ctx.page();
+    if (!page || size?.path === page.path) return;
+    const chars = await page.read().then(
+      (t) => t.length,
+      () => null,
+    );
+    if (chars === null || ctx.page()?.path !== page.path) return;
+    size = { path: page.path, chars };
+    if (view.at === "ready") draw();
+  }
+
   async function refresh() {
     made = await madeBefore(folder);
     draw();
+    await measure();
   }
 
   /** The agent's script, asked again once with what was wrong. */
@@ -392,6 +413,7 @@ export function activate(
     view = { at: "ready" };
     notes = [];
     draw();
+    void measure();
   });
   void refresh();
 

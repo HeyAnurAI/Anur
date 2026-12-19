@@ -79,3 +79,16 @@ describe("the video's scene kinds", () => {
     expect(readAnswer(null)).toBeNull();
   });
 });
+
+describe("what a video costs", () => {
+  it("grows with the doc and with the length, to the nearest 500 tokens", async () => {
+    const { estimateTokens, MAX_DOC_CHARS } =
+      await import("../../../../../plugins/video/src/propose.ts");
+    const short = estimateTokens(1_000, 15);
+    expect(short % 500).toBe(0);
+    expect(estimateTokens(40_000, 15)).toBeGreaterThan(short + 9_000);
+    expect(estimateTokens(40_000, 180)).toBeGreaterThan(estimateTokens(40_000, 15) + 4_000);
+    // Past what is sent, a longer doc costs no more.
+    expect(estimateTokens(MAX_DOC_CHARS * 3, 60)).toBe(estimateTokens(MAX_DOC_CHARS, 60));
+  });
+});
