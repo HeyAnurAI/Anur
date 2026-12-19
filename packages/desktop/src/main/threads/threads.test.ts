@@ -3858,6 +3858,21 @@ describe("marks an agent sets from the person's terminal", () => {
     expect(outline).toContain("owner: Sam, priority: one-thing]");
   });
 
+  it("rolls a parent task up when an agent marks the tasks under it (38.16)", async () => {
+    const { threads: t, folder } = await setup();
+    const doc = "# Plan\n\n## Hire ◌\n\n### Post ◌\n\n### Ask Sam ◌\n";
+    const file = path.join(folder, "plan.md");
+    await writeFile(file, doc);
+    await t.marksOf("plan.md", doc, [{ section: "Post", status: "done" }]);
+    expect(await readFile(file, "utf8")).toContain("## Hire ◐");
+    await t.marksOf("plan.md", await readFile(file, "utf8"), [
+      { section: "Ask Sam", status: "done" },
+    ]);
+    expect(await readFile(file, "utf8")).toBe(
+      "# Plan\n\n## Hire ✅\n\n### Post ✅\n\n### Ask Sam ✅\n",
+    );
+  });
+
   it("leaves a mark that's left out, and clears one given as null", async () => {
     const { threads: t, folder } = await setup();
     const file = path.join(folder, "plan.md");

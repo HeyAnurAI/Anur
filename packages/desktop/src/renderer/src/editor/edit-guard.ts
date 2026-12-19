@@ -245,6 +245,8 @@ const SKIPPED = [
   "input.format",
   // A run's result line (38.13): Anur's own, never the person's typing.
   "input.result",
+  // A parent's status following the tasks under it (38.16).
+  "input.rollup",
   "input.complete",
   "input.table",
   "input.chip",

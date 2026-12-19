@@ -3,6 +3,8 @@ import path from "node:path";
 import {
   buildSectionTree,
   marksEdit,
+  rolledUp,
+  statusChanged,
   withIssueMarks,
   type IssueMarks,
   type MarksPatch,
@@ -40,6 +42,8 @@ export async function writeHeadingMarks(
   rel: string,
   locate: (rel: string, text: string) => Promise<{ ids: readonly string[] } | null>,
   changes: readonly { id: string; patch: MarksPatch }[],
+  /** False for marks only moved, as from `.anur` into the file: nothing was set by anyone. */
+  rollUps = true,
 ): Promise<{ text: string | null; before: string | null; done: boolean[] }> {
   const file = path.join(folder, rel);
   const none = { text: null, before: null, done: changes.map(() => false) };
@@ -67,6 +71,10 @@ export async function writeHeadingMarks(
     const edit = marksEdit(text, s, patch);
     if (edit) text = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
   }
+  // The parents of the tasks whose status changed follow them (38.16).
+  const name = { fileName: path.basename(rel) };
+  const after = buildSectionTree(text, name);
+  if (rollUps) text = rolledUp(text, after, statusChanged(buildSectionTree(doc.text, name), after));
   if (text === doc.text) return { text: null, before: doc.text, done };
   await writeFileAtomic(file, encodeDoc(text, doc));
   return { text, before: doc.text, done };
@@ -94,7 +102,13 @@ export async function writeIssueMarks(
   }
   const doc = decodeDoc(bytes);
   if (doc.mode !== "editable") return { text: null, before: null };
-  const text = withIssueMarks(doc.text, path.basename(rel), patches);
+  const linked = withIssueMarks(doc.text, path.basename(rel), patches);
+  // Parent tasks follow the tasks under them (38.16); a linked parent stays its issue's.
+  const name = { fileName: path.basename(rel) };
+  const after = linked === doc.text ? null : buildSectionTree(linked, name);
+  const text = after
+    ? rolledUp(linked, after, statusChanged(buildSectionTree(doc.text, name), after))
+    : linked;
   if (text === doc.text) return { text: null, before: doc.text };
   await writeFileAtomic(file, encodeDoc(text, doc));
   return { text, before: doc.text };

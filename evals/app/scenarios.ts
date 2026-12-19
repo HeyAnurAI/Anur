@@ -264,6 +264,94 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "roll-up",
+    about:
+      "A parent task follows the tasks under it as a person marks them with the keys: ◐ once one is done, ✅ when all are (38.16)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch\n\n## Hire a designer ◌\n\n### Write the job post ◌\n\n### Ask Sam for referrals ◌\n",
+      },
+    },
+    async run(s, check) {
+      const until = async (has: string) => {
+        for (let n = 0; n < 20 && !(await s.file()).includes(has); n++)
+          await s.win.waitForTimeout(250);
+        return s.file();
+      };
+      await s.select("Write the job post");
+      await s.keys("Meta+s");
+      await s.keys("3");
+      const one = await until("## Hire a designer ◐");
+      check(
+        "one-done",
+        one.includes("## Hire a designer ◐"),
+        "One done: the parent is in progress",
+        one,
+      );
+      await s.select("Ask Sam for referrals");
+      await s.keys("Meta+s");
+      await s.keys("3");
+      const both = await until("## Hire a designer ✅");
+      check(
+        "all-done",
+        both.includes("## Hire a designer ✅"),
+        "Both done: the parent is done",
+        both,
+      );
+      await s.keys("Meta+z");
+      const back = await until("## Hire a designer ◐");
+      check(
+        "undo",
+        back.includes("## Hire a designer ◐") && back.includes("Ask Sam for referrals ◌"),
+        "⌘Z takes the second back, and the parent with it",
+        back,
+      );
+      await s.keys("Meta+z");
+      const start = await until("## Hire a designer ◌");
+      check(
+        "undo-first",
+        start.includes("## Hire a designer ◌") && start.includes("Write the job post ◌"),
+        "⌘Z again takes the first back, and the parent is as it was",
+        start,
+      );
+      // A parent marked by hand keeps what it was set to.
+      await s.select("Hire a designer");
+      await s.keys("Meta+s");
+      await s.keys("3");
+      const own = await until("## Hire a designer ✅");
+      check(
+        "by-hand",
+        own.includes("## Hire a designer ✅"),
+        "A parent set ✅ by hand stays ✅",
+        own,
+      );
+      // Set ⛔ by hand, a task under it moves it, and ⌘Z brings the ⛔ back exactly.
+      await s.keys("Meta+s");
+      await s.keys("4");
+      await until("## Hire a designer ⛔");
+      await s.select("Write the job post");
+      await s.keys("Meta+s");
+      await s.keys("2");
+      const moved = await until("## Hire a designer ◐");
+      check(
+        "moved",
+        moved.includes("## Hire a designer ◐"),
+        "A task under it in progress moves the parent",
+        moved,
+      );
+      await s.keys("Meta+z");
+      const kept = await until("## Hire a designer ⛔");
+      check(
+        "undo-hand",
+        kept.includes("## Hire a designer ⛔") && kept.includes("Write the job post ◌"),
+        "⌘Z brings back the ⛔ set by hand, not a worked-out status",
+        kept,
+      );
+    },
+  },
+  {
     name: "status-sign",
     about:
       "In progress is written ◐ (38.29), set from the keys as a person sets it; a task written 🚧 before still shows as in progress, its line untouched",

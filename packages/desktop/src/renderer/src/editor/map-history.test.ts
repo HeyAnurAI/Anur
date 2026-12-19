@@ -45,7 +45,8 @@ describe("one history for the page and the map", () => {
     expect(p.text()).toBe("# Plan\n");
     expect(p.applied).toHaveLength(1);
     undoStep(p.view);
-    expect(p.applied.at(-1)).toEqual(mark(null, "done"));
+    // The undo carries the record of the parents it rolled, shared with the step (38.16).
+    expect(p.applied.at(-1)).toMatchObject({ ...mark(null, "done"), back: true });
   });
 
   it("redoes a mark as it was set", () => {

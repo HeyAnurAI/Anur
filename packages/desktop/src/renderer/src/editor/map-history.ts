@@ -6,7 +6,7 @@
  */
 import { history, historyField, invertedEffects, redo, undo } from "@codemirror/commands";
 import { EditorState, StateEffect, Transaction, type Extension } from "@codemirror/state";
-import { buildSectionTree, marksEdit } from "@anur/core";
+import { buildSectionTree, marksEdit, rollUp } from "@anur/core";
 import { EditorView } from "@codemirror/view";
 import { anur } from "../bridge.ts";
 import { saveWidths } from "./table/widths-save.ts";
@@ -21,6 +21,13 @@ export type MapStep =
       kind: "marks";
       path: string;
       items: readonly { id: string; before: MarkValues; after: MarkValues }[];
+      /**
+       * The parent tasks that rolled up with it (38.16), worked out once when it's first done
+       * and shared with its undo and redo, which put each back as it was.
+       */
+      rolled?: { items: { id: string; before: MarkValues; after: MarkValues }[] | null };
+      /** This is the undo of the step that set `rolled`: its parents go back to `before`. */
+      back?: boolean;
     }
   | {
       kind: "places";
@@ -41,8 +48,17 @@ export const mapStep = StateEffect.define<MapStep>();
 
 /** The step that takes `s` back. */
 export function invertStep(s: MapStep): MapStep {
-  if (s.kind === "marks")
-    return { ...s, items: s.items.map((i) => ({ id: i.id, before: i.after, after: i.before })) };
+  if (s.kind === "marks") {
+    // One record of its parents, shared with the step it undoes (38.16).
+    const rolled = s.rolled ?? { items: null };
+    (s as { rolled?: typeof rolled }).rolled = rolled;
+    return {
+      ...s,
+      items: s.items.map((i) => ({ id: i.id, before: i.after, after: i.before })),
+      rolled,
+      back: !s.back,
+    };
+  }
   if (s.kind === "widths") return { ...s, before: s.after, after: s.before };
   return { ...s, before: s.after, after: s.before, why: "undo" };
 }
@@ -63,9 +79,43 @@ function writeMarks(view: EditorView, step: Extract<MapStep, { kind: "marks" }>)
     const sections = buildSectionTree(text, {
       fileName: step.path.split("/").pop() ?? step.path,
     }).sections;
-    const changes = step.items.flatMap((it) => {
-      const s = sections[ids.indexOf(it.id)];
-      const edit = s && s.index > 0 ? marksEdit(text, s, it.after) : null;
+    // The parent tasks of those whose status this sets follow them (38.16): worked out the
+    // first time, then replayed by its undo and redo, so each goes back exactly. A parent set
+    // here keeps what it was set to.
+    const rolled = step.rolled ?? { items: null };
+    (step as { rolled?: typeof rolled }).rolled = rolled;
+    if (rolled.items === null) {
+      const changed = step.items.flatMap((it) =>
+        "status" in it.after && ids.indexOf(it.id) > 0 ? [ids.indexOf(it.id)] : [],
+      );
+      const set = new Map(step.items.map((it) => [ids.indexOf(it.id), it.after] as const));
+      const after = buildSectionTree(
+        sections.reduceRight((t, s) => {
+          const patch = set.get(s.index);
+          const e = patch && s.index > 0 ? marksEdit(t, s, patch) : null;
+          return e ? t.slice(0, e.from) + e.insert + t.slice(e.to) : t;
+        }, text),
+        { fileName: step.path.split("/").pop() ?? step.path },
+      );
+      const known = new Set(step.items.map((it) => it.id));
+      const ups = changed.length ? rollUp(after, changed) : [];
+      // Recorded as the first-done step sees them, so its undo reads them the other way round.
+      rolled.items = ups.flatMap((u) => {
+        const id = ids[u.index];
+        if (!id || known.has(id)) return [];
+        const was = { status: u.before };
+        const now = { status: u.after };
+        return [step.back ? { id, before: now, after: was } : { id, before: was, after: now }];
+      });
+    }
+    const parents = rolled.items.map((p) => (step.back ? p.before : p.after));
+    const parentIds = rolled.items.map((p) => p.id);
+    const changes = [
+      ...step.items.map((it) => ({ id: it.id, patch: it.after })),
+      ...parentIds.map((id, i) => ({ id, patch: parents[i] ?? {} })),
+    ].flatMap(({ id, patch }) => {
+      const s = sections[ids.indexOf(id)];
+      const edit = s && s.index > 0 ? marksEdit(text, s, patch) : null;
       return edit ? [edit] : [];
     });
     if (changes.length)

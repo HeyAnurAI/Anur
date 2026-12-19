@@ -7,6 +7,10 @@ import {
   buildSectionTree,
   defaultIcon,
   marksEdit,
+  rollUp,
+  rollUpEdits,
+  rolledUp,
+  statusChanged,
   withIssueMarks,
   type IssueMarks,
   next,
@@ -506,6 +510,16 @@ export function createSession(
       annotations: Transaction.addToHistory.of(false),
       userEvent: "input.marks",
     });
+    // Its parent tasks follow it (38.16), as on the Mac.
+    const text = view.state.doc.toString();
+    const tree = buildSectionTree(text, { fileName: FILE });
+    const ups = rollUpEdits(text, tree, rollUp(tree, [at]));
+    if (ups.length)
+      view.dispatch({
+        changes: ups,
+        annotations: Transaction.addToHistory.of(false),
+        userEvent: "input.rollup",
+      });
     window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: FILE } }));
   }
 
@@ -516,8 +530,15 @@ export function createSession(
   function writeIssueMarks(patches: ReadonlyMap<string, IssueMarks>): boolean {
     if (!view) return false;
     const text = view.state.doc.toString();
-    const next = withIssueMarks(text, FILE, patches);
-    if (next === text) return false;
+    const linked = withIssueMarks(text, FILE, patches);
+    if (linked === text) return false;
+    // The parents of the headings whose status their issue moved follow them (38.16).
+    const after = buildSectionTree(linked, { fileName: FILE });
+    const next = rolledUp(
+      linked,
+      after,
+      statusChanged(buildSectionTree(text, { fileName: FILE }), after),
+    );
     // Only the span that differs, so the cursor and the rest of the text stay put.
     let from = 0;
     while (from < text.length && text[from] === next[from]) from++;
