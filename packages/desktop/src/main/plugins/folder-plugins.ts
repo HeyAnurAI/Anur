@@ -139,10 +139,21 @@ export function pluginRequests(h: {
         items: [...(now?.entries() ?? [])].map(([plugin, status]) => ({ plugin, status })),
       };
     },
-    "plugin:action": async ({ id, action }, client) => {
+    "plugin:action": async ({ id, action, arg }, client) => {
       const folder = h.folderOf(client);
       if (!folder) return { message: "Open a folder first." };
-      return { message: await h.plugins().action(folder.path, id, action) };
+      return { message: await h.plugins().action(folder.path, id, action, arg) };
+    },
+    "plugin:panels": (_, client) => {
+      const folder = h.folderOf(client);
+      return { items: folder ? h.plugins().panelsIn(folder.path) : [] };
+    },
+    "plugin:media": async ({ id, file }, client) => {
+      const folder = h.folderOf(client);
+      const got = folder ? await h.plugins().media(folder.path, id, file) : null;
+      if (!got || "error" in got)
+        return { kind: "none", reason: got?.error ?? "Open a folder first." };
+      return { kind: "media", ...got };
     },
     "plugin:settings": async ({ id }, client) => {
       const folder = h.folderOf(client);

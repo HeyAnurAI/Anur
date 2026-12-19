@@ -52,6 +52,9 @@ function open(folder: string, name: string, values: Record<string, string | bool
     },
     run: runWith(() => Promise.resolve(process.env.PATH ?? "")),
     status: (s) => statuses.push(s),
+    panel: () => undefined,
+    page: () => null,
+    onPage: () => () => undefined,
     notify: () => undefined,
     every: (_ms, fn) => {
       timers.push(fn);
@@ -624,6 +627,9 @@ describe("the Git plugin", () => {
       setSetting: () => Promise.resolve(),
       run: runWith(() => Promise.resolve(process.env.PATH ?? "")),
       status: (s) => statuses.push(s),
+      panel: () => undefined,
+      page: () => null,
+      onPage: () => () => undefined,
       notify: () => undefined,
       every: () => () => undefined,
       onQuit: () => undefined,

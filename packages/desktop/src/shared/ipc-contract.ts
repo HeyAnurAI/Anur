@@ -600,6 +600,58 @@ const PluginStatusSchema = z.object({
 });
 export type PluginStatusView = z.infer<typeof PluginStatusSchema>;
 
+/** One piece of a plugin's panel, as the window draws it (core's `PanelPiece`, its settings filled in). */
+const PluginPanelPiece = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), label: z.string().optional(), value: z.string() }),
+  z.object({
+    type: z.literal("setting"),
+    key: z.string(),
+    kind: z.enum(["toggle", "choice", "text"]),
+    label: z.string(),
+    detail: z.string().optional(),
+    choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+    value: z.union([z.string(), z.boolean()]),
+  }),
+  z.object({
+    type: z.literal("buttons"),
+    buttons: z.array(
+      z.object({ action: z.string(), label: z.string(), primary: z.boolean().optional() }),
+    ),
+  }),
+  z.object({
+    type: z.literal("steps"),
+    steps: z.array(
+      z.object({
+        label: z.string(),
+        state: z.enum(["done", "now", "todo"]),
+        detail: z.string().optional(),
+      }),
+    ),
+    progress: z.number().optional(),
+  }),
+  z.object({
+    type: z.literal("media"),
+    kind: z.enum(["video", "audio", "image"]),
+    file: z.string(),
+    label: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("list"),
+    title: z.string().optional(),
+    action: z.string(),
+    rows: z.array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional() })),
+  }),
+]);
+export type PluginPanelPiece = z.infer<typeof PluginPanelPiece>;
+/** A plugin's panel on the left (Mock - Plugin Panel on the Left): its name, ribbon icon and pieces. */
+const PluginPanelSchema = z.object({
+  plugin: z.string(),
+  name: z.string(),
+  icon: z.string(),
+  pieces: z.array(PluginPanelPiece),
+});
+export type PluginPanelView = z.infer<typeof PluginPanelSchema>;
+
 /** Voice mode's parts, its switch, and how much of its download is here (0 to 1) while it comes. */
 const VoiceNow = z.object({
   hear: z.enum(["ready", "getting", "none"]),
@@ -1242,8 +1294,24 @@ export const ipcContract = {
     response: z.object({}),
   },
   "plugin:action": {
-    request: z.object({ id: z.string(), action: z.string() }).strict(),
+    /** `arg`: the row pressed, when a panel's list runs the action. */
+    request: z
+      .object({ id: z.string(), action: z.string(), arg: z.string().max(400).optional() })
+      .strict(),
     response: z.object({ message: z.string().nullable() }),
+  },
+  /** The panels of the plugins on for this window's folder, as each last drew its own. */
+  "plugin:panels": {
+    request: z.object({}).strict(),
+    response: z.object({ items: z.array(PluginPanelSchema) }),
+  },
+  /** A file a plugin's panel shows now, as bytes: a video it made. Never any other file. */
+  "plugin:media": {
+    request: z.object({ id: z.string(), file: z.string().max(1024) }).strict(),
+    response: z.union([
+      z.object({ kind: z.literal("media"), type: z.string(), base64: z.string() }),
+      z.object({ kind: z.literal("none"), reason: z.string() }),
+    ]),
   },
   /** Every plugin's status-bar item for this window's folder, as last reported. */
   "plugin:statuses": {
@@ -2904,6 +2972,8 @@ export const ipcEvents = {
   "app:notice": z.object({ text: z.string() }),
   /** A plugin's item in the status bar, and its panel; null removes it. */
   "plugin:status": z.object({ plugin: z.string(), status: PluginStatusSchema.nullable() }),
+  /** A plugin's panel changed, or went with its plugin (null). */
+  "plugin:panel": z.object({ plugin: z.string(), panel: PluginPanelSchema.nullable() }),
   /** The folder's task trackers, a sign-in or a linked issue changed: ask `tracker:view` again. */
   "tracker:changed": z.object({}),
   /** A note from a plugin, shown once. */

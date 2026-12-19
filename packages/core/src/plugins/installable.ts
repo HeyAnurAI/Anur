@@ -11,9 +11,10 @@ import type { TaskTracker } from "./tracker.ts";
 /**
  * The version of what a downloaded plugin may ask of Anur. 2 added task
  * trackers: `tracker` in the feed and from `activate`, and the context's
- * `secret` and `openExternal`.
+ * `secret` and `openExternal`. 3 added a panel on the left: `panel` in the
+ * feed, and the context's `panel`, `page` and `onPage`.
  */
-export const RUNTIME_API = 2;
+export const RUNTIME_API = 3;
 
 /** A setting Anur draws for a plugin, per folder. */
 export const PluginSetting = z.discriminatedUnion("type", [
@@ -41,6 +42,77 @@ export const PluginSetting = z.discriminatedUnion("type", [
   }),
 ]);
 export type PluginSetting = z.infer<typeof PluginSetting>;
+
+/**
+ * One piece of a plugin's panel (Mock - Plugin Panel on the Left): the plugin
+ * says what each is and Anur draws it, top to bottom.
+ */
+export const PanelPiece = z.discriminatedUnion("type", [
+  /** A line of words, under a small label when it has one. */
+  z.object({
+    type: z.literal("text"),
+    label: z.string().max(80).optional(),
+    value: z.string().max(400),
+  }),
+  /** One of the plugin's declared settings, drawn as Settings draws it. */
+  z.object({ type: z.literal("setting"), key: z.string().max(60) }),
+  /** Buttons in a row, each running an action; `primary` is the one to press. */
+  z.object({
+    type: z.literal("buttons"),
+    buttons: z
+      .array(
+        z.object({
+          action: z.string().max(60),
+          label: z.string().min(1).max(40),
+          primary: z.boolean().optional(),
+        }),
+      )
+      .min(1)
+      .max(3),
+  }),
+  /** Work under way: each step's state, and how far along the whole is, 0 to 1. */
+  z.object({
+    type: z.literal("steps"),
+    steps: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(60),
+          state: z.enum(["done", "now", "todo"]),
+          detail: z.string().max(40).optional(),
+        }),
+      )
+      .max(12),
+    progress: z.number().min(0).max(1).optional(),
+  }),
+  /** A file the plugin made, played or shown in the panel: its full path on this Mac. */
+  z.object({
+    type: z.literal("media"),
+    kind: z.enum(["video", "audio", "image"]),
+    file: z.string().min(1).max(1024),
+    label: z.string().max(80).optional(),
+  }),
+  /** Rows under a title; a press runs `action` with the row's id. */
+  z.object({
+    type: z.literal("list"),
+    title: z.string().max(60).optional(),
+    action: z.string().max(60),
+    rows: z
+      .array(
+        z.object({
+          id: z.string().min(1).max(400),
+          label: z.string().min(1).max(120),
+          detail: z.string().max(60).optional(),
+        }),
+      )
+      .max(100),
+  }),
+]);
+export type PanelPiece = z.infer<typeof PanelPiece>;
+/** A whole panel: at most 24 pieces. */
+export const PanelPieces = z.array(PanelPiece).max(24);
+
+/** The page in front in a folder's window: its path in the folder, and its text as saved. */
+export type PluginPage = { path: string; read(): Promise<string> };
 
 /** One plugin as the feed lists it. */
 export const FeedPlugin = z.object({
@@ -70,6 +142,14 @@ export const FeedPlugin = z.object({
       icon: z.string().max(40),
       place: z.string().min(1).max(20),
     })
+    .nullable()
+    .default(null),
+  /**
+   * A panel of its own on the left: its name, and its icon on the ribbon from
+   * Anur's own set ("video"), any other name drawing the plain one.
+   */
+  panel: z
+    .object({ name: z.string().min(1).max(40), icon: z.string().max(40) })
     .nullable()
     .default(null),
 });
@@ -107,6 +187,15 @@ export type PluginContext = {
    * words, and what a click shows: lines about it and buttons for its actions.
    */
   status(s: PluginStatus | null): void;
+  /**
+   * What its panel shows, top to bottom, when its feed entry declares one; null
+   * empties it. Pieces Anur can't draw are refused whole, and the panel keeps its last.
+   */
+  panel(pieces: PanelPiece[] | null): void;
+  /** The page in front, or null when none is: a web page, the space, the system map. */
+  page(): PluginPage | null;
+  /** Hears when the page in front changes; returns the stop. */
+  onPage(fn: (page: PluginPage | null) => void): () => void;
   /** A note to the person, once. */
   notify(text: string, tone?: "info" | "warn"): void;
   /** Runs `fn` every `ms`, at least 2 s, until the plugin stops; returns its own stop. */
@@ -147,7 +236,8 @@ export type OpenFromItem = { id: string; label: string; detail: string };
 
 /** What a plugin's `activate` returns. */
 export type PluginInstance = {
-  actions?: Record<string, () => Promise<string | undefined>>;
+  /** Each action by id; a list's row passes its id. */
+  actions?: Record<string, (arg?: string) => Promise<string | undefined>>;
   /** Called when one of its settings changed in this folder. */
   settingsChanged?: () => void;
   /** The task tracker it connects, when its feed entry declares one. */

@@ -2146,6 +2146,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "plugin:set-setting": (req, { webContentsId }) =>
     pluginRequests["plugin:set-setting"](req, webContentsId),
   "plugin:action": (req, { webContentsId }) => pluginRequests["plugin:action"](req, webContentsId),
+  "plugin:panels": (req, { webContentsId }) => pluginRequests["plugin:panels"](req, webContentsId),
+  "plugin:media": (req, { webContentsId }) => pluginRequests["plugin:media"](req, webContentsId),
   "plugin:statuses": (req, { webContentsId }) =>
     pluginRequests["plugin:statuses"](req, webContentsId),
   "open-from:list": async () => {
@@ -3720,6 +3722,10 @@ void app.whenReady().then(async () => {
       });
     },
     listed: folderListed,
+    // Plugins that follow the page in front hear it change.
+    front: (folder, rel) => {
+      plugins.pageChanged(folder.path, rel);
+    },
     createdBy: (folder) => createdByHere(folder.path),
     wrote: (folder, rel, text) => {
       threadsFor(folder)?.ownWrite(rel, text);
@@ -3832,6 +3838,10 @@ void app.whenReady().then(async () => {
       folderPlugins.setStatus(f, plugin, status);
       for (const [id, win] of windows)
         if (folders.current(id)?.path === f) send(win, "plugin:status", { plugin, status });
+    },
+    panel: (f, plugin, panel) => {
+      for (const [id, win] of windows)
+        if (folders.current(id)?.path === f) send(win, "plugin:panel", { plugin, panel });
     },
     notify: (f, text, tone) => {
       for (const [id, win] of windows)

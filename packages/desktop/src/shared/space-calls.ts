@@ -55,6 +55,8 @@ export const PLUGIN_CALLS = [
   "plugins:list",
   "plugin:statuses",
   "plugin:action",
+  "plugin:panels",
+  "plugin:media",
   "plugin:settings",
   "plugin:set-setting",
   "plugin:keep-on-mac",

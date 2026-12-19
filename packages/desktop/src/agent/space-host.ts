@@ -160,6 +160,10 @@ export function spaceHost(options: {
     },
     versionsFor,
     device: () => device,
+    // Plugins that follow the page in front hear it change.
+    front: (folder, rel) => {
+      plugins.pageChanged(folder.path, rel);
+    },
     // Anur wrote it, as a link that followed a move: no chat counts it as its own change.
     wrote: (folder, rel, text) => {
       threads.get(folder.path)?.ownWrite(rel, text);
@@ -364,6 +368,9 @@ export function spaceHost(options: {
     status: (f, plugin, status) => {
       folderPlugins.setStatus(f, plugin, status);
       toPage(f, "plugin:status", { plugin, status });
+    },
+    panel: (f, plugin, panel) => {
+      toPage(f, "plugin:panel", { plugin, panel });
     },
     notify: (f, text, tone) => {
       toPage(f, "plugin:notify", { plugin: "", text, tone });

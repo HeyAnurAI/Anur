@@ -638,6 +638,208 @@ button.settings-attachment-path {
   margin-top: 10px;
 }
 
+/* A plugin's panel on the left, where the files were (Mock - Plugin Panel on the Left). */
+.plugin-side-pieces {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.plugin-side-label {
+  margin-bottom: 4px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.plugin-side-text {
+  overflow-wrap: anywhere;
+}
+
+.plugin-side-value {
+  font-weight: 600;
+}
+
+.plugin-side-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* On paper here, so the track is a shade darker than in Settings. */
+.plugin-side .segmented {
+  display: flex;
+  background: var(--hover);
+}
+
+.plugin-side .segmented-option {
+  flex: 1 1 0;
+  padding: 5px 4px;
+}
+
+.plugin-side .settings-select,
+.plugin-side .settings-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.plugin-side-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.plugin-side-buttons .think-button {
+  flex: 1;
+  align-self: auto;
+  min-width: 0;
+}
+
+.plugin-side-steps ol,
+.plugin-side-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plugin-side-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  color: var(--graphite);
+}
+
+.plugin-side-steps li.done {
+  color: var(--slate);
+}
+
+.plugin-side-steps li.now {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.plugin-side-steps li .quiet {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.plugin-side-step-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--pencil);
+  border-radius: 50%;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.plugin-side-steps li.done .plugin-side-step-mark {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--sheet);
+}
+
+.plugin-side-steps li.now .plugin-side-step-mark {
+  border-color: var(--ink);
+  border-top-color: transparent;
+  animation: plugin-side-turn 0.9s linear infinite;
+}
+
+@keyframes plugin-side-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.plugin-side-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  border: none;
+  border-radius: 2px;
+  background: var(--hover);
+  appearance: none;
+  overflow: hidden;
+}
+
+.plugin-side-progress::-webkit-progress-bar {
+  background: var(--hover);
+}
+
+.plugin-side-progress::-webkit-progress-value {
+  background: var(--ink);
+}
+
+.plugin-side-progress::-moz-progress-bar {
+  background: var(--ink);
+}
+
+.plugin-side-media {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.plugin-side-media.waiting {
+  aspect-ratio: 16 / 9;
+}
+
+.plugin-side-audio {
+  width: 100%;
+}
+
+.plugin-side-list-title {
+  margin-bottom: 2px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plugin-side-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plugin-side-list button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.plugin-side-list button .quiet {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.plugin-side-note {
+  margin: 0;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin-side-steps li.now .plugin-side-step-mark {
+    animation: none;
+    border-top-color: var(--ink);
+  }
+}
+
 .open-from {
   position: fixed;
   top: 18%;

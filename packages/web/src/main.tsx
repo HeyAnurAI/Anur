@@ -114,6 +114,7 @@ const BROWSER_NONE: Record<string, () => unknown> = {
   "decisions:all": () => ({ decisions: [] }),
   "tasks:mine": () => ({ tasks: [], closed: [] }),
   "plugin:statuses": () => ({ items: [] }),
+  "plugin:panels": () => ({ items: [] }),
   "plugins:list": () => ({ folder: null, plugins: [] }),
   "tracker:view": () => ({ trackers: [], links: [] }),
   "map:ink": () => ({ strokes: [] }),
