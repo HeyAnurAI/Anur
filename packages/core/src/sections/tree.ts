@@ -275,6 +275,14 @@ function ownerOf(sections: SectionNode[], pos: number): SectionNode | undefined 
  * somewhere under a heading A; the first match in document order wins, an
  * exact match before one that differs only in case. `^block` is not a section.
  */
+/** The tasks under a section, at any depth, in reading order: the sections with a status below it (38.7). */
+export function tasksUnder(sections: readonly SectionNode[], s: SectionNode): SectionNode[] {
+  return s.children.flatMap((c) => {
+    const n = sections[c];
+    return n ? [...(n.marks?.status ? [n] : []), ...tasksUnder(sections, n)] : [];
+  });
+}
+
 export function resolveHeading(sections: readonly SectionNode[], heading: string): number | null {
   if (heading.startsWith("^")) return null;
   const want = heading

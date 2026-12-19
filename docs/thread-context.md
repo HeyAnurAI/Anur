@@ -24,6 +24,7 @@ a thread's agent
 ## What a thread is given
 
 - The bundle (`packages/core/src/context/bundle.ts`, `BUNDLE_RULES`): the own text of every section above, its own section in full, and the rest of the doc in full. Past `FULL_TEXT_BUDGET`, the rest falls back to an outline, with `anur_read_section` to fetch more.
+- An Execute on a task with tasks under it, which runs before them (38.7), gets its own text and its notes in full and those tasks by name only, so it leaves their work to them (`ownPart`).
 - On a later turn, only what changed since the agent last knew it (`packages/core/src/context/bundle-changes.ts`): each changed doc section or block in full, and what's no longer there. Its own edits, as its working copy holds them, aren't news to it.
 - The folder's other notes by name (`notesNearest`): those beside the doc first, then the most recently changed, up to `NOTES_CAP` (50), then a count. Names only; `anur_search_sections` and `anur_read_section` find and read them.
 - Kept decisions and findings carried nearest first, capped (see [`what-counts-as-a-decision.md`](what-counts-as-a-decision.md)). A rule for how the agent works reaches only the chats of the person who said it, under "How you work here"; never a teammate's ("Rules for the agent are personal").

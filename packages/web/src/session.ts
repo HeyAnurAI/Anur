@@ -17,6 +17,7 @@ import {
   runReportAnswer,
   runStart,
   sectionBody,
+  tasksUnder,
   stepName,
   type EarlierStep,
   type PersonIcon,
@@ -1339,9 +1340,8 @@ export function createSession(
       const note = r.message === "-" ? "" : r.message.trim();
       // Context (run pipeline): what the run is asked and shown as, from the box's own text.
       const markdown = view?.state.doc.toString() ?? "";
-      const node = buildSectionTree(markdown, { fileName: FILE }).sections.find(
-        (x) => x.path.join("\n") === r.path.join("\n"),
-      );
+      const tree = buildSectionTree(markdown, { fileName: FILE });
+      const node = tree.sections.find((x) => x.path.join("\n") === r.path.join("\n"));
       const start = runStart({
         kind: r.purpose ?? (r.plan ? "plan" : r.asked ? "ask" : "chat"),
         box: name,
@@ -1349,6 +1349,9 @@ export function createSession(
         host: "map",
         earlier: r.earlier ?? [],
         ...(node ? { sectionText: sectionBody(markdown, node) } : {}),
+        ...(node && r.purpose === "build"
+          ? { tasksAfter: tasksUnder(tree.sections, node).map((t) => t.path.at(-1) ?? "") }
+          : {}),
       });
       // Said aloud, as the Mac app's: the words shown, the voice ask sent (shared/voice-ask.ts).
       const spoken = r.voice && !r.purpose && !r.plan && !r.asked;

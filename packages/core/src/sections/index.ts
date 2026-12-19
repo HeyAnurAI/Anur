@@ -15,6 +15,7 @@ export {
   buildSectionTree,
   isBullet,
   resolveHeading,
+  tasksUnder,
   toSectionRecords,
   type SectionNode,
   type SectionTree,

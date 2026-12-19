@@ -264,6 +264,63 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "run-nested",
+    about:
+      "Execute on a box runs every task under it in reading order, through sections: a task with text before the task under it, which gets its result; sections and notes never run (38.7)",
+    folder: {
+      open: "Launch.md",
+      files: {
+        "Launch.md":
+          "# Launch of Anur\n\nAnur is a desktop app where a doc and its mind map are one. It launches to alpha testers on Thursday.\n\n## Prep\n\n### Write the tagline ◌\n\nWrite a one-line tagline for the alpha into Tagline.md in this folder, the line alone.\n\n#### Write the reminder ◌\n\nWrite Reminder.md in this folder: one line for testers that quotes the tagline from Tagline.md word for word.\n\n### Outreach\n\n#### Write the welcome note ◌\n\nWrite Welcome.md in this folder: two plain lines welcoming the testers.\n\n### Tone\n\nPlain words, no hype.\n",
+      },
+    },
+    async run(s, check) {
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      for (let n = 0; n < 180 && !/Write the welcome note ✅/.test(await s.file()); n++)
+        await s.win.waitForTimeout(2000);
+      const after = await s.file();
+      check(
+        "all-done",
+        [
+          "### Write the tagline ✅",
+          "#### Write the reminder ✅",
+          "#### Write the welcome note ✅",
+        ].every((t) => after.includes(t)),
+        "The task with text, the task under it and the task in a section each run to ✅",
+        after,
+      );
+      check(
+        "no-status-on-others",
+        after.includes("### Outreach\n") &&
+          after.includes("### Tone\n") &&
+          after.includes("## Prep\n"),
+        "The section, the notes and the box run on keep no status",
+        after,
+      );
+      // Anur gives a new note frontmatter: the tagline is the body.
+      const tagline = (await s.file("Tagline.md").catch(() => ""))
+        .replace(/^---\n[\s\S]*?\n---\n/, "")
+        .trim()
+        .replace(/^["“]|["”]$/g, "");
+      const reminder = await s.file("Reminder.md").catch(() => "");
+      check(
+        "chain-uses-result",
+        tagline.length > 0 && reminder.toLowerCase().includes(tagline.toLowerCase().slice(0, 25)),
+        "The task under the tagline ran after it and quotes its tagline",
+        { tagline, reminder },
+      );
+      await s.select("Prep");
+      await s.keys("/");
+      await s.typeText("ex");
+      await s.keys("Enter");
+      await s.win.waitForTimeout(3000);
+      check("none-left", (await s.file()) === after, "With none left, Execute runs nothing");
+    },
+  },
+  {
     name: "line-commands",
     about:
       "A command typed on a new line runs on the box above; the line never reaches the doc, and ⌘Z after it leaves no empty box (smart map 31.5; found 2026-12-03)",

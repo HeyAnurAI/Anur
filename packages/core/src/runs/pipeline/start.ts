@@ -40,6 +40,8 @@ export type StartInput = {
   earlier?: readonly EarlierStep[];
   /** The box's own text, when the host has it: an Execute on a box never built before needs no word on updating an earlier build. */
   sectionText?: string;
+  /** An Execute on a box with tasks under it (38.7): their names, which run after it, each on its own. */
+  tasksAfter?: readonly string[];
 };
 
 /**
@@ -79,6 +81,12 @@ function earlierPart(earlier: readonly EarlierStep[]): string {
   return `\n\nThis task is one step of a plan, and the steps before it have run. Use what they made, such as links, names and numbers, rather than making it again or asking for it:\n${steps.join("\n")}`;
 }
 
+/** A parent's own run (38.7): the tasks under it run after it, so it leaves their work to them. */
+function afterPart(tasks: readonly string[]): string {
+  if (tasks.length === 0) return "";
+  return `\n\nThese tasks under it run after you, each as its own Execute; do only this box's own part and leave theirs to them:\n${tasks.map((t) => `- ${t}`).join("\n")}`;
+}
+
 export function runStart({
   kind,
   box,
@@ -86,6 +94,7 @@ export function runStart({
   host,
   earlier = [],
   sectionText,
+  tasksAfter = [],
 }: StartInput): RunStart {
   switch (kind) {
     case "build":
@@ -98,7 +107,7 @@ export function runStart({
             note,
             host,
             sectionText === undefined || mayHaveBeenBuilt(sectionText),
-          ) + (kind === "build" ? earlierPart(earlier) : ""),
+          ) + (kind === "build" ? earlierPart(earlier) + afterPart(tasksAfter) : ""),
         shown: `${kind === "build" ? "Execute" : "Fact-check"}${note ? `: ${note}` : ""}`,
         title: actionTitle(kind, box),
       };

@@ -46,6 +46,8 @@ import {
   dueLabel,
   resolution,
   type Conflict,
+  tasksUnder,
+  next,
 } from "@anur/core";
 import type {
   InkStroke,
@@ -4352,12 +4354,22 @@ export function MapView({
         // Several tasks asked for together run one after another, in the doc's order, each given
         // what the ones before it made (task-run.ts): in code, not left to how the agent asks.
         // Of several, only those still to do: "all the tasks under X" isn't the done ones again.
-        const todo = bs.length > 1 ? bs.filter((b) => b.marks?.status === "pending") : bs;
+        const todo =
+          bs.length > 1
+            ? bs.filter((b) => b.marks?.status === "pending" || b.marks?.status === undefined)
+            : bs;
         if (bs.length > 1 && !todo.length)
           return { ok: false, why: "None of those is waiting to be done." };
         const paths = [...todo]
           .sort((x, y) => x.index - y.index)
           .flatMap((b) => (tree.sections[b.index] ? [tree.sections[b.index]?.path ?? []] : []));
+        // A box with tasks under it gives its plan's steps (38.7); a task, itself.
+        const steps = paths.flatMap((p) => {
+          const n = tree.sections.find((x) => samePath(x.path, p));
+          return n && tasksUnder(tree.sections, n).length > 0
+            ? next.plan(textNow.current(), tree, p).map((s) => ({ path: s.path, waits: s.waits }))
+            : [{ path: p }];
+        });
         const going = taskRun.get();
         const last = lastExecute.current;
         // The one asked for just before, if this comes right after it.
@@ -4369,10 +4381,10 @@ export function MapView({
           // Asked for right after another, as an agent does for "all of these": it waits its turn.
           taskRun.set(
             going
-              ? { ...going, left: [...going.left, ...paths] }
+              ? { ...going, left: [...going.left, ...steps] }
               : before
-                ? { left: paths, current: { path: before.path, since: before.since } }
-                : { left: paths, current: null },
+                ? { left: steps, current: { path: before.path, since: before.since } }
+                : { left: steps, current: null },
           );
           return {
             ok: true,

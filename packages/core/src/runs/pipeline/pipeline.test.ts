@@ -190,6 +190,117 @@ describe("Next: what a run leaves behind", () => {
   });
 });
 
+describe("Next: a plan's tasks in reading order (38.7)", () => {
+  const HIRE = `# Q1
+
+## Hire a designer ◌
+
+### Write the job post ◌
+
+The post, from the brief.
+
+#### Post on LinkedIn ◌
+
+### Sourcing
+
+#### Ask Sam for referrals ⛔
+
+#### Email the old candidates ✅
+
+### Interview loop
+
+#### Schedule 3 calls 🚧
+
+##### Questions
+
+What they built, and why.
+
+### Budget and hours
+
+Remote, EU hours.
+`;
+  const tree = buildSectionTree(HIRE, { fileName: "Q1.md" });
+  const names = (box: string[]) => next.plan(HIRE, tree, box).map((s) => s.path.at(-1));
+
+  it("goes down before along, through sections, and passes done tasks and notes", () => {
+    expect(names(["Q1", "Hire a designer"])).toEqual([
+      "Write the job post",
+      "Post on LinkedIn",
+      "Ask Sam for referrals",
+      "Schedule 3 calls",
+    ]);
+  });
+
+  it("runs a parent with text of its own first, never one that is a title only", () => {
+    // "Write the job post" has text and a task under it: it runs, then its task.
+    expect(names(["Q1", "Hire a designer", "Write the job post"])).toEqual([
+      "Write the job post",
+      "Post on LinkedIn",
+    ]);
+    // "Hire a designer" is a title only: a heading for its tasks.
+    expect(names(["Q1"])).not.toContain("Hire a designer");
+  });
+
+  it("runs a blocked task again and waits on one in progress", () => {
+    const steps = next.plan(HIRE, tree, ["Q1", "Hire a designer"]);
+    expect(steps.find((s) => s.path.at(-1) === "Ask Sam for referrals")?.waits).toBe(false);
+    expect(steps.find((s) => s.path.at(-1) === "Schedule 3 calls")?.waits).toBe(true);
+  });
+
+  it("gives a lone task itself, and a box with no task nothing", () => {
+    expect(names(["Q1", "Hire a designer", "Sourcing", "Ask Sam for referrals"])).toEqual([
+      "Ask Sam for referrals",
+    ]);
+    expect(names(["Q1", "Hire a designer", "Budget and hours"])).toEqual([]);
+  });
+
+  it("gives a parent's own Execute its text and notes, never its tasks' text", () => {
+    const at = tree.sections.findIndex((s) => s.path.at(-1) === "Hire a designer");
+    const own = buildBundle({
+      text: HIRE,
+      tree,
+      index: at,
+      docPath: "Q1.md",
+      chat: false,
+      ownOnly: true,
+    }).markdown;
+    expect(own).toContain("Remote, EU hours.");
+    expect(own).not.toContain("What they built, and why.");
+    expect(own).toContain("this section's own part");
+    // A Check on it, and a chat, still read the whole branch.
+    for (const input of [{ chat: false }, {}]) {
+      const all = buildBundle({ text: HIRE, tree, index: at, docPath: "Q1.md", ...input }).markdown;
+      expect(all).toContain("What they built, and why.");
+    }
+  });
+
+  it("tells a parent's own run, on both hosts, which tasks run after it", () => {
+    for (const host of HOSTS) {
+      const s = runStart({
+        kind: "build",
+        box: "Write the job post",
+        note: "",
+        host,
+        tasksAfter: ["Post on LinkedIn"],
+      });
+      expect(s.prompt).toContain("- Post on LinkedIn");
+      expect(s.prompt).toContain("leave theirs to them");
+      expect(
+        runStart({ kind: "check", box: "x", note: "", host, tasksAfter: ["y"] }).prompt,
+      ).not.toContain("- y");
+    }
+  });
+
+  it("drops a cancelled task's branch, and never makes the pressed box wait", () => {
+    const doc =
+      "# Q1\n\n## Hire ❌\n\n### Post the job ◌\n\n## Ship 🚧\n\nShip it.\n\n### Tell Sam ◌\n";
+    const t = buildSectionTree(doc, { fileName: "Q1.md" });
+    expect(next.plan(doc, t, ["Q1"]).map((s) => s.path.at(-1))).toEqual(["Ship", "Tell Sam"]);
+    expect(next.plan(doc, t, ["Q1", "Ship"])[0]).toMatchObject({ waits: false });
+    expect(next.plan(doc, t, ["Q1"])[0]).toMatchObject({ waits: true });
+  });
+});
+
 /**
  * Rules the pipeline now enforces in code: once one moves out of a prompt,
  * its wording goes here, and no prompt may say it again.
