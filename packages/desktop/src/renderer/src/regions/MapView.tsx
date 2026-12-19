@@ -7301,7 +7301,7 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
                     void openWebLink(m);
                   }}
                 >
-                  {m.replace(/^[a-z]+:\/\//i, "").slice(0, 40)} ↗
+                  <span>{m.replace(/^[a-z]+:\/\//i, "").slice(0, 40)}</span> ↗
                 </button>
               ) : /\.md$/i.test(m) ? (
                 <button
@@ -7316,7 +7316,7 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
                     );
                   }}
                 >
-                  {m.split("/").pop()?.replace(/\.md$/i, "")} ↗
+                  <span>{m.split("/").pop()?.replace(/\.md$/i, "")}</span> ↗
                 </button>
               ) : (
                 <span key={m} className="made" title={m}>
@@ -7333,7 +7333,7 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
           <span className="map-peek-vals">{used.slice(0, 3).join("; ")}</span>
         </div>
       ) : null}
-      <p className="map-peek-acts">
+      <div className="map-peek-acts">
         <button type="button" className="map-peek-act" onClick={open}>
           Open chat
         </button>
@@ -7349,7 +7349,7 @@ function RunLine({ run, again }: { run: NonNullable<Box["run"]>; again: (() => v
             {run.purpose === "build" ? "Run again" : `${PURPOSE.check} again`}
           </button>
         ) : null}
-      </p>
+      </div>
       {unsourced > 0 ? (
         <p className="map-peek-use quiet">
           {unsourced === 1 ? "1 claim has no source" : `${String(unsourced)} claims have no source`}

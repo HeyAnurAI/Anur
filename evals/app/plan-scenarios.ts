@@ -3,6 +3,8 @@
  * that gets stuck, a half-done plan run again, and a second Execute while one runs.
  * Each task only writes a file in its folder.
  */
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import type { Session } from "./app.ts";
 import type { Scenario } from "./scenarios.ts";
 
@@ -12,6 +14,12 @@ const body = (s: Session, f: string) =>
     () => "",
   );
 const exists = async (s: Session, f: string) => (await body(s, f)) !== "";
+/** When a file was written, or null. */
+const writtenAt = (s: Session, f: string) =>
+  stat(path.join(s.space, f)).then(
+    (x) => x.mtimeMs,
+    () => null,
+  );
 /** Boxes on the map with a chat working on them. */
 const working = (s: Session) =>
   s.win.evaluate(() =>
@@ -28,7 +36,7 @@ const execute = async (s: Session, box: string) => {
 const mark = (doc: string, task: string) =>
   new RegExp(`#+ ${task} (✅|◐|⛔|❌|◌|✋ ◌|✋ ✅)`).exec(doc)?.[1] ?? "";
 
-const EVERYTHING = `# Launch day
+const EVERYTHING = `# Alpha launch
 
 ## Launch day
 
@@ -68,11 +76,11 @@ Write Cover.md in this folder: the words for a cover image, under eight words.
 
 ##### Write the X post ◌
 
-Write XPost.md in this folder: a post under 280 characters announcing the alpha.
+Write XPost.md in this folder: a post under 280 characters announcing the alpha. Write the file only; post nothing.
 
 ##### Write the LinkedIn post ◌
 
-Write LinkedIn.md in this folder: three short lines announcing the alpha, not repeating XPost.md.
+Write LinkedIn.md in this folder: three short lines announcing the alpha, not repeating XPost.md. Write the file only; post nothing.
 
 #### Write the FAQ ✋ ◌
 
@@ -84,7 +92,7 @@ One task per tester in Testers.md, only the ones marked yes: each writes Quote-<
 
 ### Write the launch letter ◌
 
-Write Letter.md in this folder: a short letter to the testers from Headline.md, Subhead.md, Cover.md and FAQ.md.
+Write Letter.md in this folder: a short letter to the testers from Headline.md, Subhead.md, Cover.md and FAQ.md. Write the file only; send nothing.
 `;
 
 export const PLAN_SCENARIOS: readonly Scenario[] = [
@@ -98,7 +106,7 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
         "Launch day.md": EVERYTHING,
         "Brief.md":
           "Anur is a desktop app where a doc and its mind map are one.\nAgents work on the map's tasks beside you.\nThe alpha is for small teams who plan in docs.\n",
-        "Testers.md": "# Testers\n\n- Priyanka (yes)\n- Duy (yes)\n- Sam (no)\n",
+        "Testers.md": "# Testers\n\n- Mira (yes)\n- Teo (yes)\n- Sam (no)\n",
       },
     },
     async run(s, check) {
@@ -108,6 +116,7 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
       let most = 0;
       let othersWhileAsking = false;
       let wentOn = false;
+      let heldBeforeGo = false;
       let linkedInEarly = false;
       let letterEarly = false;
       const seen: string[][] = [];
@@ -119,7 +128,18 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
         most = Math.max(most, now.length);
         if (/Write the LinkedIn post ◐/.test(doc) && mark(doc, "Write the X post") !== "✅")
           linkedInEarly = true;
-        if (/Write the launch letter ◐/.test(doc) && !(await exists(s, "FAQ.md")))
+        const lastOfLanes = [
+          "Write the subhead",
+          "Write the cover text",
+          "Write the LinkedIn post",
+          "Write the FAQ",
+          "Write Mira's quote",
+          "Write Teo's quote",
+        ];
+        if (
+          /Write the launch letter ◐/.test(doc) &&
+          lastOfLanes.some((t) => !/✅/.test(mark(doc, t)))
+        )
           letterEarly = true;
         const asking = await s.win.locator(".ask-card").count();
         if (asking && !wentOn) {
@@ -127,6 +147,7 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
           // Let the other lanes go on a while, then Go.
           if (n > 20 || mark(doc, "Write the subhead") === "✅") {
             await s.shot("asking");
+            heldBeforeGo = !(await exists(s, "FAQ.md")) && mark(doc, "Write the FAQ") === "✋ ◌";
             wentOn = await s.click(".ask-card .step-control", /^Go$/);
           }
         }
@@ -142,7 +163,9 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
       );
       check(
         "cancelled-branch",
-        !(await exists(s, "PressRelease.md")) && /### Old press plan ❌/.test(doc),
+        !(await exists(s, "PressRelease.md")) &&
+          /### Old press plan ❌/.test(doc) &&
+          mark(doc, "Write the launch letter") === "✅",
         "A cancelled box's tasks never run",
         doc.match(/### Old press plan.*\n/)?.[0],
       );
@@ -152,9 +175,9 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
       });
       check(
         "ask-holds-lane",
-        wentOn && othersWhileAsking,
-        "Ask me in a lane stops that lane only; the others run while it waits",
-        { wentOn, othersWhileAsking },
+        wentOn && heldBeforeGo && othersWhileAsking,
+        "Ask me in a lane stops that lane only, before it runs; the others run while it waits",
+        { wentOn, heldBeforeGo, othersWhileAsking },
       );
       check(
         "inner-in-order",
@@ -163,13 +186,13 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
         { linkedInEarly },
       );
       const quotes = {
-        priyanka: await exists(s, "Quote-Priyanka.md"),
-        duy: await exists(s, "Quote-Duy.md"),
+        mira: await exists(s, "Quote-Mira.md"),
+        teo: await exists(s, "Quote-Teo.md"),
         sam: await exists(s, "Quote-Sam.md"),
       };
       check(
         "for-each-lane",
-        quotes.priyanka && quotes.duy && !quotes.sam,
+        quotes.mira && quotes.teo && !quotes.sam,
         "For each in a lane adds and runs one task per tester marked yes",
         quotes,
       );
@@ -188,7 +211,7 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
     folder: {
       open: "Notes.md",
       files: {
-        "Notes.md": `# Release notes
+        "Notes.md": `# Notes
 
 ## Release
 
@@ -248,13 +271,21 @@ Write Summary.md in this folder: one paragraph from every note this plan wrote.
       const held = await s.file();
       await s.shot("held");
       const summaryEarly = !/Write the summary ◌/.test(held);
+      const laneHeld =
+        mark(held, "Write the API checklist") === "◌" && !(await exists(s, "API-checklist.md"));
       check(
         "others-finish",
-        othersDone && !summaryEarly,
-        "The other lanes finish while one holds, and the step after waits",
-        { api: mark(held, "Write the API note"), summary: mark(held, "Write the summary") },
+        othersDone && laneHeld && !summaryEarly,
+        "The stuck lane holds, the other lanes finish, and the step after waits",
+        {
+          api: mark(held, "Write the API note"),
+          laneHeld,
+          summary: mark(held, "Write the summary"),
+        },
       );
       // From its card: Open chat, then Skip there.
+      await s.keys("Escape");
+      await s.win.mouse.move(5, 5);
       await s.win.locator(".map-box", { hasText: "Write the API note" }).first().hover();
       await s.win.locator(".map-peek-act", { hasText: "Open chat" }).first().click();
       await s.win.waitForTimeout(2000);
@@ -325,15 +356,18 @@ Write WeekOne.md in this folder: a plan for days one to five, from FirstDay.md a
     },
     async run(s, check) {
       await execute(s, "Onboarding kit");
-      const order: string[] = [];
-      for (let n = 0; n < 200 && mark(await s.file(), "Write the week-one plan") !== "✅"; n++) {
-        for (const f of ["Kit.md", "FirstDay.md", "Tools.md", "WeekOne.md"])
-          if (!order.includes(f) && (await exists(s, f))) order.push(f);
+      for (let n = 0; n < 200 && mark(await s.file(), "Write the week-one plan") !== "✅"; n++)
         await s.win.waitForTimeout(2000);
-      }
-      for (const f of ["Kit.md", "FirstDay.md", "Tools.md", "WeekOne.md"])
-        if (!order.includes(f) && (await exists(s, f))) order.push(f);
+      // In the order the files were written.
+      const files = ["Kit.md", "FirstDay.md", "Tools.md", "WeekOne.md"];
+      const times = await Promise.all(files.map((f) => writtenAt(s, f)));
+      const order = files
+        .map((f, i) => ({ f, at: times[i] }))
+        .filter((x): x is { f: string; at: number } => x.at !== null)
+        .sort((a, b) => a.at - b.at)
+        .map((x) => x.f);
       const doc = await s.file();
+      const through = mark(doc, "Write the week-one plan") === "✅";
       await s.shot("end");
       check(
         "order",
@@ -343,13 +377,16 @@ Write WeekOne.md in this folder: a plan for days one to five, from FirstDay.md a
       );
       check(
         "cancelled",
-        !(await exists(s, "Buddy.md")),
+        through && !(await exists(s, "Buddy.md")),
         "The cancelled branch is skipped",
         mark(doc, "Write the buddy guide"),
       );
       check(
         "empty-for-each",
-        !/#+ .*(Asha|Tom)/.test(doc) && mark(doc, "Write the week-one plan") === "✅",
+        through &&
+          !/#+ .*(Asha|Tom)/.test(doc) &&
+          !(await exists(s, "Guest-Asha.md")) &&
+          !(await exists(s, "Guest-Tom.md")),
         "For each with nobody marked adds no task and doesn't stop the plan",
         doc.split("### Write a note per guest")[1]?.split("###")[0],
       );
@@ -387,7 +424,7 @@ Write WeekOne.md in this folder: a plan for days one to five, from FirstDay.md a
   {
     name: "plan-second-execute",
     about:
-      "Execute on a second box of the same doc while a plan runs queues it after; on another doc it takes over",
+      "Execute on a second box of the same doc while a plan runs queues it after the plan going",
     folder: {
       open: "Day.md",
       files: {
@@ -427,11 +464,19 @@ Write Evening.md in this folder: three things to wrap up tonight.
       );
       await s.shot("end");
       const doc = await s.file();
+      const [standup, evening] = [
+        await writtenAt(s, "Standup.md"),
+        await writtenAt(s, "Evening.md"),
+      ];
+      const after = standup !== null && evening !== null && evening > standup;
       check(
         "queued",
-        !eveningEarly && mark(doc, "Write the evening list") === "✅",
-        "The second Execute runs after the plan going, not beside it",
-        { eveningEarly, bar },
+        !eveningEarly &&
+          after &&
+          mark(doc, "Write the standup note") === "✅" &&
+          mark(doc, "Write the evening list") === "✅",
+        "The second Execute runs after the plan going, not beside it or in its place",
+        { eveningEarly, after, bar },
       );
     },
   },

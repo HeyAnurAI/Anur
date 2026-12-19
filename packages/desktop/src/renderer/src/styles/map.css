@@ -1056,10 +1056,6 @@
   column-gap: 12px;
   margin: 0 0 2px;
 }
-/* It wraps in a card this narrow, and a dot would start the second line. */
-.map-peek-small .map-peek-run .link + .link::before {
-  content: none;
-}
 .map-peek-small .map-peek-waits {
   clear: both;
 }
@@ -1675,31 +1671,6 @@
 
 .map-peek-run.done {
   color: var(--green);
-}
-
-.map-peek-run .link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0;
-  line-height: 20px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* A dot between the line's parts. */
-.map-peek-run .link + .link::before {
-  margin: 0 6px;
-  color: var(--graphite);
-  content: "·";
-}
-
-.map-peek-run .link:hover {
-  text-decoration: underline;
 }
 
 .map-key.action {
@@ -2352,7 +2323,8 @@
   flex: none;
   width: 38px;
   color: var(--graphite);
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 400;
 }
 /* Its values wrap beside the label, never under it. */
 .map-peek-vals {
@@ -2369,7 +2341,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.map-peek-acts {
+.map-peek .map-peek-acts {
   display: flex;
   gap: 6px;
   margin: 10px 0 4px;
@@ -2382,6 +2354,7 @@
   background: var(--sheet);
   color: var(--ink);
   font: 12px var(--font-ui);
+  white-space: nowrap;
   cursor: pointer;
 }
 .map-peek-act:hover {
