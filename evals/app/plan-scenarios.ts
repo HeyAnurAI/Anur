@@ -634,6 +634,15 @@ Write Evening.md in this folder: three things to wrap up tonight.
         );
       }, null);
       await s.win.waitForTimeout(2000);
+      // Voice on, here: what it would be told, heard without a mic.
+      await s.win.evaluate(() => {
+        const w = window as unknown as { heard: string[] };
+        w.heard = [];
+        window.addEventListener("anur:voice-news", (e) => {
+          w.heard.push((e as CustomEvent<string>).detail);
+        });
+        window.dispatchEvent(new CustomEvent("anur:voice-on"));
+      }, null);
       const front = () =>
         s.win.evaluate(
           () => document.querySelector(".tab.active .tab-title")?.textContent ?? "",
@@ -684,6 +693,16 @@ Write Evening.md in this folder: three things to wrap up tonight.
         if (!needs.bar) await s.win.waitForTimeout(1000);
       }
       await s.shot("needs-you");
+      const heard = await s.win.evaluate(
+        () => (window as unknown as { heard: string[] }).heard,
+        null,
+      );
+      check(
+        "voice-told",
+        heard.some((l) => /Write C3.*needs you, in Steps/.test(l)),
+        "Voice, on with another doc in front, is told the plan's step needs the person, and where",
+        heard,
+      );
       check(
         "needs-you",
         /1 needs you/.test(needs.bar) && needs.rail,

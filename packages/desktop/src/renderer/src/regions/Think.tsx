@@ -1989,7 +1989,7 @@ export function Think({
     if (!steps) return;
     planSays.set(
       allPlans.flatMap((run) => {
-        if (!run.id || run.ended) return [];
+        if (!run.id) return [];
         const here = !run.doc || run.doc === docPath;
         const away = run.doc && !here ? planDocs.get(run.doc) : undefined;
         const at = here ? (tree ? { tree, threads } : null) : away;
@@ -2008,6 +2008,7 @@ export function Think({
                 : name,
             needsYou: stuck(run).length > 0,
             waits: !!run.queued,
+            ended: !!run.ended,
             step: waiting ?? currents(run)[0]?.path ?? null,
           },
         ];

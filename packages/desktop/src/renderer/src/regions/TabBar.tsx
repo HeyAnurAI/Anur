@@ -110,7 +110,7 @@ export function TabBar({
 }) {
   // A doc whose plan waits on the person: its tab in amber (Design - Several Plans, frame 3).
   const said = usePlanSays();
-  const needsYou = new Set(said.flatMap((p) => (p.needsYou && p.doc ? [p.doc] : [])));
+  const needsYou = new Set(said.flatMap((p) => (p.needsYou && !p.ended && p.doc ? [p.doc] : [])));
   const active = tabs.active;
   // ⌄ shows once the tabs no longer fit.
   const strip = useRef<HTMLDivElement>(null);
