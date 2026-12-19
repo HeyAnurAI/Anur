@@ -2087,9 +2087,13 @@ export function Think({
           const t = latestRun(path);
           if (t) openChat(t.id);
         }}
-        onStop={() => {
-          stopPlan(run.id);
-        }}
+        onStop={
+          run.ended
+            ? undefined
+            : () => {
+                stopPlan(run.id);
+              }
+        }
       />
     );
   };

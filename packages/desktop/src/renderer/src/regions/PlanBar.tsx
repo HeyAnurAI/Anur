@@ -17,10 +17,10 @@ export function PlanBar({
   lines: readonly PlanLine[];
   /** The step's chat, when it has one. */
   onOpen: (path: string[]) => void;
-  onStop: () => void;
+  /** Absent once the plan has ended: nothing is left to stop. */
+  onStop?: (() => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const going = lines.some((l) => l.state !== "done" && l.state !== "skipped");
   return (
     <div className="plan-bar">
       <div className="plan-bar-row">
@@ -37,7 +37,7 @@ export function PlanBar({
           </span>
           <span className="plan-bar-summary">{summary}</span>
         </button>
-        {going ? (
+        {onStop ? (
           <button type="button" className="plan-bar-stop" onClick={onStop}>
             Stop plan
           </button>
