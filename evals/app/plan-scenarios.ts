@@ -1,0 +1,438 @@
+/**
+ * Harder plans, run end to end as a person would (38.x): every case on one plan, a lane
+ * that gets stuck, a half-done plan run again, and a second Execute while one runs.
+ * Each task only writes a file in its folder.
+ */
+import type { Session } from "./app.ts";
+import type { Scenario } from "./scenarios.ts";
+
+const body = (s: Session, f: string) =>
+  s.file(f).then(
+    (t) => t.replace(/^---\n[\s\S]*?\n---\n/, "").trim(),
+    () => "",
+  );
+const exists = async (s: Session, f: string) => (await body(s, f)) !== "";
+/** Boxes on the map with a chat working on them. */
+const working = (s: Session) =>
+  s.win.evaluate(() =>
+    [...document.querySelectorAll(".map-box")]
+      .filter((b) => b.querySelector('.map-option-spin[aria-label="Working"]'))
+      .map((b) => b.textContent.trim()),
+  );
+const execute = async (s: Session, box: string) => {
+  await s.select(box);
+  await s.keys("/");
+  await s.typeText("ex");
+  await s.keys("Enter");
+};
+const mark = (doc: string, task: string) =>
+  new RegExp(`#+ ${task} (✅|◐|⛔|❌|◌|✋ ◌|✋ ✅)`).exec(doc)?.[1] ?? "";
+
+const EVERYTHING = `# Launch day
+
+## Launch day
+
+### Write the brief ✅
+
+Write Brief.md in this folder: three lines on what Anur is.
+
+#### Write the one-liner ◌
+
+Write OneLiner.md in this folder: one line, from Brief.md.
+
+### Old press plan ❌
+
+#### Write the press release ◌
+
+Write PressRelease.md in this folder: a press release.
+
+### Make the assets ⇉
+
+#### Copy
+
+##### Write the headline ◌
+
+Write Headline.md in this folder: a launch headline under ten words, from OneLiner.md.
+
+##### Write the subhead ◌
+
+Write Subhead.md in this folder: one sentence under the headline in Headline.md.
+
+#### Visuals
+
+##### Write the cover text ◌
+
+Write Cover.md in this folder: the words for a cover image, under eight words.
+
+#### Social ⇉
+
+##### Write the X post ◌
+
+Write XPost.md in this folder: a post under 280 characters announcing the alpha.
+
+##### Write the LinkedIn post ◌
+
+Write LinkedIn.md in this folder: three short lines announcing the alpha, not repeating XPost.md.
+
+#### Write the FAQ ✋ ◌
+
+Write FAQ.md in this folder: three questions an alpha tester would ask, each with a one-line answer.
+
+#### Write a quote per tester ◌
+
+One task per tester in Testers.md, only the ones marked yes: each writes Quote-<Name>.md in this folder, one line the tester might say about Anur.
+
+### Write the launch letter ◌
+
+Write Letter.md in this folder: a short letter to the testers from Headline.md, Subhead.md, Cover.md and FAQ.md.
+`;
+
+export const PLAN_SCENARIOS: readonly Scenario[] = [
+  {
+    name: "plan-everything",
+    about:
+      "One plan with every case: a done task's child runs, a cancelled branch doesn't, five lanes run three at a time, Ask me in a lane holds only that lane, Together inside a lane runs in order, For each in a lane, and the last step waits for all",
+    folder: {
+      open: "Launch day.md",
+      files: {
+        "Launch day.md": EVERYTHING,
+        "Brief.md":
+          "Anur is a desktop app where a doc and its mind map are one.\nAgents work on the map's tasks beside you.\nThe alpha is for small teams who plan in docs.\n",
+        "Testers.md": "# Testers\n\n- Priyanka (yes)\n- Duy (yes)\n- Sam (no)\n",
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Launch day");
+      // Go is on the asking box's panel, and in the plan's chats.
+      await s.select("Write the FAQ");
+      let most = 0;
+      let othersWhileAsking = false;
+      let wentOn = false;
+      let linkedInEarly = false;
+      let letterEarly = false;
+      const seen: string[][] = [];
+      for (let n = 0; n < 360; n++) {
+        const doc = await s.file();
+        if (mark(doc, "Write the launch letter") === "✅") break;
+        const now = await working(s);
+        if (now.length) seen.push(now);
+        most = Math.max(most, now.length);
+        if (/Write the LinkedIn post ◐/.test(doc) && mark(doc, "Write the X post") !== "✅")
+          linkedInEarly = true;
+        if (/Write the launch letter ◐/.test(doc) && !(await exists(s, "FAQ.md")))
+          letterEarly = true;
+        const asking = await s.win.locator(".ask-card").count();
+        if (asking && !wentOn) {
+          if (now.some((t) => !/FAQ/.test(t))) othersWhileAsking = true;
+          // Let the other lanes go on a while, then Go.
+          if (n > 20 || mark(doc, "Write the subhead") === "✅") {
+            await s.shot("asking");
+            wentOn = await s.click(".ask-card .step-control", /^Go$/);
+          }
+        }
+        await s.win.waitForTimeout(2000);
+      }
+      await s.shot("end");
+      const doc = await s.file();
+      check(
+        "done-child",
+        (await exists(s, "OneLiner.md")) && mark(doc, "Write the one-liner") === "✅",
+        "A done task's own task still runs",
+        mark(doc, "Write the one-liner"),
+      );
+      check(
+        "cancelled-branch",
+        !(await exists(s, "PressRelease.md")) && /### Old press plan ❌/.test(doc),
+        "A cancelled box's tasks never run",
+        doc.match(/### Old press plan.*\n/)?.[0],
+      );
+      check("cap", most <= 3 && most >= 2, "Lanes run at once, never more than three", {
+        most,
+        seen: seen.slice(0, 20),
+      });
+      check(
+        "ask-holds-lane",
+        wentOn && othersWhileAsking,
+        "Ask me in a lane stops that lane only; the others run while it waits",
+        { wentOn, othersWhileAsking },
+      );
+      check(
+        "inner-in-order",
+        !linkedInEarly && (await exists(s, "LinkedIn.md")),
+        "Together inside a lane runs its tasks in order",
+        { linkedInEarly },
+      );
+      const quotes = {
+        priyanka: await exists(s, "Quote-Priyanka.md"),
+        duy: await exists(s, "Quote-Duy.md"),
+        sam: await exists(s, "Quote-Sam.md"),
+      };
+      check(
+        "for-each-lane",
+        quotes.priyanka && quotes.duy && !quotes.sam,
+        "For each in a lane adds and runs one task per tester marked yes",
+        quotes,
+      );
+      check(
+        "last-waits",
+        !letterEarly && (await exists(s, "Letter.md")),
+        "The step after Together waits for every lane",
+        { letterEarly, letter: await body(s, "Letter.md") },
+      );
+    },
+  },
+  {
+    name: "plan-lane-stuck",
+    about:
+      "A lane whose step needs the person holds; the other lanes finish; Skip lets the lane and the plan go on",
+    folder: {
+      open: "Notes.md",
+      files: {
+        "Notes.md": `# Release notes
+
+## Release
+
+### Write the notes ⇉
+
+#### Mac
+
+##### Write the Mac note ◌
+
+Write Mac.md in this folder: the Mac line of Changes.md, as one sentence.
+
+#### API
+
+##### Write the API note ◌
+
+Write API.md in this folder: one line per change listed in Specs.md. If Specs.md isn't in this folder, stop and say so; don't make the changes up.
+
+##### Write the API checklist ◌
+
+Write API-checklist.md in this folder: three steps to ship the API changes in API.md, or, if there is no API.md, the line No API changes.
+
+#### Write the phone note ◌
+
+Write Phone.md in this folder: the phone line of Changes.md, as one sentence.
+
+### Write the summary ◌
+
+Write Summary.md in this folder: one paragraph from every note this plan wrote.
+`,
+        "Changes.md":
+          "# Changes\n\n- Mac: plans run their lanes at once\n- Phone: replies show on the lock screen\n",
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Release");
+      let othersDone = false;
+      let still = 0;
+      for (let n = 0; n < 150; n++) {
+        const doc = await s.file();
+        // Nothing working for 30 s once started: the plan holds where it is.
+        still = n > 10 && !(await working(s)).length ? still + 1 : 0;
+        if (still > 15) break;
+        const api = mark(doc, "Write the API note");
+        if (
+          (api === "⛔" || api === "◐") &&
+          (await exists(s, "Mac.md")) &&
+          (await exists(s, "Phone.md"))
+        ) {
+          const going = await working(s);
+          if (!going.length) {
+            othersDone = true;
+            break;
+          }
+        }
+        await s.win.waitForTimeout(2000);
+      }
+      const held = await s.file();
+      await s.shot("held");
+      const summaryEarly = !/Write the summary ◌/.test(held);
+      check(
+        "others-finish",
+        othersDone && !summaryEarly,
+        "The other lanes finish while one holds, and the step after waits",
+        { api: mark(held, "Write the API note"), summary: mark(held, "Write the summary") },
+      );
+      // From its card: Open chat, then Skip there.
+      await s.win.locator(".map-box", { hasText: "Write the API note" }).first().hover();
+      await s.win.locator(".map-peek-act", { hasText: "Open chat" }).first().click();
+      await s.win.waitForTimeout(2000);
+      // Skip asks why first; sent empty, it skips.
+      const skipped = await s.click(".step-control", /^Skip$/);
+      await s.keys("Enter");
+      for (let n = 0; n < 120 && mark(await s.file(), "Write the summary") !== "✅"; n++)
+        await s.win.waitForTimeout(2000);
+      const doc = await s.file();
+      await s.shot("end");
+      check(
+        "skip-goes-on",
+        skipped &&
+          mark(doc, "Write the API checklist") === "✅" &&
+          mark(doc, "Write the summary") === "✅",
+        "Skip lets the stuck lane's next step and the plan go on",
+        {
+          skipped,
+          api: mark(doc, "Write the API note"),
+          list: mark(doc, "Write the API checklist"),
+          summary: mark(doc, "Write the summary"),
+        },
+      );
+    },
+  },
+  {
+    name: "plan-half-done",
+    about:
+      "A half-done plan run again: the box's own text first, a done task's child, a blocked task again, a cancelled branch skipped, For each with no items adds nothing",
+    folder: {
+      open: "Onboarding.md",
+      files: {
+        "Onboarding.md": `# Onboarding
+
+## Onboarding kit ◌
+
+Write Kit.md in this folder: one line saying what the onboarding kit is for new teammates.
+
+### Write the welcome ✅
+
+Write Welcome.md in this folder: a two-line welcome.
+
+#### Write the first-day list ◌
+
+Write FirstDay.md in this folder: five things to do on day one, from Welcome.md.
+
+### Write the tools list ⛔
+
+Write Tools.md in this folder: the five tools a new teammate sets up.
+
+### Old buddy plan ❌
+
+#### Write the buddy guide ◌
+
+Write Buddy.md in this folder: how the buddy system works.
+
+### Write a note per guest ◌
+
+One task per guest in Guests.md, only the ones marked invite: each writes Guest-<Name>.md in this folder, one line of welcome.
+
+### Write the week-one plan ◌
+
+Write WeekOne.md in this folder: a plan for days one to five, from FirstDay.md and Tools.md.
+`,
+        "Welcome.md": "Welcome to the team.\nWe're glad you're here.\n",
+        "Guests.md": "# Guests\n\n- Asha (skip)\n- Tom (skip)\n",
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Onboarding kit");
+      const order: string[] = [];
+      for (let n = 0; n < 200 && mark(await s.file(), "Write the week-one plan") !== "✅"; n++) {
+        for (const f of ["Kit.md", "FirstDay.md", "Tools.md", "WeekOne.md"])
+          if (!order.includes(f) && (await exists(s, f))) order.push(f);
+        await s.win.waitForTimeout(2000);
+      }
+      for (const f of ["Kit.md", "FirstDay.md", "Tools.md", "WeekOne.md"])
+        if (!order.includes(f) && (await exists(s, f))) order.push(f);
+      const doc = await s.file();
+      await s.shot("end");
+      check(
+        "order",
+        order.join(",") === "Kit.md,FirstDay.md,Tools.md,WeekOne.md",
+        "The box's own text runs first, then the done task's child, the blocked task again, then the rest",
+        order,
+      );
+      check(
+        "cancelled",
+        !(await exists(s, "Buddy.md")),
+        "The cancelled branch is skipped",
+        mark(doc, "Write the buddy guide"),
+      );
+      check(
+        "empty-for-each",
+        !/#+ .*(Asha|Tom)/.test(doc) && mark(doc, "Write the week-one plan") === "✅",
+        "For each with nobody marked adds no task and doesn't stop the plan",
+        doc.split("### Write a note per guest")[1]?.split("###")[0],
+      );
+      // The done card: Made as a chip, Used beside its label, Open chat and Run again as buttons.
+      await s.keys("Escape");
+      await s.win.mouse.move(5, 5);
+      await s.win.locator(".map-box", { hasText: "Write the week-one plan" }).first().hover();
+      for (let n = 0; n < 8 && !(await s.win.locator(".map-peek-act").count()); n++)
+        await s.win.waitForTimeout(1000);
+      await s.shot("card");
+      const card = await s.win.evaluate(() => {
+        const act = document.querySelector(".map-peek-act");
+        const st = act ? getComputedStyle(act) : null;
+        const used = [...document.querySelectorAll(".map-peek-row")].find((r) =>
+          /Used/.test(r.textContent),
+        );
+        const label = used?.querySelector("b")?.getBoundingClientRect();
+        const vals = used?.querySelector(".map-peek-vals")?.getBoundingClientRect();
+        return {
+          acts: document.querySelectorAll(".map-peek-act").length,
+          border: st?.borderTopStyle ?? null,
+          radius: st?.borderTopLeftRadius ?? null,
+          beside:
+            !!label && !!vals && vals.left > label.right && Math.abs(vals.top - label.top) < 4,
+        };
+      });
+      check(
+        "card",
+        card.acts === 2 && card.border === "solid" && card.radius === "7px" && card.beside,
+        "The done card's buttons are outlined, and Used sits beside its label",
+        card,
+      );
+    },
+  },
+  {
+    name: "plan-second-execute",
+    about:
+      "Execute on a second box of the same doc while a plan runs queues it after; on another doc it takes over",
+    folder: {
+      open: "Day.md",
+      files: {
+        "Day.md": `# Day
+
+## Morning
+
+### Write the morning list ◌
+
+Write Morning.md in this folder: five things to do this morning.
+
+### Write the standup note ◌
+
+Write Standup.md in this folder: three lines for standup, from Morning.md.
+
+## Evening
+
+### Write the evening list ◌
+
+Write Evening.md in this folder: three things to wrap up tonight.
+`,
+      },
+    },
+    async run(s, check) {
+      await execute(s, "Morning");
+      await s.win.waitForTimeout(3000);
+      await execute(s, "Evening");
+      let eveningEarly = false;
+      for (let n = 0; n < 150 && mark(await s.file(), "Write the evening list") !== "✅"; n++) {
+        const doc = await s.file();
+        if (/Write the evening list ◐/.test(doc) && mark(doc, "Write the standup note") !== "✅")
+          eveningEarly = true;
+        await s.win.waitForTimeout(2000);
+      }
+      const bar = await s.win.evaluate(
+        () => document.querySelector(".plan-bar-summary")?.textContent ?? "",
+      );
+      await s.shot("end");
+      const doc = await s.file();
+      check(
+        "queued",
+        !eveningEarly && mark(doc, "Write the evening list") === "✅",
+        "The second Execute runs after the plan going, not beside it",
+        { eveningEarly, bar },
+      );
+    },
+  },
+];

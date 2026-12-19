@@ -21,6 +21,7 @@ import { MAP_SCENARIOS } from "./map-scenarios.ts";
 import { FIRST_MINUTE_SCENARIOS } from "./first-minute-scenarios.ts";
 import { SPEED_SCENARIOS } from "./speed-scenarios.ts";
 import { WEBSITE_SCENARIOS } from "./website-scenarios.ts";
+import { PLAN_SCENARIOS } from "./plan-scenarios.ts";
 
 type Result = {
   id: string;
@@ -42,6 +43,7 @@ const chosen = [
   ...FIRST_MINUTE_SCENARIOS,
   ...SPEED_SCENARIOS,
   ...WEBSITE_SCENARIOS,
+  ...PLAN_SCENARIOS,
 ].filter((s) => !wanted || wanted.includes(s.name));
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const dir = path.join(import.meta.dirname, "results");
