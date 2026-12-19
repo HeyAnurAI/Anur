@@ -24,8 +24,6 @@ export type PlanStep = {
   index: number;
   path: string[];
   waits: boolean;
-  /** Ask me ✋ (38.22): the plan stops before it for the person's Go. */
-  ask: boolean;
   /**
    * Under a Together ⇉ box (38.19): `group` is that box's index, `lane` the index of the
    * box under it this step sits in. A group's lanes run at once, each in order.
@@ -127,8 +125,6 @@ function planSteps(
         index: s.index,
         path: s.path,
         waits: !own && IN_PROGRESS.has(status),
-        // Execute pressed on it is the Go already.
-        ask: !own && s.marks?.ask === "on",
         ...(together && laneBox ? { lane: { group: together.index, lane: laneBox.index } } : {}),
       },
     ];

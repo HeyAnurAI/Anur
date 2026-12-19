@@ -622,10 +622,10 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "plan-signs",
     about:
-      "Together ⇉ and Ask me ✋ set from Style as a person sets them: written at the heading's end, a glyph on the box, and Ask me greyed on a section (38.18)",
+      "Together ⇉ set from Style as a person sets it: written at the heading's end, a glyph on the box; Style has no Ask me, and an old doc's ✋ shows nothing and goes on the next mark written (38.18, Ask me removed 2026-12-19)",
     folder: {
       open: "Launch.md",
-      files: { "Launch.md": "# Launch\n\n## Assets\n\n### Cover image ◌\n\n### 30 s cut ◌\n" },
+      files: { "Launch.md": "# Launch\n\n## Assets\n\n### Cover image ◌\n\n### 30 s cut ✋ ◌\n" },
     },
     async run(s, check) {
       const press = (label: string) =>
@@ -641,19 +641,16 @@ export const SCENARIOS: readonly Scenario[] = [
         document.querySelector<HTMLButtonElement>('.right-rail button[data-face="style"]')?.click();
       });
       await s.win.waitForTimeout(400);
-      const askOff = (await press("Ask me")) === false;
-      check("ask-greyed", askOff, "Ask me is greyed on a section", askOff);
+      const noAsk = (await press("Ask me")) === null;
+      check("no-ask-me", noAsk, "Style has no Ask me", noAsk);
       await press("Together");
-      await s.select("30 s cut");
-      await s.win.waitForTimeout(400);
-      await press("Ask me");
-      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut ✋ ◌"); n++)
+      for (let n = 0; n < 20 && !(await s.file()).includes("## Assets ⇉\n"); n++)
         await s.win.waitForTimeout(250);
       const after = await s.file();
       check(
         "written",
-        after.includes("## Assets ⇉\n") && after.includes("### 30 s cut ✋ ◌\n"),
-        "Both are written at the heading's end, before the status",
+        after.includes("## Assets ⇉\n"),
+        "Together is written at the heading's end",
         after,
       );
       const glyphs = await s.win.evaluate(() =>
@@ -665,94 +662,31 @@ export const SCENARIOS: readonly Scenario[] = [
       const on = (name: string) => glyphs.find(([n]) => n === name)?.[1];
       check(
         "glyphs",
-        on("Assets") === "Together" && on("30 s cut") === "Ask me" && on("Cover image") === "",
-        "The box shows a glyph only, its name on hover, and the name stays clean",
+        on("Assets") === "Together" && on("30 s cut") === "" && on("Cover image") === "",
+        "The box shows a glyph only, its name on hover; an old ✋ shows nothing and the name stays clean",
         glyphs,
       );
       await s.shot("signs");
-      // Its status cleared, Ask me still turns off (review of 38.18).
+      // The next mark written on the old ✋ heading drops it.
+      await s.select("30 s cut");
+      await s.win.waitForTimeout(400);
       await s.win.evaluate(() => {
-        document
-          .querySelector<HTMLButtonElement>(
-            '.style-panel [aria-label="Status"] button[aria-pressed="true"]',
-          )
+        [
+          ...document.querySelectorAll<HTMLButtonElement>(
+            '.style-panel [aria-label="Status"] button',
+          ),
+        ]
+          .find((b) => b.getAttribute("aria-label") === "Done")
           ?.click();
       });
-      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut ✋\n"); n++)
+      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut ✅\n"); n++)
         await s.win.waitForTimeout(250);
-      await press("Ask me");
-      for (let n = 0; n < 20 && !(await s.file()).includes("### 30 s cut\n"); n++)
-        await s.win.waitForTimeout(250);
-      const off = await s.file();
+      const done = await s.file();
       check(
-        "ask-off",
-        off.includes("### 30 s cut\n"),
-        "With no status, Ask me still turns off",
-        off,
-      );
-    },
-  },
-  {
-    name: "plan-ask",
-    about:
-      "A plan stops before a task marked Ask me: nothing of it runs before Go, its card shows what it will do, and Go with a note runs it with the note (38.22)",
-    folder: {
-      open: "Launch.md",
-      files: {
-        "Launch.md":
-          "# Launch\n\n## Prep\n\n### Write the tagline ◌\n\nWrite Tagline.md in this folder: a one-line tagline for Anur, a desktop app where a doc and its mind map are one. The line alone.\n\n### Post the tagline ✋ ◌\n\nWrite Posted.md in this folder: the tagline from Tagline.md, word for word.\n",
-      },
-    },
-    async run(s, check) {
-      await s.select("Prep");
-      await s.keys("/");
-      await s.typeText("ex");
-      await s.keys("Enter");
-      for (let n = 0; n < 120 && !/### Write the tagline ✅/.test(await s.file()); n++)
-        await s.win.waitForTimeout(2000);
-      // Time it would take to start, had it not stopped.
-      await s.win.waitForTimeout(8000);
-      const before = await s.file();
-      const posted = await s.file("Posted.md").catch(() => null);
-      check(
-        "stopped",
-        before.includes("### Post the tagline ✋ ◌") && posted === null,
-        "Nothing of the Ask me task runs before Go",
-        { posted, before },
-      );
-      await s.select("Post the tagline");
-      await s.win.waitForTimeout(600);
-      const card = await s.win.evaluate(
-        () => document.querySelector(".ask-card")?.textContent ?? "",
-      );
-      check(
-        "card",
-        card.includes("Post the tagline") && card.includes("Posted.md") && card.includes("Go"),
-        "Its card shows the task and what it will do, with Go and Skip",
-        card,
-      );
-      await s.shot("asks");
-      await s.win.evaluate(() => {
-        document.querySelector<HTMLInputElement>(".ask-card .step-note")?.focus();
-      });
-      await s.typeText("Then add a second line: Alpha.");
-      await s.keys("Enter");
-      for (let n = 0; n < 120 && !/### Post the tagline ✋ ✅/.test(await s.file()); n++)
-        await s.win.waitForTimeout(2000);
-      const after = await s.file();
-      const out = (await s.file("Posted.md").catch(() => "")).trim();
-      // Without the frontmatter Anur may add to a file it sees.
-      const tagline = (await s.file("Tagline.md").catch(() => ""))
-        .replace(/^---\n[\s\S]*?\n---\n/, "")
-        .trim();
-      check(
-        "went",
-        after.includes("### Post the tagline ✋ ✅") &&
-          !!tagline &&
-          out.includes(tagline.split("\n")[0] ?? "") &&
-          /alpha/i.test(out),
-        "Go runs it, with the note given before Go",
-        { out, tagline },
+        "old-sign-dropped",
+        done.includes("### 30 s cut ✅\n"),
+        "A status set on an old ✋ heading writes it without the ✋",
+        done,
       );
     },
   },
@@ -952,35 +886,38 @@ export const SCENARIOS: readonly Scenario[] = [
     folder: {
       open: "Mail.md",
       files: {
-        // ✋ Ask me stops it before it runs, so nothing is sent.
+        // Read-only, and stopped as soon as it starts: nothing is sent.
         "Mail.md":
-          "# Mail\n\n## Send the update\n\n### Email the team this week's update in Gmail ✋ ◌\n\nA short update: 3 pilots live.\n\n## Errors\n\n### Triage the Sentry errors ✋ ◌\n\nList this week's top Sentry errors.\n",
+          "# Mail\n\n## Inbox\n\n### Count this week's emails in Gmail ◌\n\nCount this week's emails in the inbox. Read only: send, draft and change nothing.\n\n## Errors\n\n### Triage the Sentry errors ◌\n\nList this week's top Sentry errors.\n",
       },
     },
     async run(s, check) {
       // The tools are read once the app is up; a few seconds, as claude.ai lists its connectors late.
       await s.win.waitForTimeout(10_000);
-      await s.select("Send the update");
+      await s.select("Inbox");
       await s.keys("/");
       await s.typeText("ex");
       await s.keys("Enter");
       await s.win.waitForTimeout(3000);
-      const check0 = await s.win.evaluate(() => !!document.querySelector(".check-card"));
-      // Its Ask me card shows on the task's own box.
-      await s.select("Email the team this week's update in Gmail");
-      await s.win.waitForTimeout(1000);
       await s.shot("ready");
-      const seen = await s.win.evaluate(
-        (c) => ({
-          check: c || !!document.querySelector(".check-card"),
-          ask: !!document.querySelector(".ask-card:not(.check-card)"),
-        }),
-        check0,
-      );
+      const seen = await s.win.evaluate(() => ({
+        check: !!document.querySelector(".check-card"),
+        started: [...document.querySelectorAll(".map-box")].some(
+          (b) =>
+            b.textContent.includes("Count this week's emails") &&
+            !!b.querySelector('.map-option-spin[aria-label="Working"]'),
+        ),
+      }));
+      // Stopped at once: the check is what's tested, not the run.
+      await s.win
+        .locator(".plan-bar-stop")
+        .first()
+        .click()
+        .catch(() => undefined);
       check(
         "no-card",
-        !seen.check && seen.ask,
-        "No check card: the plan goes straight on, to its Ask me stop",
+        !seen.check && seen.started,
+        "No check card: the plan goes straight on and starts the Gmail task",
         seen,
       );
       // The same read, where it should speak: Sentry needs sign-in on this Mac.

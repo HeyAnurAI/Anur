@@ -34,7 +34,7 @@ const execute = async (s: Session, box: string) => {
   await s.keys("Enter");
 };
 const mark = (doc: string, task: string) =>
-  new RegExp(`#+ ${task} (✅|◐|⛔|❌|◌|✋ ◌|✋ ✅)`).exec(doc)?.[1] ?? "";
+  new RegExp(`#+ ${task} (✅|◐|⛔|❌|◌)`).exec(doc)?.[1] ?? "";
 
 const EVERYTHING = `# Alpha launch
 
@@ -82,7 +82,7 @@ Write XPost.md in this folder: a post under 280 characters announcing the alpha.
 
 Write LinkedIn.md in this folder: three short lines announcing the alpha, not repeating XPost.md. Write the file only; post nothing.
 
-#### Write the FAQ ✋ ◌
+#### Write the FAQ ◌
 
 Write FAQ.md in this folder: three questions an alpha tester would ask, each with a one-line answer.
 
@@ -122,7 +122,7 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
   {
     name: "plan-everything",
     about:
-      "One plan with every case: a done task's child runs, a cancelled branch doesn't, five lanes run three at a time, Ask me in a lane holds only that lane, Together inside a lane runs in order, For each in a lane, and the last step waits for all",
+      "One plan with every case: a done task's child runs, a cancelled branch doesn't, five lanes run three at a time, Together inside a lane runs in order, For each in a lane, and the last step waits for all",
     folder: {
       open: "Launch day.md",
       files: {
@@ -135,11 +135,6 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
     async run(s, check) {
       await execute(s, "Launch day");
       let most = 0;
-      let shown = { amber: false, tip: "" };
-      let clearedAfterGo = false;
-      let othersWhileAsking = false;
-      let wentOn = false;
-      let heldBeforeGo = false;
       let linkedInEarly = false;
       let letterEarly = false;
       const seen: string[][] = [];
@@ -164,45 +159,6 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
           lastOfLanes.some((t) => !/✅/.test(mark(doc, t)))
         )
           letterEarly = true;
-        // The step waiting for Go, as the map shows it: amber, its ✋ saying so.
-        const faq = s.win.locator(".map-box.waits-go", { hasText: "Write the FAQ" }).first();
-        const asking = await faq.count();
-        if (asking && !shown.amber)
-          shown = await s.win.evaluate(() => {
-            const box = [...document.querySelectorAll(".map-box.waits-go")].find((b) =>
-              b.textContent.includes("Write the FAQ"),
-            );
-            const st = box ? getComputedStyle(box) : null;
-            // Its outline drawn in the in-progress amber, not only the class set.
-            const amber =
-              !!st &&
-              st.getPropertyValue("--status").trim() !== "" &&
-              st.getPropertyValue("--status").trim() ===
-                st.getPropertyValue("--mark-progress").trim() &&
-              st.boxShadow !== "none";
-            return {
-              amber,
-              tip: box?.querySelector(".map-run-sign")?.getAttribute("data-tip") ?? "",
-            };
-          });
-        if (wentOn && !asking && !clearedAfterGo) clearedAfterGo = true;
-        if (asking && !wentOn) {
-          if (now.some((t) => !/FAQ/.test(t))) othersWhileAsking = true;
-          // Let the other lanes go on a while, then Go.
-          if (n > 20 || mark(doc, "Write the subhead") === "✅") {
-            await s.shot("asking");
-            heldBeforeGo = !(await exists(s, "FAQ.md")) && mark(doc, "Write the FAQ") === "✋ ◌";
-            // Go from its hover card.
-            await s.keys("Escape");
-            await s.win.mouse.move(5, 5);
-            await faq.hover();
-            // The card opens a moment after the pointer rests.
-            for (let w = 0; w < 10 && !(await s.win.locator(".map-peek-go").count()); w++)
-              await s.win.waitForTimeout(300);
-            await s.shot("go-card");
-            wentOn = await s.click(".map-peek-go .map-peek-act", /^Go$/);
-          }
-        }
         await s.win.waitForTimeout(2000);
       }
       await s.shot("end");
@@ -225,18 +181,6 @@ export const PLAN_SCENARIOS: readonly Scenario[] = [
         most,
         seen: seen.slice(0, 20),
       });
-      check(
-        "ask-holds-lane",
-        wentOn && heldBeforeGo && othersWhileAsking,
-        "Ask me in a lane stops that lane only, before it runs; the others run while it waits",
-        { wentOn, heldBeforeGo, othersWhileAsking },
-      );
-      check(
-        "waits-for-go",
-        shown.amber && shown.tip === "Waits for Go" && clearedAfterGo,
-        "The step waiting for Go is amber on the map, its ✋ saying Waits for Go, until Go from its card",
-        { ...shown, clearedAfterGo },
-      );
       check(
         "inner-in-order",
         !linkedInEarly && (await exists(s, "LinkedIn.md")),
@@ -614,12 +558,12 @@ Write Evening.md in this folder: three things to wrap up tonight.
   {
     name: "plan-elsewhere",
     about:
-      "A plan runs on while another doc is in front, its own doc in no tab (Design - Several Plans, mock frame 3): its steps go on, a step's added tasks too, the status bar counts it and, once a step asks, says it needs you, amber; its line opens the doc at the plan, the ask card in view",
+      "A plan runs on while another doc is in front, its own doc in no tab (Design - Several Plans, mock frame 3): its steps go on, a step's added tasks too, the status bar counts it and, once a step needs the person, says so, amber; its line opens the doc at the plan, the step's Retry in view",
     folder: {
       open: "Steps.md",
       files: {
         "Steps.md":
-          "# Steps\n\n## Chain\n\n### Write C1 ◌\n\nWrite C1.md in this folder: the word red, alone.\n\n### Write a note per color ◌\n\nOne task per color in Colors.md, only those marked yes: each writes Color-<Name>.md in this folder, the color's name, alone.\n\n### Write C3 ✋ ◌\n\nWrite C3.md in this folder: the word green, alone.\n",
+          "# Steps\n\n## Chain\n\n### Write C1 ◌\n\nWrite C1.md in this folder: the word red, alone.\n\n### Write a note per color ◌\n\nOne task per color in Colors.md, only those marked yes: each writes Color-<Name>.md in this folder, the color's name, alone.\n\n### Write C3 ◌\n\nWrite C3.md in this folder: the line in Green.md, word for word. If Green.md isn't in this folder, stop and say so; don't make it up.\n",
         "Colors.md": "# Colors\n\n- Teal (yes)\n- Plum (yes)\n- Grey (no)\n",
         "Other.md": "# Other\n\n## Notes\n\nNothing to run here.\n",
       },
@@ -680,7 +624,7 @@ Write Evening.md in this folder: three things to wrap up tonight.
         { c1: mark(steps, "Write C1"), made, grey, stayed, tabs: await tabs() },
       );
       check("counted", counted !== "", "The status bar counts the plan", counted);
-      // Its Ask me step: said in amber where the person looks.
+      // Its step waits on the person (Green.md is missing): said in amber where the person looks.
       let needs = { bar: "", rail: false };
       for (let n = 0; n < 60 && !needs.bar; n++) {
         needs = await s.win.evaluate(
@@ -706,10 +650,10 @@ Write Evening.md in this folder: three things to wrap up tonight.
       check(
         "needs-you",
         /1 needs you/.test(needs.bar) && needs.rail,
-        "Once its step asks, the status bar says it needs you and the agent's icon is amber",
+        "Once its step needs the person, the status bar says so and the agent's icon is amber",
         needs,
       );
-      // Its line in the status bar's list opens the doc at the plan, the ask card in the panel.
+      // Its line in the status bar's list opens the doc at the plan, the step's controls in the panel.
       await s.win.locator(".status-plans-button").first().click();
       await s.win.waitForTimeout(500);
       await s.win.locator(".status-plan").first().click();
@@ -719,7 +663,9 @@ Write Evening.md in this folder: three things to wrap up tonight.
         opened = await s.win.evaluate(
           () => ({
             front: document.querySelector(".tab.active .tab-title")?.textContent ?? "",
-            card: !!document.querySelector("aside .ask-card, .think .ask-card"),
+            card: [...document.querySelectorAll(".step-controls button")].some(
+              (b) => b.textContent.trim() === "Retry",
+            ),
           }),
           null,
         );
@@ -728,7 +674,7 @@ Write Evening.md in this folder: three things to wrap up tonight.
       check(
         "opens",
         /Steps/.test(opened.front) && opened.card,
-        "Its line opens the plan's doc, the waiting step's ask card in the panel",
+        "Its line opens the plan's doc, the waiting step's Retry in the panel",
         opened,
       );
     },

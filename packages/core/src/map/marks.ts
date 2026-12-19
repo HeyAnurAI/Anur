@@ -113,8 +113,6 @@ export type SectionMarks = {
   color?: SectionColor;
   /** Together ⇉ (38.18): the boxes under it run at once, each as a branch. */
   together?: "on";
-  /** Ask me ✋ (38.18): a plan stops before this task for the person's Go. */
-  ask?: "on";
 };
 
 /** Every mark a section can have, in the order they're kept. */
@@ -126,7 +124,6 @@ export const MARK_KEYS = [
   "due",
   "color",
   "together",
-  "ask",
 ] as const;
 export type MarkKey = (typeof MARK_KEYS)[number];
 /** The marks as the old files name them: a linked issue was `linear`, the only tracker then. */

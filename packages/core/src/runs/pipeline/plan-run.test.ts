@@ -6,7 +6,6 @@ import {
   waitingAt,
   canExecute,
   fromHere,
-  goStep,
   idle,
   limited,
   pathsOf,
@@ -304,8 +303,8 @@ describe("Run from here (38.10)", () => {
 
   it("runs a task from its place on, keeping a step's wait", () => {
     expect(fromHere(plan, { index: 3, path: ["P", "Prep", "B"] }, false)).toEqual([
-      { path: ["P", "Prep", "B"], waits: false, ask: false },
-      { path: ["P", "Send"], waits: true, ask: false },
+      { path: ["P", "Prep", "B"], waits: false },
+      { path: ["P", "Send"], waits: true },
     ]);
   });
 
@@ -315,66 +314,6 @@ describe("Run from here (38.10)", () => {
         s.path.at(-1),
       ),
     ).toEqual(["A", "B", "Send"]);
-  });
-});
-
-describe("Ask me stops the plan before its task (38.22)", () => {
-  const p = (...n: string[]) => ["Plan", "Launch", ...n];
-  const r: TaskRun = {
-    left: [{ path: p("Post"), ask: true }, { path: p("Email") }],
-    current: null,
-    box: ["Plan", "Launch"],
-    all: [p("Post"), p("Email")],
-    doc: "Plan.md",
-  };
-
-  it("stops before it, starting nothing, and stays stopped", () => {
-    const at = stepTasks(r, [], "2026-12-04T10:00:00.000Z");
-    expect(at.start).toBeNull();
-    expect(at.run).toMatchObject({ asking: true, held: true, current: { path: p("Post") } });
-    const still = at.run as TaskRun;
-    expect(stepTasks(still, [], "2026-12-04T10:05:00.000Z").run).toBe(still);
-    expect(planSummary("Launch", planLines(still, [], []))).toBe("Launch · 0 of 2 · Post asks you");
-  });
-
-  it("runs it on Go, with what the person said first", () => {
-    const asked = stepTasks(r, [], "2026-12-04T10:00:00.000Z").run as TaskRun;
-    const go = stepTasks(goStep(asked, "use the shorter text"), [], "2026-12-04T10:01:00.000Z");
-    expect(go.start).toEqual(p("Post"));
-    expect(go.note).toBe("use the shorter text");
-    expect(go.run?.asking).toBe(false);
-  });
-
-  it("goes on to the next on Skip, and Retry doesn't run it", () => {
-    const asked = stepTasks(r, [], "2026-12-04T10:00:00.000Z").run as TaskRun;
-    expect(retryStep(asked)).toBe(asked);
-    const skipped = passStep(asked, "skipped", "not this week");
-    expect(skipped.asking).toBe(false);
-    expect(stepTasks(skipped, [], "2026-12-04T10:01:00.000Z").start).toEqual(p("Email"));
-  });
-
-  it("follows a run the person started on it themselves, as their Go", () => {
-    const asked = stepTasks(r, [], "2026-12-04T10:00:00.000Z").run as TaskRun;
-    const theirs = [
-      {
-        ...run(p("Post"), { state: "running", detail: "", ask: null }, true),
-        startedAt: "2026-12-04T10:02:00.000Z",
-      },
-    ];
-    const step = stepTasks(asked, theirs, "2026-12-04T10:03:00.000Z");
-    expect(step.start).toBeNull();
-    expect(step.run).toMatchObject({ asking: false, held: false, current: { path: p("Post") } });
-  });
-
-  it("waits on a run of it going already, instead of asking", () => {
-    const going = [run(p("Post"), { state: "running", detail: "", ask: null }, true)];
-    const step = stepTasks(
-      { ...r, left: [{ path: p("Post"), ask: true, waits: true }, { path: p("Email") }] },
-      going,
-      "2026-12-04T10:00:00.000Z",
-    );
-    expect(step.start).toBeNull();
-    expect(step.run?.asking).toBeFalsy();
   });
 });
 
@@ -466,18 +405,17 @@ describe("Together runs its lanes at once (38.19)", () => {
     expect(planSummary("Ship", planLines(a, [], []))).toBe("Ship · 0 of 5 · Build iOS, Build web");
   });
 
-  it("finds the lane a control is for when one is held and another asks", () => {
+  it("finds the lane a control is for when two are held", () => {
     const r: TaskRun = {
       left: [],
       current: null,
       together: [
         { left: [], current: { path: p("A"), since: t0 }, held: true },
-        { left: [], current: { path: p("B"), since: t0 }, asking: true },
+        { left: [], current: { path: p("B"), since: t0 }, held: true },
       ],
     };
-    expect(waitingAt(r, null, true)?.path).toEqual(p("B"));
-    expect(waitingAt(r, null, false)?.path).toEqual(p("A"));
-    expect(goStep(r, "", p("B")).together?.[1]?.left[0]).toMatchObject({ path: p("B"), go: true });
+    expect(waitingAt(r, null)?.path).toEqual(p("A"));
+    expect(waitingAt(r, p("B"))?.path).toEqual(p("B"));
   });
 
   it("keeps at most the cap running, the rest queued", () => {
@@ -501,16 +439,12 @@ describe("For each: tasks a step adds under itself run next (38.20)", () => {
     all: [box, ["Trip", "Pack"]],
   };
   const under = (p: string[]) =>
-    p.join("/") === box.join("/")
-      ? [{ path: city("Pune") }, { path: city("Oslo"), ask: true }]
-      : [];
+    p.join("/") === box.join("/") ? [{ path: city("Pune") }, { path: city("Oslo") }] : [];
 
   it("queues them after the step, in order, before the rest; only once", () => {
     const grown = addSteps(r, under);
     expect(grown.left.map((l) => l.path.at(-1))).toEqual(["Write Pune", "Write Oslo", "Pack"]);
     expect(grown.all).toHaveLength(4);
-    // An Ask me task added under it still stops before it runs (38.22).
-    expect(grown.left[1]).toMatchObject({ ask: true });
     expect(addSteps(grown, under)).toBe(grown);
   });
 
@@ -652,11 +586,10 @@ describe("A step waits for a free run (Design - Several Plans)", () => {
     all: [invite, post],
   };
 
-  it("goes back to the front of its plan, Go given, and the plan says since when", () => {
+  it("goes back to the front of its plan, and the plan says since when", () => {
     const back = requeue(plan, invite, T);
     expect(back).toMatchObject({ current: null, queued: T });
     expect(back.left.map((s) => s.path)).toEqual([invite, post]);
-    expect(back.left[0]?.go).toBe(true);
     // Turned away again later: it still waits from the first time.
     const retriedRun = stepTasks(back, [], T).run;
     if (!retriedRun) throw new Error("no plan");
@@ -699,18 +632,17 @@ describe("A step waits for a free run (Design - Several Plans)", () => {
       ],
     };
     const back = requeue(lanes, post, T);
-    expect(back.together?.[1]).toMatchObject({ current: null, left: [{ path: post, go: true }] });
+    expect(back.together?.[1]).toMatchObject({ current: null, left: [{ path: post }] });
     expect(queuedNext(back)).toEqual([post]);
   });
 });
 
 describe("A step turned away keeps what it was given (Design - Several Plans)", () => {
   const T = "2026-12-19T10:00:00.000Z";
-  it("keeps the person's Go note", () => {
+  it("keeps the note it was given", () => {
     const plan: TaskRun = { left: [], current: { path: invite, since: T } };
     expect(requeue(plan, invite, T, "shorter, please").left[0]).toMatchObject({
       path: invite,
-      go: true,
       note: "shorter, please",
     });
   });

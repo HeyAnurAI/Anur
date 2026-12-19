@@ -1,14 +1,6 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import {
-  canExecute,
-  going,
-  planLines,
-  plans,
-  planSays,
-  stuck,
-  usePlans,
-} from "../layout/task-run.ts";
+import { canExecute, going, planLines, plans, planSays, usePlans } from "../layout/task-run.ts";
 import { executeAfter, withPlan } from "../layout/plan-control.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
@@ -249,9 +241,8 @@ const markSays = (patch: MarkPatch) => {
     due: "Due",
     color: "Color",
     together: "Together",
-    ask: "Ask me",
   }[k as MarkKey];
-  if (k === "together" || k === "ask") return `${name}: ${v ? "on" : "off"}`;
+  if (k === "together") return `${name}: ${v ? "on" : "off"}`;
   return `${name}: ${typeof v === "string" ? v.replace(/[-_]/g, " ") : "none"}`;
 };
 
@@ -1284,16 +1275,6 @@ export function MapView({
       }),
     [docPlans, tree, threads],
   );
-  // Ask me steps the plans have stopped before, by path: amber, "Waits for Go" (38.22).
-  const waitsGo = useMemo(
-    () =>
-      new Set(
-        docPlans.flatMap((p) => stuck(p).flatMap((w) => (w.asking ? [w.path.join("\u0000")] : []))),
-      ),
-    [docPlans],
-  );
-  const waitsGoAt = (index: number) =>
-    waitsGo.size > 0 && waitsGo.has(tree.sections[index]?.path.join("\u0000") ?? "");
   /** Counts each move, Tidy or undo of places, so a read asked before one is stale. */
   const placedN = useRef(0);
 
@@ -3278,17 +3259,13 @@ export function MapView({
               : []),
             { separator: true as const },
             ...issueItems(now.issue, !!now.status),
-            // How a plan runs here (38.18): Together on a box with boxes under it; Ask me on a task.
-            { separator: true as const },
+            // How a plan runs here (38.18): Together on a box with boxes under it.
             ...(sec?.children.length
-              ? [{ id: "together", label: "⇉ Together", checked: !!now.together }]
+              ? [
+                  { separator: true as const },
+                  { id: "together", label: "⇉ Together", checked: !!now.together },
+                ]
               : []),
-            {
-              id: "ask",
-              label: "✋ Ask me",
-              checked: !!now.ask,
-              enabled: !!now.status || !!now.ask,
-            },
           ]
         : []),
       ...(title || b.index === focus
@@ -3335,7 +3312,7 @@ export function MapView({
       }
       const set = markPicked(picked);
       if (set && id) setMark(id, set);
-      else if ((picked === "together" || picked === "ask") && id && now)
+      else if (picked === "together" && id && now)
         setMark(id, { [picked]: now[picked] ? null : "on" });
       else if (
         (picked === "pick-status" ||
@@ -4444,7 +4421,6 @@ export function MapView({
             ? next.plan(textNow.current(), tree, p).map((s) => ({
                 path: s.path,
                 waits: s.waits,
-                ask: s.ask,
                 ...(s.lane ? { lane: s.lane } : {}),
               }))
             : [{ path: p }];
@@ -4733,25 +4709,6 @@ export function MapView({
         { together: call.value === "off" ? null : "on" },
         call.value === "off" ? "one after another" : "together",
       ),
-    "box.ask": (call) =>
-      onBoxes(call, (bs) => {
-        // Ask me stops before a task, so it's set on tasks only (38.18); one on turns off anywhere.
-        const off = call.value === "off";
-        const tasks = bs.filter((b) => b.side !== 0 && (off ? !!b.marks?.ask : !!b.marks?.status));
-        if (!tasks.length)
-          return {
-            ok: false,
-            why: off ? "None of them asks first." : "Ask me is for tasks: give it a status first.",
-          };
-        setMarksOn(
-          tasks.map((b) => b.id),
-          { ask: call.value === "off" ? null : "on" },
-        );
-        return {
-          ok: true,
-          says: `${namesOf(tasks)}: ${call.value === "off" ? "won't ask" : "asks you first"}`,
-        };
-      }),
     "box.color": (call) =>
       setOn(
         call,
@@ -5363,7 +5320,7 @@ export function MapView({
               data-section={b.index}
               data-peek={`s:${String(b.index)}`}
               data-box={b.id}
-              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.leaving ? " leaving" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${waitsGoAt(b.index) ? " waits-go" : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
+              className={`map-box${b.side === 0 ? " title" : ""}${b.side === -1 ? " left" : ""}${b.textual ? " textual" : ""}${b.pill ? " pill" : ""}${renaming === b.index ? " renaming" : ""}${b.branch && b.side !== 0 ? " has-branch" : ""}${taskTools(b) ? " has-tools" : ""}${toolsAt(b) ? " tools-on" : ""}${b.leaving ? " leaving" : ""}${b.marks?.status === "done" ? " is-done" : b.marks?.status === "cancelled" ? " is-cancelled" : ""}${b.marks?.status ? ` status-${b.marks.status}` : ""}${shownPicked(b) ? " selected" : ""}${lifted.has(b.id) ? " dragging" : ""}${source.has(b.id) ? " drag-source" : ""}${openLinks === b.id || markPick?.id === b.id || issueOpen === b.id || clashAt === b.id ? " links-open" : ""}${landing?.parent === b.id ? " drop-into" : ""}${cutId === b.id ? " cut" : ""}${shownBoxes?.ids.has(b.id) ? (shownBoxes.tone === "kept" ? " kept-flash" : " camera-shown") : ""}${tints.has(b.id) ? " tinted" : ""}${lingering === b.id ? " lingering" : ""}${b.visual ? " has-picture" : ""}${dropOn === b.id ? " drop-picture" : ""}${step && !step.shown.has(b.id) ? " dimmed" : ""}${fades(b) ? " filtered-out" : ""}${listHover === b.id || asked.has(b.id) ? " list-hover" : ""}${findClass(b)}`}
               // Centred on its slot at its own height: the layout's height is an estimate.
               // While its name is typed it grows with the name, and the pill, away from its parent.
               // Its list of commands, or its bar, shows over the boxes near it.
@@ -6043,16 +6000,6 @@ export function MapView({
                         }
                       </span>
                     ) : null}
-                    {b.marks?.ask ? (
-                      <span
-                        className="map-run-sign"
-                        role="img"
-                        aria-label={waitsGoAt(b.index) ? "Waits for Go" : "Ask me"}
-                        data-tip={waitsGoAt(b.index) ? "Waits for Go" : "Ask me"}
-                      >
-                        ✋
-                      </span>
-                    ) : null}
                     {(() => {
                       const url = b.side !== 0 ? b.marks?.issue : undefined;
                       const making = url ? undefined : issueMaking.get(b.id);
@@ -6595,31 +6542,6 @@ export function MapView({
                   void openWebLink(url);
                 }}
               />
-            ) : null}
-            {/* An Ask me step the plan stopped before: Go or Skip from here too (38.22). */}
-            {!opt && s && waitsGoAt(s.index) ? (
-              <div className="map-peek-waits map-peek-go">
-                <b>Waits for Go</b>
-                <p className="map-peek-acts">
-                  {(["Go", "Skip"] as const).map((what) => (
-                    <button
-                      key={what}
-                      type="button"
-                      className={`map-peek-act${what === "Go" ? " primary" : ""}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.dispatchEvent(
-                          new CustomEvent("anur:plan-ask", {
-                            detail: { path: s.path, go: what === "Go" },
-                          }),
-                        );
-                      }}
-                    >
-                      {what}
-                    </button>
-                  ))}
-                </p>
-              </div>
             ) : null}
             {/* Its last Execute or Fact-check: how it ended, what it made and used, Run again. */}
             {!opt && s && b.run ? (

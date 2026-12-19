@@ -22,7 +22,6 @@ import {
   type SectionNode,
   type SectionTree,
   RUNS_AT_ONCE,
-  sectionText,
   tasksUnder,
   usageLimit,
 } from "@anur/core";
@@ -118,7 +117,6 @@ import {
   chatPlan,
   controlPlan,
   executeBox,
-  goNow,
   keep,
   lostSteps,
   nextReset,
@@ -141,7 +139,7 @@ const VIRTUAL_DOCS = new Set([FOLDER_DOC, SYSTEM_DOC]);
 function mapNote(detail: string) {
   window.dispatchEvent(new CustomEvent("anur:map-note", { detail }));
 }
-import { AskCard, PlanBar, StepControls, ToolCheckCard } from "./PlanBar.tsx";
+import { PlanBar, StepControls, ToolCheckCard } from "./PlanBar.tsx";
 import { openWebLink } from "./open-link.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
@@ -1524,7 +1522,7 @@ export function Think({
   }, [checking, readTools]);
   // A step held with a tool in its name: its tool read again, to name it if it's the cause.
   const heldTool = docPlans.some((p) =>
-    stuck(p).some((w) => !w.asking && servicesNamed(w.path.at(-1) ?? "").length > 0),
+    stuck(p).some((w) => servicesNamed(w.path.at(-1) ?? "").length > 0),
   );
   useEffect(() => {
     if (heldTool) readTools(true);
@@ -1736,19 +1734,18 @@ export function Think({
     [docPath, threads, docText, planDocs],
   );
   const planFor = useCallback(
-    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null) =>
-      controlPlan(reachable(), kind, path, planInFront()),
+    (path?: readonly string[] | null) => controlPlan(reachable(), path, planInFront()),
     [reachable, planInFront],
   );
   /** Why a waiting step can't take this control now; null when it can. */
   const heldWhy = useCallback(
-    (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null => {
-      const plan = planFor(kind, path);
+    (path?: readonly string[] | null): string | null => {
+      const plan = planFor(path);
       if (!plan && !path && reachable().filter((p) => waitingAt(p, null)).length)
         return "Several plans wait on you: name the step, by its box, or answer it in its tab.";
       // A plan elsewhere is answered here once its doc is followed; else its doc must open.
       const at = docOfPlan(plan);
-      return whyHeld(plan, kind, path, {
+      return whyHeld(plan, path, {
         doc: at?.doc ?? docPath,
         busy: (p) =>
           !!(at?.threads ?? threads)
@@ -1790,19 +1787,19 @@ export function Think({
   }, [resetAt, threads, resetTick, docPath]);
   const retryHeld = useCallback(
     (path?: readonly string[] | null) => {
-      const run = planFor("retry", path);
-      const w = waitingAt(run, path, false);
-      const after = run && w && !heldWhy("retry", w.path) ? retried(run, w.path) : null;
+      const run = planFor(path);
+      const w = waitingAt(run, path);
+      const after = run && w && !heldWhy(w.path) ? retried(run, w.path) : null;
       if (after && run?.id) plans.put(run.id, after);
     },
     [heldWhy, planFor],
   );
   const passHeld = useCallback(
     (how: "skipped" | "done", note: string, path?: readonly string[] | null) => {
-      const run = planFor(how === "done" ? "done" : "skip", path);
-      const w = waitingAt(run, path, how === "done" ? false : undefined);
+      const run = planFor(path);
+      const w = waitingAt(run, path);
       const at = docOfPlan(run);
-      if (!run?.id || !w || !at || heldWhy(how === "done" ? "done" : "skip", w.path)) return;
+      if (!run?.id || !w || !at || heldWhy(w.path)) return;
       const r = passed(run, how, note, w.path, new Date());
       if (!r) return;
       // Its status and line, written as a run's are (38.11): by the page, or into the file;
@@ -1820,26 +1817,17 @@ export function Think({
     },
     [docOfPlan, heldWhy, planFor],
   );
-  const goAsked = useCallback(
-    (note: string, path?: readonly string[] | null) => {
-      const run = planFor("go", path);
-      const w = waitingAt(run, path, true);
-      const after = run && w && !heldWhy("go", w.path) ? goNow(run, note, w.path) : null;
-      if (after && run?.id) plans.put(run.id, after);
-    },
-    [heldWhy, planFor],
-  );
   /**
    * The step a spoken or agent's control names (Design - Several Plans): a step's box, or a
    * plan's box, for its waiting step; none named, null.
    */
   const namedStep = useCallback(
-    (call: ActionCall, asking?: boolean): string[] | null => {
+    (call: ActionCall): string[] | null => {
       const named = namedPath(call);
       if (!named) return null;
       const mine = going(plans.get(), docPath);
       const plan = mine.find((p) => !!p.box && samePath(p.box, named));
-      return plan ? (waitingAt(plan, null, asking)?.path ?? named) : named;
+      return plan ? (waitingAt(plan, null)?.path ?? named) : named;
     },
     [docPath],
   );
@@ -1861,36 +1849,28 @@ export function Think({
           return { ok: true, says: `Stopped ${plan.box?.at(-1) ?? "the plan"}` };
         },
         "step.retry": (call) => {
-          const at = namedStep(call, false);
-          const why = heldWhy("retry", at);
+          const at = namedStep(call);
+          const why = heldWhy(at);
           if (why) return { ok: false, why };
           retryHeld(at);
           return { ok: true, says: "Running the step again" };
         },
         "step.skip": (call) => {
           const at = namedStep(call);
-          const why = heldWhy("skip", at);
+          const why = heldWhy(at);
           if (why) return { ok: false, why };
           passHeld("skipped", call.text?.trim() ?? "", at);
           return { ok: true, says: "Skipped the step" };
         },
-        "step.go": (call) => {
-          const at = namedStep(call, true);
-          const why = heldWhy("go", at);
-          if (why) return { ok: false, why };
-          const name = waitingAt(planFor("go", at), at, true)?.path.at(-1) ?? "it";
-          goAsked(call.text?.trim() ?? "", at);
-          return { ok: true, says: `Running ${name}` };
-        },
         "step.done": (call) => {
-          const at = namedStep(call, false);
-          const why = heldWhy("done", at);
+          const at = namedStep(call);
+          const why = heldWhy(at);
           if (why) return { ok: false, why };
           passHeld("done", call.text?.trim() ?? "", at);
           return { ok: true, says: "Marked the step done" };
         },
       }),
-    [stopPlan, retryHeld, passHeld, heldWhy, goAsked, planInFront, planFor, docPath, namedStep],
+    [stopPlan, retryHeld, passHeld, heldWhy, planInFront, planFor, docPath, namedStep],
   );
   // Run from here (38.10): a task and every task after it in its plan, to the plan's end.
   useEffect(() => {
@@ -1978,8 +1958,7 @@ export function Think({
       showing.current = null;
       return;
     }
-    // Its doc in front and its chats in: the step's chat if it has one (an Ask me step has
-    // none; its card is on the box), else the plan's tab.
+    // Its doc in front and its chats in: the step's chat if it has one, else the plan's tab.
     if (run.doc !== docPath || loading) return;
     showing.current = null;
     showPlan(want.id, want.step);
@@ -2126,43 +2105,6 @@ export function Think({
     );
   };
 
-  /** An Ask me step stopped before it (38.22): its card, in the plan's chats and on its box. */
-  const askCard = (run: TaskRun | null, on?: readonly string[]) => {
-    const w = stuck(run).find((x) => x.asking && (!on || samePath(x.path, on)));
-    if (!run || !w || !tree || (run.doc && run.doc !== docPath)) return null;
-    const at = w.path;
-    const node = tree.sections.find((s) => samePath(s.path, at));
-    if (!node) return null;
-    return (
-      <AskCard
-        key={at.join("\u0000")}
-        task={at.at(-1) ?? ""}
-        text={sectionText(docText(), tree, node)}
-        earlier={(run.done ?? []).slice(-3).map((d) => `${d.task}: ${d.note}`)}
-        onGo={(note) => {
-          goAsked(note, at);
-        }}
-        onSkip={(note) => {
-          passHeld("skipped", note, at);
-        }}
-      />
-    );
-  };
-  /** The doc's plan asking before this box, if one is. */
-  const askingOn = (on: readonly string[]) =>
-    docPlans.find((p) => stuck(p).some((w) => w.asking && samePath(w.path, on))) ?? null;
-  // Go or Skip on an Ask me step, from its box's hover card (38.22).
-  useEffect(() => {
-    const on = (e: Event) => {
-      const { path, go } = (e as CustomEvent<{ path: string[]; go: boolean }>).detail;
-      if (go) goAsked("", path);
-      else passHeld("skipped", "", path);
-    };
-    window.addEventListener("anur:plan-ask", on);
-    return () => {
-      window.removeEventListener("anur:plan-ask", on);
-    };
-  }, [goAsked, passHeld]);
   // Start a new thread pressed in a section's card on the map (30.37): the map selected it; its box to type in is ready.
   useEffect(() => {
     const on = () => {
@@ -2988,8 +2930,6 @@ export function Think({
       onSend: (m: string) => Promise<boolean>;
     }) => (
       <>
-        {/* An Ask me step on this box, stopped before it runs (38.22). */}
-        {askCard(askingOn(section.path), section.path)}
         {/* A plan stopped before it starts on a tool (38.26). */}
         {checkCard(section.path)}
         {/* No agent on: only the way to turn one on, below. */}
@@ -3722,12 +3662,9 @@ export function Think({
                 </svg>
               </button>
             ) : null}
-            {planOfChat(thread) ? askCard(planOfChat(thread)) : null}
             {thread.purpose === "build" &&
             !thread.busy &&
-            stuck(planOfChat(thread)).some(
-              (w) => !w.asking && samePath(w.path, thread.path ?? []),
-            ) ? (
+            stuck(planOfChat(thread)).some((w) => samePath(w.path, thread.path ?? [])) ? (
               <StepControls
                 onRetry={() => {
                   retryHeld(thread.path);
