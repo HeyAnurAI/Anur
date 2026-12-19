@@ -131,6 +131,7 @@ import { ideasSeen } from "../layout/voice-seen.ts";
 import { newFromVoiceChat, voiceChat } from "../layout/voice-chat.ts";
 import {
   provideActions,
+  provideBoxPath,
   provideOneStep,
   type ActionCall,
   type ActionResult,
@@ -4865,6 +4866,11 @@ export function MapView({
   };
   const pageNow = useRef(page);
   pageNow.current = page;
+  const boxPathNow = useRef<(id: string) => string[] | null>(() => null);
+  boxPathNow.current = (id) => {
+    const b = boxOf(id);
+    return b?.kind === "section" ? (tree.sections[b.index]?.path ?? null) : null;
+  };
   useEffect(() => {
     const off = provideActions(
       Object.fromEntries(
@@ -4872,6 +4878,8 @@ export function MapView({
       ),
     );
     provideSeen(() => seenBoxes.current);
+    // A box named for a plan's action: its heading path, for the plan it names (Design - Several Plans).
+    const offPath = provideBoxPath((id) => boxPathNow.current(id));
     provideOneStep((run) => {
       asOneStep(pageNow.current(), run);
     });
@@ -4893,6 +4901,7 @@ export function MapView({
     };
     window.addEventListener("anur:action-said", said);
     return () => {
+      offPath();
       off();
       provideSeen(null);
       provideOneStep(null);

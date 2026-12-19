@@ -37,7 +37,7 @@ import type {
 } from "../../../shared/ipc-contract.ts";
 import { AGENTS, runsThreads, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { provideActions } from "../layout/actions.ts";
+import { namedPath, provideActions, type ActionCall } from "../layout/actions.ts";
 import { sectionsOf } from "../editor/sections.ts";
 import { mergeLanded } from "../layout/landed-notes.ts";
 import { toBase64 } from "../editor/images/image-widget.ts";
@@ -103,6 +103,7 @@ import {
   plans,
   usePlans,
   going,
+  holding,
   requeue,
   type PlanLine,
   type TaskRun,
@@ -1600,7 +1601,7 @@ export function Think({
     (kind: "retry" | "skip" | "done" | "go", path?: readonly string[] | null): string | null => {
       const plan = planFor(kind, path);
       if (!plan && !path && going(plans.get(), docPath).filter((p) => waitingAt(p, null)).length)
-        return "Several plans wait on you: open the one to answer in its tab.";
+        return "Several plans wait on you: name the step, by its box, or answer it in its tab.";
       return whyHeld(plan, kind, path, {
         doc: docPath,
         busy: (p) => !!latestRun(p)?.busy,
@@ -1676,46 +1677,68 @@ export function Think({
     },
     [heldWhy, planFor],
   );
+  /**
+   * The step a spoken or agent's control names (Design - Several Plans): a step's box, or a
+   * plan's box, for its waiting step; none named, null.
+   */
+  const namedStep = useCallback(
+    (call: ActionCall, asking?: boolean): string[] | null => {
+      const named = namedPath(call);
+      if (!named) return null;
+      const mine = going(plans.get(), docPath);
+      const plan = mine.find((p) => !!p.box && samePath(p.box, named));
+      return plan ? (waitingAt(plan, null, asking)?.path ?? named) : named;
+    },
+    [docPath],
+  );
   useEffect(
     () =>
       provideActions({
-        "plan.stop": () => {
-          const plan = planInFront();
+        "plan.stop": (call) => {
+          const named = namedPath(call);
+          const mine = going(plans.get(), docPath);
+          const plan = named ? holding(mine, named, docPath) : planInFront();
           if (!plan) {
-            return going(plans.get(), docPath).length
-              ? { ok: false, why: "Several plans run: stop the one in its tab." }
-              : { ok: false, why: "No plan is running." };
+            return named
+              ? { ok: false, why: `No plan is running “${named.at(-1) ?? ""}”.` }
+              : mine.length
+                ? { ok: false, why: "Several plans run: name the one to stop, by its box." }
+                : { ok: false, why: "No plan is running." };
           }
           stopPlan(plan.id);
-          return { ok: true, says: "Stopped the plan" };
+          return { ok: true, says: `Stopped ${plan.box?.at(-1) ?? "the plan"}` };
         },
-        "step.retry": () => {
-          const why = heldWhy("retry");
+        "step.retry": (call) => {
+          const at = namedStep(call, false);
+          const why = heldWhy("retry", at);
           if (why) return { ok: false, why };
-          retryHeld();
+          retryHeld(at);
           return { ok: true, says: "Running the step again" };
         },
         "step.skip": (call) => {
-          const why = heldWhy("skip");
+          const at = namedStep(call);
+          const why = heldWhy("skip", at);
           if (why) return { ok: false, why };
-          passHeld("skipped", call.text?.trim() ?? "");
+          passHeld("skipped", call.text?.trim() ?? "", at);
           return { ok: true, says: "Skipped the step" };
         },
         "step.go": (call) => {
-          const why = heldWhy("go");
+          const at = namedStep(call, true);
+          const why = heldWhy("go", at);
           if (why) return { ok: false, why };
-          const name = waitingAt(planFor("go", null), null, true)?.path.at(-1) ?? "it";
-          goAsked(call.text?.trim() ?? "");
+          const name = waitingAt(planFor("go", at), at, true)?.path.at(-1) ?? "it";
+          goAsked(call.text?.trim() ?? "", at);
           return { ok: true, says: `Running ${name}` };
         },
         "step.done": (call) => {
-          const why = heldWhy("done");
+          const at = namedStep(call, false);
+          const why = heldWhy("done", at);
           if (why) return { ok: false, why };
-          passHeld("done", call.text?.trim() ?? "");
+          passHeld("done", call.text?.trim() ?? "", at);
           return { ok: true, says: "Marked the step done" };
         },
       }),
-    [stopPlan, retryHeld, passHeld, heldWhy, goAsked, planInFront, planFor, docPath],
+    [stopPlan, retryHeld, passHeld, heldWhy, goAsked, planInFront, planFor, docPath, namedStep],
   );
   // Run from here (38.10): a task and every task after it in its plan, to the plan's end.
   useEffect(() => {
