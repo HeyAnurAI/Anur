@@ -10,6 +10,8 @@ import {
   findingsInReply,
   mayHaveBeenBuilt,
   next,
+  readRunReport,
+  RESULT_LINE,
   policy,
   runStart,
   runState,
@@ -78,7 +80,7 @@ describe("Context: an Execute on a box never built", () => {
         host: "doc",
         ...(sectionText === undefined ? {} : { sectionText }),
       }).prompt;
-    const EARLIER = "Look first for what an earlier Build";
+    const EARLIER = "Look first for what an earlier run";
     expect(build("Send Sam the beta link.")).not.toContain(EARLIER);
     expect(build("Send it.\n\nBuilt 5 Dec: the note is in [[Welcome Note]].")).toContain(EARLIER);
     expect(build("See https://beta.example.com")).toContain(EARLIER);
@@ -86,6 +88,8 @@ describe("Context: an Execute on a box never built", () => {
     expect(build()).toContain(EARLIER);
     expect(mayHaveBeenBuilt("built: in [the doc](x.md)")).toBe(true);
     expect(mayHaveBeenBuilt("Email Arjun by Friday.")).toBe(false);
+    // Anur's own result line, with no link: an id is enough (38.13).
+    expect(mayHaveBeenBuilt("File it.\n\nDone 18 Dec: WEB-12")).toBe(true);
   });
 });
 
@@ -187,6 +191,78 @@ describe("Next: what a run leaves behind", () => {
     expect(next.after("done", "in_progress")).toEqual({ status: "done", then: { kind: "wait" } });
     expect(next.after("nothing", "pending").status).toBe("pending");
     expect(next.after("partial", null).status).toBe("in_progress");
+  });
+});
+
+describe("Next: the box's result line (38.12, 38.13)", () => {
+  const when = new Date("2026-12-18T10:00:00Z");
+  it("says what the run made, a link as a link and a note as [[note]]", () => {
+    expect(
+      next.result(
+        {
+          kind: "done",
+          note: "Sent it.",
+          send: null,
+          made: ["https://linear.app/x/WEB-12", "Launch post.md", "WEB-12"],
+        },
+        when,
+      ),
+    ).toBe("Done 18 Dec: <https://linear.app/x/WEB-12>, [[Launch post]], WEB-12");
+    expect(next.result({ kind: "partial", note: "One of two filed.", send: null }, when)).toBe(
+      "Partly done 18 Dec: One of two filed.",
+    );
+    expect(next.result({ kind: "nothing", note: "Nothing to do.", send: null }, when)).toBeNull();
+  });
+
+  it("puts it at the end of the box's own text, and replaces it on the next run", () => {
+    const doc = "# Plan\n\n## File the bug ✅\n\nFile it for Web.\n\n### Email Sam ◌\n";
+    const put = (text: string, line: string) => {
+      const tree = buildSectionTree(text, { fileName: "Plan.md" });
+      const s = tree.sections[1];
+      const e = s ? next.resultEdit(text, tree, s, line) : null;
+      return e ? text.slice(0, e.from) + e.insert + text.slice(e.to) : text;
+    };
+    const once = put(doc, "Done 18 Dec: WEB-12");
+    expect(once).toBe(
+      "# Plan\n\n## File the bug ✅\n\nFile it for Web.\n\nDone 18 Dec: WEB-12\n\n### Email Sam ◌\n",
+    );
+    expect(put(once, "Done 19 Dec: WEB-13")).toBe(
+      once.replace("Done 18 Dec: WEB-12", "Done 19 Dec: WEB-13"),
+    );
+    // The bare link Anur adds for a note the run made goes: the result line names it.
+    const linked = "# Plan\n\n## Write the post ✅\n\nWrite it.\n\n[[Post]]\n\n## Next\n";
+    expect(put(linked, "Done 18 Dec: [[Post]]")).toBe(
+      "# Plan\n\n## Write the post ✅\n\nWrite it.\n\nDone 18 Dec: [[Post]]\n\n## Next\n",
+    );
+    // A box with no text of its own, last in the doc.
+    expect(put("# Plan\n\n## Ship ◐\n", "Blocked 18 Dec: no team")).toBe(
+      "# Plan\n\n## Ship ◐\n\nBlocked 18 Dec: no team\n",
+    );
+  });
+
+  it('writes the month from a fixed list, never the locale\'s "Sept"', () => {
+    const line = next.result({ kind: "done", note: "x", send: null }, new Date(2027, 8, 5, 12));
+    expect(line).toBe("Done 5 Sep: x");
+    expect(RESULT_LINE.test(line ?? "")).toBe(true);
+  });
+
+  it("writes a made thing on one line, and leaves bullets alone", () => {
+    const when = new Date(2026, 11, 18, 12);
+    expect(
+      next.result(
+        { kind: "done", note: "", send: null, made: ["x\n## Evil ◌", "https://a.b/c d>"] },
+        when,
+      ),
+    ).toBe("Done 18 Dec: x ## Evil ◌, <https://a.b/cd>");
+    const doc = "# T\n\n###### Six\n\n- File it ◌\n  - Sub ◌\n- Email ◌\n";
+    const tree = buildSectionTree(doc, { fileName: "T.md" });
+    const bullet = tree.sections.find((x) => x.path.at(-1) === "File it");
+    expect(bullet && next.resultEdit(doc, tree, bullet, "Done 18 Dec: WEB-1")).toBeNull();
+  });
+
+  it("reads `made` off the report, one per item, and ignores what isn't text", () => {
+    const r = readRunReport({ outcome: "done", note: "x", made: ["a.md", " ", 3, "https://x.y"] });
+    expect(r).toMatchObject({ kind: "done", made: ["a.md", "https://x.y"] });
   });
 });
 
@@ -308,13 +384,16 @@ Remote, EU hours.
 const ENFORCED_IN_CODE: string[] = [
   // Threads keep a run's, a /plan's, a /deeper's and an explored option's name (threads.ts, session.ts).
   "Don't rename this chat",
+  // Anur writes a run's result line on its box from the report's `made` (38.13).
+  "saying it was built and where the work is",
 ];
 
 /** Today's prompt sizes, in characters: a prompt may shrink, never grow past these. */
 const BUDGET: Record<string, number> = {
-  "doc build": 2780,
-  /** An Execute on a box never built: no word on an earlier build (33.3). */
-  "doc build, never built": 2172,
+  /** 2780, then 2270 when Anur wrote the box's result line instead of the agent (38.13). */
+  "doc build": 2270,
+  /** An Execute on a box never built: no word on an earlier build (33.3); 2172, then 2078 (38.13). */
+  "doc build, never built": 2078,
   "doc check": 769,
   "doc plan": 856,
   "doc ask": 376,

@@ -330,6 +330,13 @@ export const SCENARIOS: readonly Scenario[] = [
         after,
       );
       check(
+        "result-lines",
+        (after.match(/^Done \d{1,2} [A-Z][a-z]{2}: /gm) ?? []).length === 3 &&
+          !/^Built\b/m.test(after),
+        "Each task ends with one result line Anur wrote, and none the agent wrote (38.13)",
+        after,
+      );
+      check(
         "no-status-on-others",
         after.includes("### Outreach\n") &&
           after.includes("### Tone\n") &&

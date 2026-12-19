@@ -55,11 +55,12 @@ export function outcomeOf(lines: readonly ThreadLine[]): RunOutcome | null {
     .find((l) => l.kind === "run-outcome" && (!turn || (l as { turn: string }).turn === turn));
   if (out?.kind !== "run-outcome") return null;
   // Read as written by anur_report_run; a line from a newer Anur can carry more.
-  const o = out as { outcome: RunOutcome["kind"]; note?: unknown; send?: unknown };
+  const o = out as { outcome: RunOutcome["kind"]; note?: unknown; send?: unknown; made?: unknown };
   return {
     kind: o.outcome,
     note: typeof o.note === "string" ? o.note : "",
     send: typeof o.send === "string" ? o.send : null,
+    ...(Array.isArray(o.made) ? { made: o.made.filter((m) => typeof m === "string") } : {}),
   };
 }
 

@@ -6,16 +6,16 @@ const actionPrompt = (purpose: Purpose, box: string, note: string) =>
   runStart({ kind: purpose, box, note, host: "doc" }).prompt;
 
 describe("actionPrompt build", () => {
-  it("tells the agent to update an earlier Build's doc before making a new one", () => {
+  it("tells the agent to update what an earlier run made before making a new one", () => {
     const prompt = actionPrompt("build", "Findings", "");
-    expect(prompt).toContain("Look first for what an earlier Build of this section made");
-    expect(prompt).toContain("update that doc instead of making a second");
-    expect(prompt).toContain("only when there is no earlier one");
+    expect(prompt).toContain("Look first for what an earlier run of this box made");
+    expect(prompt).toContain("update that instead of making a second");
   });
 
-  it("moves the built line after the last point once every point is covered", () => {
+  it("leaves the box's result line to Anur, from the report's made field (38.13)", () => {
     const prompt = actionPrompt("build", "Findings", "");
-    expect(prompt).toContain('move the section\'s "built" line to the end, after the last point');
+    expect(prompt).toContain("made field");
+    expect(prompt).not.toContain('"built" line');
   });
 
   it("doesn't call an edit a proposal: the thread's mode decides whether it lands", () => {
@@ -25,7 +25,7 @@ describe("actionPrompt build", () => {
   });
 
   it("leaves Check read-only, with no earlier-doc rule", () => {
-    expect(actionPrompt("check", "Findings", "")).not.toContain("earlier Build");
+    expect(actionPrompt("check", "Findings", "")).not.toContain("earlier run");
   });
 
   it("keeps the person's note", () => {

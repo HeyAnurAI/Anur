@@ -65,7 +65,7 @@ const mcpServer = path.join(import.meta.dirname, "../../packages/desktop/src/age
 const standin = path.join(import.meta.dirname, "standin.ts");
 const SERVICES = ["Gmail", "Linear", "Calendar"];
 
-type Run = { outcome: Outcome | null; send: string | null; note: string };
+type Run = { outcome: Outcome | null; send: string | null; note: string; made?: string[] };
 
 /** Anur's tools answered as the app would; the run's report kept. */
 function handlerFor(doc: string, file: string, run: Run) {
@@ -80,7 +80,7 @@ function handlerFor(doc: string, file: string, run: Run) {
     if (tool === "anur_report_run") {
       const r = readRunReport(a);
       if ("error" in r) return Promise.resolve(r);
-      Object.assign(run, { outcome: r.kind, send: r.send, note: r.note });
+      Object.assign(run, { outcome: r.kind, send: r.send, note: r.note, made: r.made ?? [] });
       return Promise.resolve({ text: "The box now reads as you reported." });
     }
     return Promise.resolve({ text: "Done." });
@@ -178,7 +178,7 @@ async function connect(socket: AnurSocket) {
         throw new Error(`${sc.name}: the plan on "${sc.box}" has no task to run`);
       let fixed = !sc.fix;
       for (let task = queue.shift(); task !== undefined; task = queue.shift()) {
-        Object.assign(run, { outcome: null, send: null, note: "" });
+        Object.assign(run, { outcome: null, send: null, note: "", made: [] });
         // The doc as the run before it left it, as the next task's chat starts from.
         const doc = await readFile(path.join(cwd, file), "utf8");
         if (manual) await writeFile(path.join(copies, file), doc);
@@ -265,11 +265,19 @@ async function connect(socket: AnurSocket) {
             ? next.after(run.outcome, s?.marks?.status ?? null).status
             : null;
           const e = s && status ? marksEdit(now, s, { status }) : null;
-          if (e)
-            await writeFile(
-              path.join(cwd, file),
-              now.slice(0, e.from) + e.insert + now.slice(e.to),
-            );
+          let out = e ? now.slice(0, e.from) + e.insert + now.slice(e.to) : now;
+          // And its result line, from what it made (38.13).
+          const line = run.outcome
+            ? next.result(
+                { kind: run.outcome, note: run.note, send: run.send, made: run.made ?? [] },
+                new Date(),
+              )
+            : null;
+          const t2 = buildSectionTree(out, { fileName: file });
+          const s2 = t2.sections.find((x) => bare(x.path.at(-1) ?? "") === bare(task));
+          const r2 = line && s2 ? next.resultEdit(out, t2, s2, line) : null;
+          if (r2) out = out.slice(0, r2.from) + r2.insert + out.slice(r2.to);
+          if (out !== now) await writeFile(path.join(cwd, file), out);
         }
         // A task that didn't end well stops the plan, as in Anur (the Next stage).
         const state =

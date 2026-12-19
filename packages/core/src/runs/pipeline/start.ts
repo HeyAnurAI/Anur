@@ -1,3 +1,4 @@
+import { RESULT_LINE } from "./next.ts";
 import {
   actionPrompt,
   actionTitle,
@@ -50,7 +51,9 @@ export type StartInput = {
  * agent is told to look whenever there might be something to find (33.3).
  */
 export function mayHaveBeenBuilt(text: string): boolean {
-  return /\[\[|\]\(|https?:\/\/|\bbuilt\b/i.test(text);
+  return (
+    /\[\[|\]\(|https?:\/\/|\bbuilt\b/i.test(text) || new RegExp(RESULT_LINE.source, "m").test(text)
+  );
 }
 
 export type RunStart = {

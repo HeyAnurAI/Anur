@@ -2930,6 +2930,8 @@ export const ipcEvents = {
     path: z.string(),
     section: z.array(z.string()),
     status: SectionStatus.nullable(),
+    /** The run's result line for the box (38.13), written at the end of its own text. */
+    result: z.string().max(2000).nullable().optional(),
   }),
   /**
    * An agent asked for one of the app's actions (`anur_run_action`): the page runs it as a

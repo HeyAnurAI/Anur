@@ -1247,12 +1247,12 @@ function threadsFor(folder: FolderState): Threads | null {
             send(win, "preview:draft", { path: rel, thread, text });
         }
       },
-      statusToPage: (rel, section, status) => {
+      statusToPage: (rel, section, status, result) => {
         let shown = false;
         for (const [id, win] of windows) {
           if (folders.current(id)?.path !== folder.path || spaceRequests.shown.get(id) !== rel)
             continue;
-          send(win, "map:set-status", { path: rel, section, status });
+          send(win, "map:set-status", { path: rel, section, status, result: result ?? null });
           shown = true;
         }
         return shown;

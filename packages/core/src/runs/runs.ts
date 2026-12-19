@@ -19,6 +19,8 @@ export type RunOutcome = {
   note: string;
   /** What is ready to go out and waits for Send. */
   send: string | null;
+  /** What the run made: links, file names or ids (38.12). */
+  made?: string[];
 };
 export const OUTCOMES = ["done", "partial", "needs_you", "nothing", "blocked"] as const;
 
@@ -88,11 +90,11 @@ export function actionPrompt(
         ...(builtBefore
           ? [
               "",
-              "Look first for what an earlier Build of this section made. The section may end with a line saying it was built and where, and may link a doc it made, such as a triage or a plan. If you find one, update that doc instead of making a second: add this run's changes and asks to it, keep what it already holds, and mark what is now done. Make a new doc only when there is no earlier one. When the doc now covers every point in the section, move the section's \"built\" line to the end, after the last point, so it does not sit between points; if it covers only some, leave the line after the last point it covers.",
+              "Look first for what an earlier run of this box made: its last line may say, with links. If you find it, update that instead of making a second: add this run's changes and keep what it holds.",
             ]
           : []),
         "",
-        `Build it. A new doc you write is kept in the folder as you make it; a change to an existing doc lands or waits for the person by the thread's mode, as you're told each turn. ${AS_CLAUDE_CODE} When you're done, report what you did (no progress notes), each change with its path relative to the folder (never a working copy's, never absolute) or link, then your guesses, each marked as a guess, then the section's remaining steps as next steps, if you built only one. Last, propose the section's text with a short line at its end saying it was built and where the work is, as an edit to your working copy.`,
+        `Build it. A new doc you write is kept in the folder as you make it; a change to an existing doc lands or waits for the person by the thread's mode, as you're told each turn. ${AS_CLAUDE_CODE} When you're done, report what you did (no progress notes), each change with its path relative to the folder (never a working copy's, never absolute) or link, then your guesses, each marked as a guess, then the section's remaining steps as next steps, if you built only one. List what you made or updated in the report's made field.`,
         "",
         report(note),
       ].join("\n") + adds(note)
