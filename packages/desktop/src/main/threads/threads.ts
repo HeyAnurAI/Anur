@@ -4102,6 +4102,24 @@ export class Threads {
     if (result && path) await this.writeResult(rel, path, result);
   }
 
+  /** A held step skipped or done by hand (38.11): its status and line, as a run's. */
+  async stepStatus(
+    rel: string,
+    text: string,
+    section: readonly string[],
+    status: SectionStatus | null,
+    result: string | null,
+  ): Promise<void> {
+    const at = await this.d.locate(rel, text);
+    const index =
+      at?.tree.sections.findIndex(
+        (s, i) =>
+          i > 0 && s.path.length === section.length && s.path.every((p, k) => p === section[k]),
+      ) ?? -1;
+    const id = index > 0 ? at?.ids[index] : undefined;
+    if (id) await this.setRunStatus(rel, text, id, status, result);
+  }
+
   /** A run's result line into a doc no page shows (38.13): in place of its last one. */
   private async writeResult(rel: string, box: string[], line: string): Promise<void> {
     const full = path.join(this.d.folder, rel);

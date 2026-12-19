@@ -60,7 +60,7 @@ import {
 import { showLine, shownLine } from "./shown-line.ts";
 import { headingInSight, sectionAtPath } from "../layout/page-camera.ts";
 import { voiceChat } from "../layout/voice-chat.ts";
-import { marksEdit, next, rollUp, rollUpEdits } from "@anur/core";
+import { marksEdit, next, rollUp, rollUpEdits, type SectionStatus } from "@anur/core";
 import { editorFilter } from "./editor-filter.ts";
 import { changeWithin, diffSpan, mergeOutside, putBack } from "./outside.ts";
 import { settled, track } from "./pending-saves.ts";
@@ -1025,7 +1025,18 @@ export function Page({
       });
     // A run set its box's status (31.6): written into its heading here, as a status
     // set on the map is, so the page's text and the file never disagree on it.
-    const offStatus = anur.on("map:set-status", ({ path: at, section, status, result }) => {
+    /** A status set for a run or a held step (38.11), with its line and its parents.  */
+    const setStatus = ({
+      path: at,
+      section,
+      status,
+      result,
+    }: {
+      path: string;
+      section: string[];
+      status: SectionStatus | null;
+      result?: string | null | undefined;
+    }) => {
       if (at !== doc.path || closed || !shownNow.current) return;
       const s = sectionsOf(editor.state, fileName).sections.find(
         (x, i) =>
@@ -1070,7 +1081,8 @@ export function Page({
       if (!edit && !result) return;
       loadMarks();
       window.dispatchEvent(new CustomEvent("anur:marks-changed", { detail: { path: doc.path } }));
-    });
+    };
+    const offStatus = anur.on("map:set-status", setStatus);
     const offOutside = anur.on("doc:changed", (change) => {
       if (change.path !== doc.path) return;
       if (change.kind === "changed") fold(change.text, change.hash);

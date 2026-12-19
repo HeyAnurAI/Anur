@@ -2757,6 +2757,22 @@ export const ipcContract = {
     request: z.object({ thread: z.string().max(200) }).strict(),
     response: z.object({}),
   },
+  /**
+   * A plan's held step skipped or done by hand (38.11): its status and line, written as a
+   * run's are, by the page when the doc is open and into the file when it isn't.
+   */
+  "thread:step-status": {
+    request: z
+      .object({
+        path: z.string().max(4096),
+        text: z.string(),
+        section: z.array(z.string().max(500)).max(20),
+        status: SectionStatus.nullable(),
+        result: z.string().max(2000).nullable(),
+      })
+      .strict(),
+    response: z.object({}),
+  },
   /** The open doc's previews, each part with its section's heading path in `text`. */
   "preview:list": {
     request: z.object({ path: z.string().max(4096), text: z.string() }).strict(),

@@ -1,6 +1,6 @@
 import { personSaid, whoseSays } from "../layout/person-said.ts";
 import { openWebLink } from "./open-link.ts";
-import { canExecute, taskRun } from "../layout/task-run.ts";
+import { canExecute, idle, taskRun } from "../layout/task-run.ts";
 import { type RunNow, runNews, runsLine, runsSince } from "../layout/voice-runs.ts";
 import { voicePicksNow } from "../layout/voice-picks.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -3196,6 +3196,8 @@ export function MapView({
               id: `run:${run}`,
               label: COMMAND[run].name,
             })),
+            // A task in a plan runs from here to the plan's end (38.10).
+            ...(sec?.marks?.status ? [{ id: "run-from-here", label: "Run from here" }] : []),
             { separator: true as const },
           ]
         : []),
@@ -3259,6 +3261,13 @@ export function MapView({
       if (run) {
         noteAction(COMMAND[run].name);
         runOn(at, run);
+        return;
+      }
+      if (picked === "run-from-here" && sec) {
+        noteAction("Run from here");
+        window.dispatchEvent(
+          new CustomEvent("anur:run-from-here", { detail: { index: sec.index, path: sec.path } }),
+        );
         return;
       }
       const set = markPicked(picked);
@@ -4370,7 +4379,9 @@ export function MapView({
             ? next.plan(textNow.current(), tree, p).map((s) => ({ path: s.path, waits: s.waits }))
             : [{ path: p }];
         });
-        const going = taskRun.get();
+        // A plan going on this doc takes them after its own; one held or done gives way.
+        const was = taskRun.get();
+        const going = idle(was, docPath) ? null : was;
         const last = lastExecute.current;
         // The one asked for just before, if this comes right after it.
         const before = last && Date.now() - last.at < EXECUTE_TOGETHER_MS ? last : null;
@@ -4379,12 +4390,18 @@ export function MapView({
         lastExecute.current = { at: Date.now(), path: first, since: new Date().toISOString() };
         if (paths.length > 1 || before) {
           // Asked for right after another, as an agent does for "all of these": it waits its turn.
+          const all = steps.map((s) => s.path);
           taskRun.set(
             going
-              ? { ...going, left: [...going.left, ...steps] }
+              ? { ...going, left: [...going.left, ...steps], all: [...(going.all ?? []), ...all] }
               : before
-                ? { left: steps, current: { path: before.path, since: before.since } }
-                : { left: steps, current: null },
+                ? {
+                    left: steps,
+                    current: { path: before.path, since: before.since },
+                    all: [before.path, ...all],
+                    doc: docPath,
+                  }
+                : { left: steps, current: null, all, doc: docPath },
           );
           return {
             ok: true,
@@ -4604,6 +4621,17 @@ export function MapView({
     "box.check": (call) => runBoxes(call, "check"),
     "box.plan": (call) => runBoxes(call, "plan"),
     "box.execute": (call) => runBoxes(call, "build"),
+    "box.runFromHere": (call) =>
+      onBoxes(call, (bs) => {
+        const b = bs[0];
+        const s = b ? tree.sections[b.index] : undefined;
+        if (!s?.marks?.status || bs.length > 1)
+          return { ok: false, why: "Run from here takes one task." };
+        window.dispatchEvent(
+          new CustomEvent("anur:run-from-here", { detail: { index: s.index, path: s.path } }),
+        );
+        return { ok: true, says: `Running from ${b?.heading ?? ""}` };
+      }),
     "box.status": (call) =>
       setOn(
         call,
@@ -4703,8 +4731,9 @@ export function MapView({
     let was = taskRun.get();
     return taskRun.subscribe(() => {
       const now = taskRun.get();
-      const left = was?.left.length ?? 0;
-      if (voiceSince.current && was?.current && !now && left > 0)
+      // A step held for the person, with more behind it (38.11).
+      const left = now?.left.length ?? 0;
+      if (voiceSince.current && now?.held && !was?.held && left > 0)
         window.dispatchEvent(
           new CustomEvent("anur:voice-news", {
             detail: `${left === 1 ? "One more task is" : `${String(left)} more tasks are`} waiting behind it.`,

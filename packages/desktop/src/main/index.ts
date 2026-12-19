@@ -2935,6 +2935,8 @@ const handlers: { [C in Channel]: Handler<C> } = {
     threadRequests["thread:use-option"](req, webContentsId),
   "thread:lands": (req, { webContentsId }) => threadRequests["thread:lands"](req, webContentsId),
   "thread:stop": (req, { webContentsId }) => threadRequests["thread:stop"](req, webContentsId),
+  "thread:step-status": (req, { webContentsId }) =>
+    threadRequests["thread:step-status"](req, webContentsId),
   "thread:permission": (req, { webContentsId }) =>
     threadRequests["thread:permission"](req, webContentsId),
 };
