@@ -2786,6 +2786,11 @@ export const ipcContract = {
       .strict(),
     response: z.object({}),
   },
+  /** This window in front, as a notification's click brings it (38.24). */
+  "window:front": {
+    request: z.object({}).strict(),
+    response: z.object({}),
+  },
   /** The open doc's previews, each part with its section's heading path in `text`. */
   "preview:list": {
     request: z.object({ path: z.string().max(4096), text: z.string() }).strict(),

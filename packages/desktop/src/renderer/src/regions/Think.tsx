@@ -109,8 +109,10 @@ import {
   stepTasks,
   taskRun,
   useTaskRun,
+  type PlanLine,
   type TaskRun,
 } from "../layout/task-run.ts";
+import { planNews } from "../layout/plan-news.ts";
 import { AskCard, PlanBar, StepControls } from "./PlanBar.tsx";
 import { saveOpenDocs } from "../editor/Page.tsx";
 import { sentCommand } from "../layout/name-command.ts";
@@ -1584,6 +1586,55 @@ export function Think({
       window.removeEventListener("anur:run-from-here", on);
     };
   }, [tree, docText, docPath, latestRun]);
+  // Told on the Mac while Anur is in the background (38.24): a step newly waiting on the person,
+  // failed or limited, and the plan done. The click opens that step's chat and shows its box.
+  const toldFrom = useRef<{ lines: PlanLine[]; ended: boolean } | null>(null);
+  const docNow = useRef(docPath);
+  docNow.current = docPath;
+  useEffect(() => {
+    if (!tasksNow || !tree || (tasksNow.doc && tasksNow.doc !== docPath)) {
+      toldFrom.current = null;
+      return;
+    }
+    const lines = planLines(tasksNow, tree.sections, threads);
+    const ended = !!tasksNow.ended;
+    const waiting = stuck(tasksNow).map((w) => w.path);
+    const news = planNews(
+      tasksNow.box?.at(-1) ?? "Plan",
+      toldFrom.current,
+      lines,
+      ended,
+      waiting,
+      tasksNow.done?.length ?? 0,
+    );
+    toldFrom.current = { lines, ended };
+    if (!news || document.hasFocus() || typeof Notification === "undefined") return;
+    if (Notification.permission !== "granted") return;
+    const box = news.path ?? tasksNow.box ?? null;
+    const n = new Notification(news.title, { body: news.body, silent: false });
+    const doc = docPath;
+    n.onclick = () => {
+      void anur.call("window:front", {});
+      // Another doc in front since: the plan's doc opens at the step, on the map.
+      if (docNow.current !== doc) {
+        if (doc)
+          window.dispatchEvent(
+            new CustomEvent("anur:open-path", {
+              detail: { path: doc, heading: box?.at(-1) ?? null, view: "map" },
+            }),
+          );
+        return;
+      }
+      if (box)
+        window.dispatchEvent(new CustomEvent("anur:show-box", { detail: { doc, path: box } }));
+      const t = news.path ? latestRun(news.path) : undefined;
+      // After the pick, which shows the box's own chats: then the step's.
+      if (t)
+        requestAnimationFrame(() => {
+          openChat(t.id);
+        });
+    };
+  }, [tasksNow, tree, threads, docPath, latestRun, openChat]);
   /** The plan bar on one of the plan's chats (38.10). */
   const planBar = (run: TaskRun | null, on: ThreadView) => {
     if (!run || !tree) return null;
