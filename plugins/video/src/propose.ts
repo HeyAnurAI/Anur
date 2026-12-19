@@ -7,7 +7,7 @@ import { catalogue } from "./scenes.ts";
 import { wordsFor } from "./script.ts";
 
 /** The most of a doc sent to the agent, in characters. */
-export const MAX_DOC_CHARS = 24_000;
+export const MAX_DOC_CHARS = 80_000;
 
 const SHAPE = `{"version":1,"title":"2 to 6 words","understanding":{"idea":"the one idea, in a sentence","parts":[{"id":"a","name":"1 to 3 words"}],"relations":[{"from":"a","to":"b","how":"a few words"}],"mistaken":"what people get wrong about it"},"beats":[{"id":"b1","say":"one spoken sentence","chunks":["the same words","cut into three","short pieces"]}],"scenes":{"b1":{"kind":"..."}}}`;
 
