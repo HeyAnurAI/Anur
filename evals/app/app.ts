@@ -109,22 +109,32 @@ export class Session {
     }
     await mkdir(shots, { recursive: true });
     const s = new Session(space, doc, shots);
+    s.launchEnv = {
+      ...process.env,
+      ANUR_CHECK_PROFILE: path.join(root, "profile"),
+      ANUR_OPEN_FOLDER: space,
+      // A first open has no doc asked for: the folder opens as it would from Open Folder.
+      ...(start.firstOpen ? {} : { ANUR_CHECK_OPEN_FILE: path.join(space, doc) }),
+      ...start.env,
+      // The eval's turns run on the person's own agent, signed in (main/threads/hub.ts).
+      ANUR_CHECK_REAL_AGENT: "1",
+      ANUR_SCREENSHOT: path.join(root, "exit.png"),
+      // Keeps the check-mode window open until the eval closes it.
+      ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
+    };
+    await s.launch();
+    return s;
+  }
+
+  /** Launch-time env, kept so `restart` opens the app as it was. */
+  private launchEnv: Record<string, string | undefined> = {};
+
+  private async launch(): Promise<void> {
+    const s = this as Session;
     s.app = await _electron.launch({
       args: ["."],
       cwd: APP_DIR,
-      env: {
-        ...process.env,
-        ANUR_CHECK_PROFILE: path.join(root, "profile"),
-        ANUR_OPEN_FOLDER: space,
-        // A first open has no doc asked for: the folder opens as it would from Open Folder.
-        ...(start.firstOpen ? {} : { ANUR_CHECK_OPEN_FILE: path.join(space, doc) }),
-        ...start.env,
-        // The eval's turns run on the person's own agent, signed in (main/threads/hub.ts).
-        ANUR_CHECK_REAL_AGENT: "1",
-        ANUR_SCREENSHOT: path.join(root, "exit.png"),
-        // Keeps the check-mode window open until the eval closes it.
-        ANUR_SCREENSHOT_PROBE: "new Promise((r) => setTimeout(r, 3600000))",
-      },
+      env: s.launchEnv,
     });
     s.page = await s.app.firstWindow();
     s.page.on("console", (m) => {
@@ -132,7 +142,12 @@ export class Session {
     });
     s.page.on("pageerror", (e) => s.errors.push(String(e).slice(0, 300)));
     await s.page.waitForTimeout(6000);
-    return s;
+  }
+
+  /** Quit and open again on the same folder and profile, as a person restarting Anur. */
+  async restart(): Promise<void> {
+    await this.app?.close();
+    await this.launch();
   }
 
   /** Anur's own log, as this run wrote it. */

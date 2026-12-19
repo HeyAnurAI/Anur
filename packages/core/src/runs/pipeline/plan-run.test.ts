@@ -1,6 +1,5 @@
-import { buildSectionTree } from "@anur/core";
+import { buildSectionTree } from "../../sections/tree.ts";
 import { describe, expect, it } from "vitest";
-import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import {
   addSteps,
   stuck,
@@ -10,6 +9,8 @@ import {
   goStep,
   idle,
   limited,
+  pathsOf,
+  remap,
   recheck,
   skipChecked,
   passStep,
@@ -18,7 +19,8 @@ import {
   retryStep,
   stepTasks,
   type TaskRun,
-} from "./task-run.ts";
+  type RunView,
+} from "./plan-run.ts";
 
 const DOC = `# Plan
 
@@ -33,7 +35,7 @@ const DOC = `# Plan
 ## Pricing
 `;
 const sections = buildSectionTree(DOC, { fileName: "Plan.md" }).sections;
-const run = (path: string[], action: NonNullable<ThreadView["action"]>, busy = false) =>
+const run = (path: string[], action: NonNullable<RunView["action"]>, busy = false) =>
   ({
     id: `t-${path.join("/")}`,
     purpose: "build",
@@ -41,7 +43,7 @@ const run = (path: string[], action: NonNullable<ThreadView["action"]>, busy = f
     startedAt: "2026-12-04T10:00:00.000Z",
     busy,
     action,
-  }) as unknown as ThreadView;
+  }) as unknown as RunView;
 const invite = ["Plan", "Launch day", "Invite the team to the demo"];
 const post = ["Plan", "Launch day", "Post the note in Slack"];
 
@@ -399,12 +401,12 @@ describe("Together runs its lanes at once (38.19)", () => {
         outcome: { kind, note: "", send: null },
       }),
       startedAt: "2026-12-04T10:00:01.000Z",
-    }) as ThreadView;
+    }) as RunView;
   const going = (path: string[]) =>
     ({
       ...run(path, { state: "running", detail: "", ask: null }, true),
       startedAt: "2026-12-04T10:00:01.000Z",
-    }) as ThreadView;
+    }) as RunView;
 
   it("starts each lane's first step at once, never a lane's second before its first", () => {
     const s = stepTasks(plan, [], t0);
@@ -541,7 +543,7 @@ describe("A usage limit holds the plan until it resets (38.25)", () => {
     ({
       ...run(path, { state: "failed", detail: "", ask: null, limit: { resets: at } }),
       startedAt: "2026-12-04T10:00:01.000Z",
-    }) as ThreadView;
+    }) as RunView;
 
   it("holds on the step, says when it starts again, and runs it again on reset", () => {
     const r = stepTasks({ left: [{ path: invite }, { path: post }], current: null }, [], t0)
@@ -583,7 +585,7 @@ describe("A usage limit holds the plan until it resets (38.25)", () => {
     const failed = {
       ...run(p("Release", "L1"), { state: "failed", detail: "", ask: null }),
       startedAt: "2026-12-04T10:00:01.000Z",
-    } as ThreadView;
+    } as RunView;
     expect(stepTasks(a, [failed], t0, 2).starts?.map((x) => x.path.at(-1))).toEqual(["L3"]);
   });
 });
@@ -619,5 +621,23 @@ describe("check before start (38.26)", () => {
     const rest = skipChecked(r);
     expect(rest).toMatchObject({ left: [{ path: post }], all: [post], check: null });
     expect(stepTasks(rest, [], t0).start).toEqual(post);
+  });
+});
+
+describe("a plan kept by section ID (38.8)", () => {
+  it("follows a renamed step and box, and keeps a path it can't place", () => {
+    const renamed = ["Plan", "Launch day", "Invite the whole team to the demo"];
+    const r: TaskRun = {
+      left: [{ path: post }],
+      current: { path: invite, since: "t" },
+      box: ["Plan", "Launch day"],
+      all: [invite, post],
+    };
+    const moved = remap(r, (p) => (p.join("/") === invite.join("/") ? renamed : null));
+    expect(moved.current?.path).toEqual(renamed);
+    expect(moved.all).toEqual([renamed, post]);
+    expect(moved.left).toEqual([{ path: post }]);
+    expect(pathsOf(moved)).toContainEqual(renamed);
+    expect(pathsOf(moved)).not.toContainEqual(invite);
   });
 });

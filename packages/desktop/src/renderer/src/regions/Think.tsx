@@ -107,6 +107,8 @@ import {
   retryStep,
   recheck,
   skipChecked,
+  pathsOf,
+  remap,
   limited,
   stepTasks,
   taskRun,
@@ -1241,6 +1243,9 @@ export function Think({
         // gives way to this one (its steps stay as they are, to Execute again).
         const was = taskRun.get();
         const going = idle(was, docPath) ? null : was;
+        // The plan this one replaces is left, not kept: it won't come back after a restart.
+        if (was && !going && was.doc && was.doc !== docPath)
+          void anur.call("plan:save", { path: was.doc, plan: null });
         if (was?.held && !going)
           window.dispatchEvent(
             new CustomEvent("anur:map-note", {
@@ -1300,6 +1305,99 @@ export function Think({
   );
   // A box's tasks run in order (31.8): the next starts once the one before ends well.
   const tasksNow = useTaskRun();
+  // The plan kept on this Mac (38.8): saved as it changes, with each step's section ID, so a
+  // restart picks it up, and a renamed step is found again by its ID.
+  const keptIds = useRef<Record<string, string>>({});
+  const idsByPath = useCallback(async (): Promise<Map<string, string> | null> => {
+    if (!docPath || !tree) return null;
+    const r = await anur.call("map:read", { path: docPath, text: docText() }).catch(() => null);
+    if (!r || r.ids.length !== tree.sections.length) return null;
+    return new Map(tree.sections.map((sec, i) => [sec.path.join("\u0000"), r.ids[i] ?? ""]));
+  }, [docPath, tree, docText]);
+  const savedFor = useRef<string | null>(null);
+  useEffect(() => {
+    const run = tasksNow;
+    const doc = run?.doc ?? null;
+    // Only this doc's: another doc's plan is that doc's window's to keep.
+    if (run && doc !== docPath) return;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        if (!run || run.ended) {
+          if (savedFor.current) void anur.call("plan:save", { path: savedFor.current, plan: null });
+          savedFor.current = null;
+          return;
+        }
+        const ids = await idsByPath();
+        // This plan's steps only: an ID read now, else the one it was kept with.
+        const kept: Record<string, string> = {};
+        for (const p of pathsOf(run)) {
+          const key = p.join("\u0000");
+          const id = ids?.get(key) ?? keptIds.current[key];
+          if (id) kept[key] = id;
+        }
+        keptIds.current = kept;
+        savedFor.current = doc;
+        if (doc)
+          await anur.call("plan:save", { path: doc, plan: JSON.stringify({ run, ids: kept }) });
+      })();
+    }, 400);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [tasksNow, docPath, idsByPath]);
+  // On opening a doc with no plan going: the one kept for it, its steps placed by ID.
+  const loadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!docPath || !tree || loadedFor.current === docPath) return;
+    // A plan going on this doc is the one; one ended, or another doc's, gives way to this
+    // doc's kept plan (that doc's stays kept, for when it's open again).
+    const going = (run: TaskRun | null) => !!run && !run.ended && run.doc === docPath;
+    if (going(taskRun.get())) return;
+    loadedFor.current = docPath;
+    void (async () => {
+      const r = await anur.call("plan:load", { path: docPath }).catch(() => null);
+      if (!r?.plan || going(taskRun.get())) return;
+      let kept: { run: TaskRun; ids: Record<string, string> };
+      try {
+        kept = JSON.parse(r.plan) as { run: TaskRun; ids: Record<string, string> };
+      } catch {
+        return;
+      }
+      const ids = await idsByPath();
+      // An Execute pressed meanwhile is the person's: it stays.
+      if (going(taskRun.get())) return;
+      const byId = new Map([...(ids ?? new Map<string, string>())].map(([p, id]) => [id, p]));
+      keptIds.current = kept.ids;
+      taskRun.set(
+        remap({ ...kept.run, doc: docPath }, (p) => {
+          const at = byId.get(kept.ids[p.join("\u0000")] ?? "");
+          return at ? at.split("\u0000") : null;
+        }),
+      );
+    })();
+  }, [docPath, tree, idsByPath]);
+  // A step's heading renamed or moved while it runs: found again by its ID.
+  useEffect(() => {
+    const run = taskRun.get();
+    if (!run || !tree || (run.doc && run.doc !== docPath)) return;
+    const here = new Set(tree.sections.map((sec) => sec.path.join("\u0000")));
+    const lost = pathsOf(run).filter(
+      (p) => !here.has(p.join("\u0000")) && keptIds.current[p.join("\u0000")],
+    );
+    if (lost.length === 0) return;
+    void (async () => {
+      const ids = await idsByPath();
+      if (!ids) return;
+      const byId = new Map([...ids].map(([p, id]) => [id, p]));
+      const now = taskRun.get();
+      if (!now) return;
+      const moved = remap(now, (p) => {
+        const at = byId.get(keptIds.current[p.join("\u0000")] ?? "");
+        return at && !here.has(p.join("\u0000")) ? at.split("\u0000") : null;
+      });
+      if (JSON.stringify(moved) !== JSON.stringify(now)) taskRun.set(moved);
+    })();
+  }, [tree, docPath, idsByPath]);
   // A plan stopped before it starts on a tool (38.26): read the tools again when the person
   // comes back, as after signing in, and every half minute; a task whose tool is ready goes.
   const checking = !!tasksNow?.check?.length;

@@ -2801,6 +2801,21 @@ export const ipcContract = {
       .strict(),
     response: z.object({}),
   },
+  /**
+   * The open doc's plan, kept on this Mac (38.8): the plan as the window gave it, with each
+   * step's section ID; null when none is kept, or another window holds it.
+   */
+  "plan:load": {
+    request: z.object({ path: z.string().max(4096) }).strict(),
+    response: z.object({ plan: z.string().max(2_000_000).nullable() }),
+  },
+  /** Keep the open doc's plan as the window has it now; null when it has none. */
+  "plan:save": {
+    request: z
+      .object({ path: z.string().max(4096), plan: z.string().max(2_000_000).nullable() })
+      .strict(),
+    response: z.object({}),
+  },
   /** This window in front, as a notification's click brings it (38.24). */
   "window:front": {
     request: z.object({}).strict(),
