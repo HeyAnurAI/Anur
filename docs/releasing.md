@@ -68,10 +68,8 @@ The script's text is `packages/desktop/src/shared/install-script.ts`; never edit
 
 ## Plugins
 
-- `pnpm release` checks Anur's plugins first (`pnpm plugins:check`): a plugin whose code changed without a new `version` in its `manifest.json` stops the release before the long build. After the app is up, it publishes the plugins newer than the live feed (`pnpm plugins:publish`); the rest are left as they are.
+- Plugins ship apart from the app, from HeyAnurAI/plugin-feed: its `plugins.json` names each plugin's repo and released version, and its `pnpm release` signs and uploads the ones newer than the live feed. `pnpm release` here never touches plugins.
 - The feed is `…/plugins/index.json`, signed with the plugin key (Keychain `anur-plugin-signing`, backed up in AWS Secrets Manager as `anur/plugin-signing-key`), beside each version's file, kept for good. Installed plugins update themselves from it.
-- Between releases, `pnpm plugins:publish` from main ships plugins alone.
-- A plugin in its own repo ships as the version `plugins/external.json` names: the feed takes that GitHub release's module as built (`gh release download`, so `gh` must be signed in) and signs it with the rest.
 
 ## Where it goes
 

@@ -82,8 +82,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 
 ## Plugins
 
-- Plugins live in their own repos (HeyAnurAI/git-plugin, linear-plugin, video-plugin) and build against `@anur/plugin-api` (HeyAnurAI/plugin-api). A change there bumps `version` in its `manifest.json`, is released from that repo (`pnpm release`), then its version is named in `plugins/external.json`; `pnpm plugins:check` fails if a version's file changed. A change to what a plugin uses (`packages/core/src/plugins/installable.ts`, `tracker.ts`) is published with `pnpm plugin-api:publish`; the major version is `RUNTIME_API`.
-- `pnpm release` publishes plugins too, only those newer than the live feed. Publishing a plugin alone, between releases, is `pnpm plugins:publish`, from main.
+- Plugins live in their own repos (HeyAnurAI/git-plugin, linear-plugin, video-plugin) and build against `@anur/plugin-api` (HeyAnurAI/plugin-api). A change there bumps `version` in its `manifest.json`, is released from that repo (`pnpm release`), then its version is named in HeyAnurAI/plugin-feed's `plugins.json`, whose `pnpm release` signs and publishes it. A change to what a plugin uses (`packages/core/src/plugins/installable.ts`, `tracker.ts`) is published with `pnpm plugin-api:publish`; the major version is `RUNTIME_API`.
 
 ## Brand
 
