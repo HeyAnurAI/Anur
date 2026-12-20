@@ -133,4 +133,19 @@ describe("a space kept in this browser, without Anur Connect", () => {
     space.seed({ text: "# Other\n", boxes: [], positions: {} });
     expect(space.state().docs).toEqual(["Map.md"]);
   });
+
+  it("starts an empty space on the welcome doc, without the drawing it can't keep", async () => {
+    const space = await browserSpace(memory());
+    space.welcome();
+    expect(space.state()).toMatchObject({ docs: ["Welcome.md"], welcome: "Welcome.md" });
+    const doc = call(space.handlers, "doc:open", { path: "Welcome.md" }) as { text: string };
+    expect(doc.text).toContain("## Where to go?");
+    expect(doc.text).not.toContain("excalidraw");
+
+    const used = await browserSpace(memory());
+    call(used.handlers, "doc:create", { path: "Plan.md" });
+    used.welcome();
+    expect(used.state().docs).toEqual(["Plan.md"]);
+    expect(used.state().welcome).toBeUndefined();
+  });
 });

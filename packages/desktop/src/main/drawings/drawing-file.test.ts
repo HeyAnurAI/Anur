@@ -67,6 +67,15 @@ describe("Excalidraw files", () => {
     expect(made).toContain("excalidraw-plugin: parsed");
     expect(JSON.parse(sceneOf(made, "x.excalidraw.md") ?? "")).toMatchObject({ elements: [] });
   });
+
+  it("keeps the %% before the drawing when a new drawing gets its first words", () => {
+    const after = withScene(
+      emptyDrawing(),
+      "x.excalidraw.md",
+      scene([{ id: "aaa", text: "Idea" }]),
+    );
+    expect(after).toContain("## Text Elements\nIdea ^aaa\n%%\n## Drawing\n```json\n");
+  });
 });
 
 describe("findDrawing", () => {

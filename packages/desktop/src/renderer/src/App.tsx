@@ -663,7 +663,14 @@ export function App() {
     const loaded =
       folderPath && folderDocs ? loadTabs(window.localStorage, folderPath, folderDocs) : noTabs;
     setTabs(loaded);
-    // The welcome stands in for the latest doc.
+    // A new, empty space opens on the welcome doc Anur wrote into it, on its map.
+    const startDoc = folder?.welcome;
+    if (startDoc && loaded.tabs.length === 0 && folderDocs?.includes(startDoc)) {
+      linkedAt.current = { path: startDoc, view: "map" };
+      openDocNow.current(startDoc, false);
+      return;
+    }
+    // The first-time welcome stands in for the latest doc.
     if (welcomeWaits(window.localStorage) && folder?.mode === "writable") return;
     // Map first, a space with no tabs to bring back opens its latest doc.
     if (

@@ -40,7 +40,8 @@ export function withScene(text: string, file: string, scene: string): string {
     ? text.replace(BLOCK, () => "```json\n" + scene + "\n```")
     : `${text.trimEnd()}\n\n%%\n## Drawing\n\`\`\`json\n${scene}\n\`\`\`\n%%\n`;
   out = out.replace(
-    /(## Text Elements\n)([\s\S]*?)(\n(?:%%|## |\^)[\s\S]*)$/,
+    // `^` lets an empty list end right at its `%%`, which stays.
+    /(## Text Elements\n)([\s\S]*?)((?:^|\n)(?:%%|## |\^)[\s\S]*)$/m,
     (_all, head: string, _old: string, tail: string) => `${head}${words}\n${tail}`,
   );
   return out;

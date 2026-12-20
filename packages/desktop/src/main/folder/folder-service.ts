@@ -7,6 +7,7 @@ import { acquireFolderLock, type LockHolder } from "./folder-lock.ts";
 import { describeFolder } from "./describe-folder.ts";
 import { rememberFolder } from "./recent.ts";
 import { markSpace, spaceAbove, unmarkSpace } from "./spaces.ts";
+import { isBrandNew, writeWelcome } from "./welcome.ts";
 
 export type OpenOutcome =
   /** `inside`: the folder asked for, from the space it's part of, when that space opened instead. */
@@ -62,11 +63,16 @@ export class FolderService {
     if (!lock.ok) return { kind: "refused", reason: heldMessage(lock.heldBy) };
 
     try {
+      // Read before opening it makes `.anur/`: a brand-new folder opens on the welcome.
+      const fresh = !inside && (await isBrandNew(folder));
       const anur = await openAnurFolder(folder);
       // Opened, it's a space; one inside it stops being one, as this takes over. The marker
       // is written at once; the walk for spaces inside runs after, so opening never waits on it.
       if (anur.mode === "writable") await markSpace(folder, new Date(), "later");
-      const state = await this.describe(folder, anur.mode === "read-only" ? anur.reason : null);
+      const welcome =
+        fresh && anur.mode === "writable" ? await writeWelcome(folder).catch(() => null) : null;
+      const described = await this.describe(folder, anur.mode === "read-only" ? anur.reason : null);
+      const state = welcome ? { ...described, welcome } : described;
       await this.close(windowId);
       this.byWindow.set(windowId, { state, release: lock.release });
       await rememberFolder(this.appSupportDir, folder);
@@ -116,7 +122,9 @@ export class FolderService {
   async refresh(windowId: number): Promise<FolderState | null> {
     const open = this.byWindow.get(windowId);
     if (!open) return null;
-    open.state = await this.describe(open.state.path, open.state.reason);
+    const { welcome } = open.state;
+    const described = await this.describe(open.state.path, open.state.reason);
+    open.state = welcome ? { ...described, welcome } : described;
     return open.state;
   }
 
