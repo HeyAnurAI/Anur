@@ -1134,12 +1134,42 @@ function Market({ folder }: { folder: FolderState | null }) {
   const [note, setNote] = useState<string | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
-    void anur.call("market:list", { fresh: tab === "browse" }).then(setData);
+    // Read fresh each time it opens, so an update shows now, not at the next six-hourly check.
+    void anur.call("market:list", { fresh: true }).then(setData);
   }, [folder?.path, n, tab]);
   const reload = () => {
     setN((x) => x + 1);
   };
   const installedIds = new Set((data?.installed ?? []).map((p) => p.id));
+  const [updating, setUpdating] = useState<string | null>(null);
+  const update = (p: MarketPlugin) => {
+    setUpdating(p.id);
+    setNote(null);
+    void anur
+      .call("market:update", { id: p.id })
+      .then((r) => {
+        if (r.error) setNote(r.error);
+        reload();
+      })
+      .finally(() => {
+        setUpdating(null);
+      });
+  };
+  const updateButton = (p: MarketPlugin) =>
+    !p.newer ? null : updating === p.id ? (
+      <span className="plugin-updating">Updating…</span>
+    ) : (
+      <button
+        type="button"
+        className="settings-button primary plugin-update"
+        disabled={updating !== null}
+        onClick={() => {
+          update(p);
+        }}
+      >
+        Update
+      </button>
+    );
   const install = (p: MarketPlugin) => {
     setBusy(p.id);
     setNote(null);
@@ -1197,6 +1227,7 @@ function Market({ folder }: { folder: FolderState | null }) {
           folder={folder}
           on={data?.on.includes(open.id) ?? false}
           only={only(open)}
+          update={only(open) ? null : updateButton(open)}
           onChanged={reload}
           onUninstalled={() => {
             setOpened(null);
@@ -1335,6 +1366,7 @@ function Market({ folder }: { folder: FolderState | null }) {
               <div className="plugin-card-foot" onClick={stop} onKeyDown={stop}>
                 {k ? <span className="plugin-tag">{k}</span> : null}
                 <span className="plugin-spacer" />
+                {away ? null : updateButton(p)}
                 <PluginMenu
                   p={p}
                   onOpen={() => {
@@ -1405,6 +1437,7 @@ function InstalledPlugin({
   folder,
   on: onHere,
   only,
+  update,
   onChanged,
   onUninstalled,
   onNote,
@@ -1414,6 +1447,8 @@ function InstalledPlugin({
   on: boolean;
   /** Where it runs, when it isn't made for here: then it has nothing to set here. */
   only: string | null;
+  /** Its Update button, when the feed has a newer version for here. */
+  update: React.ReactNode;
   onChanged: () => void;
   onUninstalled: () => void;
   onNote: (note: string | null) => void;
@@ -1445,8 +1480,11 @@ function InstalledPlugin({
             {p.name}
             {p.verified ? <VerifiedTick /> : null}
           </div>
-          <div className="plugin-page-meta">v{p.version} · updates itself</div>
+          <div className="plugin-page-meta">
+            v{p.version} · {p.newer ? `${p.newer} is out` : "updates itself"}
+          </div>
         </div>
+        {update}
         {only ? (
           <OnlyLine text={only} />
         ) : (

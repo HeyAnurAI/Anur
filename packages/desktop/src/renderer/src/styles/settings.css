@@ -688,6 +688,17 @@ button.settings-attachment-path {
   font-size: 11px;
 }
 
+/* Update on an installed card: the app's primary button, small, beside its menu. */
+.plugin-update.settings-button.primary {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.plugin-updating {
+  color: var(--graphite);
+  font-size: 12px;
+}
+
 .plugin-installed {
   color: var(--mark-done);
   font-size: 12.5px;
