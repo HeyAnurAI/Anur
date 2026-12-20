@@ -1905,6 +1905,8 @@ export class Threads {
     bare = false,
     /** Who answers, and on which of its choices (its model, its effort); null for the agent a new chat runs on, as it comes. */
     as: { agent: AgentId; picks: readonly { id: string; value: string }[] } | null = null,
+    /** Hears what the answer took in all (in, out and cached), when the agent says. */
+    tokens?: (count: number) => void,
   ): Promise<string> {
     const thread = `ask-${randomBytes(6).toString("hex")}`;
     const turn = randomBytes(6).toString("hex");
@@ -1934,6 +1936,10 @@ export class Threads {
           this.d.hub.send({ type: "permission", request: m.request, option: null });
         else if (m.type === "turn-end") {
           finish();
+          if (m.usage) {
+            const u = m.usage;
+            tokens?.(u.input + u.output + u.cacheRead + u.cacheWrite);
+          }
           resolve(out);
         } else if (m.type === "error") {
           finish();

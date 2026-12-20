@@ -970,6 +970,11 @@ button.settings-attachment-path {
   overflow-wrap: anywhere;
 }
 
+.plugin-side-text.quiet {
+  color: var(--graphite);
+  font-size: 12px;
+}
+
 .plugin-side-value {
   font-weight: 600;
 }
@@ -1025,6 +1030,24 @@ button.settings-attachment-path {
   gap: 6px;
 }
 
+/* A note beside the buttons (~24,000 tokens): small, grey, at the row's end. */
+.plugin-side-buttons {
+  align-items: center;
+}
+
+.plugin-side-buttons-note {
+  flex: none;
+  color: var(--graphite);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* An icon-only button (Delete video) sits at the row's end. */
+.plugin-side-buttons .plugin-side-icon {
+  flex: none;
+  margin-left: auto;
+}
+
 .plugin-side-buttons .think-button {
   flex: 1;
   align-self: auto;
@@ -1046,6 +1069,10 @@ button.settings-attachment-path {
   color: var(--graphite);
 }
 
+.plugin-side-steps li > .map-mark-status {
+  flex: none;
+}
+
 .plugin-side-steps li.done {
   color: var(--slate);
 }
@@ -1058,36 +1085,6 @@ button.settings-attachment-path {
 .plugin-side-steps li .quiet {
   margin-left: auto;
   font-weight: 400;
-}
-
-.plugin-side-step-mark {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--pencil);
-  border-radius: 50%;
-  font-size: 9px;
-  line-height: 1;
-}
-
-.plugin-side-steps li.done .plugin-side-step-mark {
-  border-color: var(--green);
-  background: var(--green);
-  color: var(--sheet);
-}
-
-.plugin-side-steps li.now .plugin-side-step-mark {
-  border-color: var(--ink);
-  border-top-color: transparent;
-  animation: plugin-side-turn 0.9s linear infinite;
-}
-
-@keyframes plugin-side-turn {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .plugin-side-progress {
@@ -1156,6 +1153,35 @@ button.settings-attachment-path {
   background: var(--hover);
 }
 
+/* A row's trash icon, shown on hover or focus. */
+.plugin-side-list li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.plugin-side-list li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-side-list .plugin-side-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  padding: 0;
+  color: var(--slate);
+  opacity: 0;
+}
+
+.plugin-side-list li:hover .plugin-side-remove,
+.plugin-side-list .plugin-side-remove:focus-visible {
+  opacity: 1;
+}
+
 .plugin-side-list button .quiet {
   flex: none;
   margin-left: auto;
@@ -1166,13 +1192,6 @@ button.settings-attachment-path {
   margin: 0;
   color: var(--graphite);
   font-size: 12px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .plugin-side-steps li.now .plugin-side-step-mark {
-    animation: none;
-    border-top-color: var(--ink);
-  }
 }
 
 .open-from {

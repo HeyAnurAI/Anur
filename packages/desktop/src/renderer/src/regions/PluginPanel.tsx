@@ -7,6 +7,8 @@ import { AgentChoices, useAgentChoices, useAgentsReady, type Lay } from "./Agent
 import { keptFor, withKept } from "./agent-picks-pref.ts";
 import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 import { Switch } from "./Switch.tsx";
+import { TrashIcon } from "./Icons.tsx";
+import { StatusIcon } from "../layout/marks.tsx";
 
 /**
  * A plugin's panel on the left (Mock - Plugin Panel on the Left, B): its icon
@@ -327,7 +329,10 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
           switch (piece.type) {
             case "text":
               return (
-                <div key={i} className="plugin-side-text">
+                <div
+                  key={i}
+                  className={piece.quiet ? "plugin-side-text quiet" : "plugin-side-text"}
+                >
                   {piece.label ? <div className="plugin-side-label">{piece.label}</div> : null}
                   <div className={piece.label ? "plugin-side-value" : undefined}>{piece.value}</div>
                 </div>
@@ -343,19 +348,38 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
             case "buttons":
               return (
                 <div key={i} className="plugin-side-buttons">
-                  {piece.buttons.map((b) => (
-                    <button
-                      key={b.action}
-                      type="button"
-                      className={b.primary ? "think-button primary" : "think-button"}
-                      disabled={busy}
-                      onClick={() => {
-                        run(b.action);
-                      }}
-                    >
-                      {b.label}
-                    </button>
-                  ))}
+                  {piece.buttons.map((b) =>
+                    b.icon === "trash" ? (
+                      <button
+                        key={b.action}
+                        type="button"
+                        className="think-icon danger plugin-side-icon"
+                        aria-label={b.label}
+                        title={b.label}
+                        disabled={busy}
+                        onClick={() => {
+                          run(b.action);
+                        }}
+                      >
+                        <TrashIcon />
+                      </button>
+                    ) : (
+                      <button
+                        key={b.action}
+                        type="button"
+                        className={b.primary ? "think-button primary" : "think-button"}
+                        disabled={busy}
+                        onClick={() => {
+                          run(b.action);
+                        }}
+                      >
+                        {b.label}
+                      </button>
+                    ),
+                  )}
+                  {piece.note ? (
+                    <span className="plugin-side-buttons-note">{piece.note}</span>
+                  ) : null}
                 </div>
               );
             case "steps":
@@ -368,9 +392,16 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
                         className={s.state}
                         aria-current={s.state === "now" ? "step" : undefined}
                       >
-                        <span className="plugin-side-step-mark" aria-hidden="true">
-                          {s.state === "done" ? "✓" : ""}
-                        </span>
+                        {/* The map's own marks: a step done reads as a task done. */}
+                        <StatusIcon
+                          status={
+                            s.state === "done"
+                              ? "done"
+                              : s.state === "now"
+                                ? "in_progress"
+                                : "pending"
+                          }
+                        />
                         <span className="truncate">{s.label}</span>
                         {s.detail ? <span className="quiet">{s.detail}</span> : null}
                       </li>
@@ -402,6 +433,20 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
                           <span className="truncate">{r.label}</span>
                           {r.detail ? <span className="quiet">{r.detail}</span> : null}
                         </button>
+                        {piece.remove ? (
+                          <button
+                            type="button"
+                            className="think-icon danger plugin-side-remove"
+                            aria-label={`${piece.remove.label}: ${r.label}`}
+                            title={piece.remove.label}
+                            disabled={busy}
+                            onClick={() => {
+                              if (piece.remove) run(piece.remove.action, r.id);
+                            }}
+                          >
+                            <TrashIcon />
+                          </button>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

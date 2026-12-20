@@ -612,7 +612,12 @@ export type PluginStatusView = z.infer<typeof PluginStatusSchema>;
 
 /** One piece of a plugin's panel, as the window draws it (core's `PanelPiece`, its settings filled in). */
 const PluginPanelPiece = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("text"), label: z.string().optional(), value: z.string() }),
+  z.object({
+    type: z.literal("text"),
+    label: z.string().optional(),
+    value: z.string(),
+    quiet: z.boolean().optional(),
+  }),
   z.object({
     type: z.literal("setting"),
     key: z.string(),
@@ -631,8 +636,14 @@ const PluginPanelPiece = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("buttons"),
     buttons: z.array(
-      z.object({ action: z.string(), label: z.string(), primary: z.boolean().optional() }),
+      z.object({
+        action: z.string(),
+        label: z.string(),
+        primary: z.boolean().optional(),
+        icon: z.literal("trash").optional(),
+      }),
     ),
+    note: z.string().optional(),
   }),
   z.object({
     type: z.literal("steps"),
@@ -655,6 +666,7 @@ const PluginPanelPiece = z.discriminatedUnion("type", [
     type: z.literal("list"),
     title: z.string().optional(),
     action: z.string(),
+    remove: z.object({ action: z.string(), label: z.string() }).optional(),
     rows: z.array(z.object({ id: z.string(), label: z.string(), detail: z.string().optional() })),
   }),
 ]);

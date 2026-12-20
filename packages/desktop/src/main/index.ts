@@ -3866,7 +3866,7 @@ void app.whenReady().then(async () => {
         .find((x) => x?.path === f);
       const t = folder ? threadsFor(folder) : null;
       const as = askAs(opts?.pick, (a) => appSettings.get().agents.includes(a));
-      return t ? t.askOnce(text, opts?.timeoutMs, true, as) : null;
+      return t ? t.askOnce(text, opts?.timeoutMs, true, as, opts?.tokens) : null;
     },
     notify: (f, text, tone) => {
       for (const [id, win] of windows)
@@ -3878,6 +3878,7 @@ void app.whenReady().then(async () => {
       // A sign-in page on the web, never anything on this Mac.
       if (/^https:\/\//.test(url)) await shell.openExternal(url);
     },
+    trash: (file) => shell.trashItem(file),
     trackersChanged: (f) => {
       void trackers.sync(f, true);
       sendToFolder(f, "tracker:changed", {});
