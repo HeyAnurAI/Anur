@@ -1903,8 +1903,11 @@ export class Threads {
     text: string,
     timeoutMs = 180_000,
     bare = false,
-    /** Who answers, and on which of its choices (its model, its effort); null for the agent a new chat runs on, as it comes. */
-    as: { agent: AgentId; picks: readonly { id: string; value: string }[] } | null = null,
+    /**
+     * Who answers, and on which of its choices (its model, its effort); null for the agent a new
+     * chat runs on, as it comes. With no agent, the choices are for that same agent.
+     */
+    as: { agent: AgentId | null; picks: readonly { id: string; value: string }[] } | null = null,
     /** Hears what the answer took in all (in, out and cached), when the agent says. */
     tokens?: (count: number) => void,
   ): Promise<string> {
