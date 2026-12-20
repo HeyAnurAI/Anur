@@ -3596,7 +3596,8 @@ function screenshotThenQuit(win: BrowserWindow, file: string) {
         // ANUR_SCREENSHOT_PROBE evaluates an expression in the page and prints it.
         const probe = process.env.ANUR_SCREENSHOT_PROBE;
         if (probe) {
-          const result: unknown = await win.webContents.executeJavaScript(probe);
+          // As the person's own act, so what needs one (full screen) can be checked.
+          const result: unknown = await win.webContents.executeJavaScript(probe, true);
           console.log(`probe: ${JSON.stringify(result)}`);
         }
         // ANUR_SCREENSHOT_COPY copies the page's selection, as Edit → Copy does.
@@ -3745,13 +3746,14 @@ void app.whenReady().then(async () => {
       return null;
     },
   });
-  // Anur's own windows may hear the microphone, for voice mode; nothing else is granted.
+  // Anur's own windows may hear the microphone, for voice mode, and show a video full screen;
+  // nothing else is granted.
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const own = [...windows.values()].some((w) => w.webContents === wc);
     const mic =
       permission === "media" &&
       (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
-    callback(own && mic);
+    callback(own && (mic || permission === "fullscreen"));
   });
   // Which model hears and which speaks is said here, and nowhere else (main/voice/parts.ts).
   voice = new Voice(
