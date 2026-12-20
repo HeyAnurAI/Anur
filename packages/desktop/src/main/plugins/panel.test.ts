@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
 import { askAs } from "./ask-as.ts";
 import { FolderPlugins, pluginRequests } from "./folder-plugins.ts";
@@ -250,11 +250,17 @@ describe("a plugin's panel on the left", () => {
     await yes.p.install("clip", yes.folder);
     expect(await yes.p.action(yes.folder, "clip", "say")).toBe("spoke 44");
     expect(await yes.p.action(yes.folder, "clip", "ask")).toBe("Fine, thanks");
-    expect(asked).toEqual([[yes.folder, "Two words?", { timeoutMs: 500, pick: "" }]]);
+    expect(asked).toEqual([
+      [yes.folder, "Two words?", expect.objectContaining({ timeoutMs: 500, pick: "" })],
+    ]);
     // Who the person picked goes with the question.
     await yes.p.setValue(yes.folder, "clip", "model", PICK);
     await yes.p.action(yes.folder, "clip", "ask");
-    expect(asked.at(-1)).toEqual([yes.folder, "Two words?", { timeoutMs: 500, pick: PICK }]);
+    expect(asked.at(-1)).toEqual([
+      yes.folder,
+      "Two words?",
+      expect.objectContaining({ timeoutMs: 500, pick: PICK }),
+    ]);
     // No voice and no agent here, as on Connect's host: said, never thrown.
     const no = await open();
     await no.p.install("clip", no.folder);
@@ -264,6 +270,34 @@ describe("a plugin's panel on the left", () => {
     const broken = await open({ ask: () => Promise.reject(new Error("gone")) });
     await broken.p.install("clip", broken.folder);
     expect(await broken.p.action(broken.folder, "clip", "ask")).toBe("no answer");
+  });
+
+  it("shows the agent at work in the panel while the plugin waits on it, then takes it away", async () => {
+    let answer: (text: string) => void = () => undefined;
+    let tell: ((w: { agent: "claude-code"; writing: boolean }) => void) | undefined;
+    const { folder, p, last } = await open({
+      ask: (_folder, _text, opts) => {
+        tell = opts?.working;
+        return new Promise<string>((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    await p.install("clip", folder);
+    expect(last()?.working).toBeUndefined();
+    const asking = p.action(folder, "clip", "ask");
+    await vi.waitFor(() => {
+      expect(tell).toBeDefined();
+    });
+    tell?.({ agent: "claude-code", writing: false });
+    const since = last()?.working?.since;
+    expect(last()?.working).toEqual({ agent: "claude-code", since, writing: false });
+    tell?.({ agent: "claude-code", writing: true });
+    // Still timed from the question, now writing.
+    expect(last()?.working).toEqual({ agent: "claude-code", since, writing: true });
+    answer("Fine, thanks");
+    expect(await asking).toBe("Fine, thanks");
+    expect(last()?.working).toBeUndefined();
   });
 
   it("keeps a personal plugin's settings on this Mac, and its panel's settings out of Settings", async () => {

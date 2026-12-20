@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { readAgentPick } from "@anur/core";
 import type { AgentId } from "../../../shared/agents.ts";
 import type { PluginPanelPiece, PluginPanelView } from "../../../shared/ipc-contract.ts";
@@ -9,6 +9,7 @@ import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 import { Switch } from "./Switch.tsx";
 import { TrashIcon } from "./Icons.tsx";
 import { StatusIcon } from "../layout/marks.tsx";
+import { Working } from "./AgentReply.tsx";
 
 /**
  * A plugin's panel on the left (Mock - Plugin Panel on the Left, B): its icon
@@ -305,6 +306,17 @@ function Agent({
 /** One plugin's panel, in the files' place. */
 export function PluginPanel({ panel }: { panel: PluginPanelView }) {
   const [busy, setBusy] = useState(false);
+  // The agent at work, as a chat shows it: under the step it's for, else after the pieces.
+  const working = panel.working ? (
+    <Working
+      agent={panel.working.agent}
+      since={panel.working.since}
+      doing={panel.working.writing ? "Writing…" : null}
+    />
+  ) : null;
+  const stepNow = panel.pieces.some(
+    (p) => p.type === "steps" && p.steps.some((s) => s.state === "now"),
+  );
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     setNote(null);
@@ -390,24 +402,28 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
                 <div key={i} className="plugin-side-steps">
                   <ol>
                     {piece.steps.map((s, n) => (
-                      <li
-                        key={n}
-                        className={s.state}
-                        aria-current={s.state === "now" ? "step" : undefined}
-                      >
-                        {/* The map's own marks: a step done reads as a task done. */}
-                        <StatusIcon
-                          status={
-                            s.state === "done"
-                              ? "done"
-                              : s.state === "now"
-                                ? "in_progress"
-                                : "pending"
-                          }
-                        />
-                        <span className="truncate">{s.label}</span>
-                        {s.detail ? <span className="quiet">{s.detail}</span> : null}
-                      </li>
+                      <Fragment key={n}>
+                        <li
+                          className={s.state}
+                          aria-current={s.state === "now" ? "step" : undefined}
+                        >
+                          {/* The map's own marks: a step done reads as a task done. */}
+                          <StatusIcon
+                            status={
+                              s.state === "done"
+                                ? "done"
+                                : s.state === "now"
+                                  ? "in_progress"
+                                  : "pending"
+                            }
+                          />
+                          <span className="truncate">{s.label}</span>
+                          {s.detail ? <span className="quiet">{s.detail}</span> : null}
+                        </li>
+                        {s.state === "now" && working ? (
+                          <li className="plugin-side-working">{working}</li>
+                        ) : null}
+                      </Fragment>
                     ))}
                   </ol>
                   {piece.progress !== undefined ? (
@@ -457,6 +473,7 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
               );
           }
         })}
+        {working && !stepNow ? <div className="plugin-side-working">{working}</div> : null}
         {note ? <p className="plugin-side-note">{note}</p> : null}
       </div>
     </aside>

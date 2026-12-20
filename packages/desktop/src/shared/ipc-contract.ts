@@ -679,6 +679,8 @@ const PluginPanelSchema = z.object({
   name: z.string(),
   icon: z.string(),
   pieces: z.array(PluginPanelPiece),
+  /** While it waits on its agent: who answers, since when (ms), and whether its answer is coming. */
+  working: z.object({ agent: AgentIdSchema, since: z.number(), writing: z.boolean() }).optional(),
 });
 export type PluginPanelView = z.infer<typeof PluginPanelSchema>;
 

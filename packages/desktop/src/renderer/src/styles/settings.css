@@ -1068,6 +1068,15 @@ button.settings-attachment-path {
   font-weight: 600;
 }
 
+/* The agent at work under its step, lined up with the step's words. */
+.plugin-side-steps li.plugin-side-working {
+  padding: 0 0 3px 22px;
+}
+
+.plugin-side-working .think-working {
+  font-size: 12.5px;
+}
+
 .plugin-side-steps li .quiet {
   margin-left: auto;
   font-weight: 400;

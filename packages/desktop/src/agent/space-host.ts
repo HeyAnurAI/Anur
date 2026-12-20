@@ -387,7 +387,10 @@ export function spaceHost(options: {
             opts?.timeoutMs,
             true,
             askAs(opts?.pick, () => true),
-            opts?.tokens,
+            {
+              ...(opts?.tokens ? { tokens: opts.tokens } : {}),
+              ...(opts?.working ? { working: opts.working } : {}),
+            },
           )
         : null;
     },

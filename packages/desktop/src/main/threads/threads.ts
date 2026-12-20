@@ -1908,12 +1908,19 @@ export class Threads {
      * chat runs on, as it comes. With no agent, the choices are for that same agent.
      */
     as: { agent: AgentId | null; picks: readonly { id: string; value: string }[] } | null = null,
-    /** Hears what the answer took in all (in, out and cached), when the agent says. */
-    tokens?: (count: number) => void,
+    /**
+     * `tokens`: what the answer took in all (in, out and cached), when the agent says.
+     * `working`: who answers once asked, and again once its answer starts coming.
+     */
+    hear: {
+      tokens?: (count: number) => void;
+      working?: (w: { agent: AgentId; writing: boolean }) => void;
+    } = {},
   ): Promise<string> {
     const thread = `ask-${randomBytes(6).toString("hex")}`;
     const turn = randomBytes(6).toString("hex");
-    const full = await this.spec(thread, as?.agent ?? this.d.defaultAgent(), null);
+    const agent = as?.agent ?? this.d.defaultAgent();
+    const full = await this.spec(thread, agent, null);
     // Bare: no tools, no MCP servers, none of the person's settings or CLAUDE.md, and a
     // one-line system prompt, so it answers from the prompt alone at a fraction of the tokens.
     const spec = bare ? { ...full, tools: [], mcp: null, bare: true } : full;
@@ -1934,14 +1941,16 @@ export class Threads {
         reject(new Error("The agent took over three minutes to answer."));
       }, timeoutMs);
       this.d.hub.route(thread, (m) => {
-        if (m.type === "text") out += m.text;
-        else if (m.type === "permission")
+        if (m.type === "text") {
+          if (!out && m.text) hear.working?.({ agent, writing: true });
+          out += m.text;
+        } else if (m.type === "permission")
           this.d.hub.send({ type: "permission", request: m.request, option: null });
         else if (m.type === "turn-end") {
           finish();
           if (m.usage) {
             const u = m.usage;
-            tokens?.(u.input + u.output + u.cacheRead + u.cacheWrite);
+            hear.tokens?.(u.input + u.output + u.cacheRead + u.cacheWrite);
           }
           resolve(out);
         } else if (m.type === "error") {
@@ -1949,6 +1958,7 @@ export class Threads {
           reject(new Error(m.message));
         }
       });
+      hear.working?.({ agent, writing: false });
       this.d.hub.send({ type: "prompt", spec, turn, text });
     });
   }
