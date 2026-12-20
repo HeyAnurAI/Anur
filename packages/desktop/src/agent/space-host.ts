@@ -360,6 +360,8 @@ export function spaceHost(options: {
     : null;
   const plugins = new Plugins({
     dir: path.join(dataDir, "plugins"),
+    // Connect's host runs a page's plugins for the web map.
+    platform: "web",
     openFolders: () => [...new Set(openPaths.values())],
     person: async (f) => ({
       name: await personName(f, null),

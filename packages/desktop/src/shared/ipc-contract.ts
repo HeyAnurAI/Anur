@@ -592,6 +592,10 @@ const MarketPlugin = z.object({
   icon: z.string(),
   /** It has a panel of its own on the left. */
   panel: z.boolean(),
+  /** Anur made and signs it: its card shows the blue tick. */
+  verified: z.boolean(),
+  /** Where it runs; null, everywhere. */
+  platforms: z.array(z.enum(["mac", "windows", "web"])).nullable(),
 });
 export type MarketPlugin = z.infer<typeof MarketPlugin>;
 
@@ -1264,6 +1268,8 @@ export const ipcContract = {
       feed: z.array(MarketPlugin),
       installed: z.array(MarketPlugin),
       on: z.array(z.string()),
+      /** Where this Anur runs, for each plugin's "Only in the Mac app". */
+      platform: z.enum(["mac", "windows", "web"]),
       error: z.string().nullable(),
       inICloud: z.boolean(),
     }),

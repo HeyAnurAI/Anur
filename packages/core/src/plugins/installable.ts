@@ -157,6 +157,10 @@ export function readAgentPick(text: string | null | undefined): AgentPick | null
 /** The page in front in a folder's window: its path in the folder, and its text as saved. */
 export type PluginPage = { path: string; read(): Promise<string> };
 
+/** Where Anur runs plugins: its Mac and Windows apps, and the web map (in Connect). */
+export const PluginPlatform = z.enum(["mac", "windows", "web"]);
+export type PluginPlatform = z.infer<typeof PluginPlatform>;
+
 /** One plugin as the feed lists it. */
 export const FeedPlugin = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{1,40}$/),
@@ -164,6 +168,8 @@ export const FeedPlugin = z.object({
   what: z.string().min(1).max(300),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   apiVersion: z.number().int().min(1),
+  /** Where it runs (Mock - Plugin Platforms); left out, everywhere. Elsewhere it never starts. */
+  platforms: z.array(PluginPlatform).min(1).optional(),
   /** Its card's icon in Settings, from Anur's own set; else its panel's, its tracker's or its id. */
   icon: z.string().max(40).optional(),
   /** "standard": made by Anur. Community plugins come later. */

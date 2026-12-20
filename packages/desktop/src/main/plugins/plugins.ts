@@ -7,6 +7,7 @@ import type {
   PanelPiece,
   PluginContext,
   PluginPage,
+  PluginPlatform,
   PluginStatus,
   TaskTracker,
 } from "@anur/core";
@@ -96,6 +97,8 @@ export type PluginsDeps = {
   /** A folder's task trackers started or stopped. */
   trackersChanged?: (folder: string) => void;
   feed?: string;
+  /** Where this Anur runs: a plugin made for other platforms never starts here. Default "mac". */
+  platform?: PluginPlatform;
   /** The key the feed must be signed with; Anur's own unless a test brings one. */
   key?: string;
 };
@@ -113,6 +116,14 @@ export class Plugins {
 
   constructor(private readonly d: PluginsDeps) {
     this.store = new PluginStore(d.dir);
+    this.platform = d.platform ?? "mac";
+  }
+
+  readonly platform: PluginPlatform;
+
+  /** Whether a plugin runs where this Anur does. */
+  runsHere(p: Pick<FeedPlugin, "platforms">): boolean {
+    return !p.platforms || p.platforms.includes(this.platform);
   }
 
   /** A folder's plugin files, read once, then kept as they're changed here. */
@@ -307,12 +318,13 @@ export class Plugins {
   private async installFromFeed(id: string): Promise<Installed> {
     const p = (await this.feed(true)).find((x) => x.id === id);
     if (!p) throw new Error(`The feed has no plugin "${id}".`);
+    if (!this.runsHere(p)) throw new Error(`${p.name} isn't made for here.`);
     return this.store.install(p, this.d.feed);
   }
 
   private async start(folder: string, p: Installed): Promise<void> {
     const file = this.store.fileOf(p.id);
-    if (!file) return;
+    if (!file || !this.runsHere(p)) return;
     const person = await this.d.person(folder);
     const host = {
       folder,
@@ -399,6 +411,10 @@ export class Plugins {
 
   /** Switches a plugin on or off in the folder's `.anur/plugins/enabled.json`. */
   async setOn(folder: string, id: string, on: boolean): Promise<void> {
+    const installed = (await this.installed())[id];
+    // The folder's choice is the team's: switching it on can't come from where it never runs.
+    if (on && installed && !this.runsHere(installed))
+      throw new Error(`${installed.name} isn't made for here.`);
     const c = await this.config(folder);
     c.on = [...c.on.filter((x) => x !== id), ...(on ? [id] : [])];
     await writeEnabled(folder, c.on);

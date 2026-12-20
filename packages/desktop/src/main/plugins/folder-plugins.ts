@@ -200,6 +200,9 @@ export function pluginRequests(h: {
         openFrom: p.openFrom,
         tracker: p.tracker ? { name: p.tracker.name, place: p.tracker.place } : null,
         icon: p.icon ?? p.panel?.icon ?? p.tracker?.icon ?? p.id,
+        platforms: p.platforms ?? null,
+        // Every feed plugin is Anur's own (kind "standard"); community ones, when they come, won't be.
+        verified: true,
         panel: p.panel !== null,
       });
       const installed = Object.values(await plugins.installed()).map(shown);
@@ -214,6 +217,7 @@ export function pluginRequests(h: {
         feed,
         installed,
         on: folder ? await plugins.onIn(folder.path) : [],
+        platform: plugins.platform,
         error,
         inICloud: folder ? await inICloud(folder.path) : false,
       };
