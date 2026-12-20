@@ -157,7 +157,7 @@ import {
 import { PrivacyLock } from "./PrivacyLock.tsx";
 import { useKeptWord } from "./kept-open.ts";
 import { PanelMenu, PointMenu } from "./PanelMenu.tsx";
-import { BackIcon, LockIcon, MoreIcon, UnlockIcon } from "./Icons.tsx";
+import { BackIcon, LockIcon, MoreIcon, PlusIcon, UnlockIcon } from "./Icons.tsx";
 import { PrivateMark } from "./PrivateMark.tsx";
 import { aboutParts, openPart } from "../layout/about-line.ts";
 import { chatsOfBox } from "../layout/file-chats.ts";
@@ -2814,44 +2814,49 @@ export function Think({
       (draft?.id === id ? draft : null),
     [threads, starting, draft],
   );
-  const tabStrip = stripShown(tabs) ? (
-    <ChatTabStrip
-      tabs={tabs}
-      chatOf={chatOf}
-      stateOf={stateOf}
-      finished={finished}
-      askOf={(id) => prompts.find((p) => p.thread === id)?.title ?? null}
-      stepOf={(id) => {
-        const run = docPlansAll.find((p) => !!p.id && planTabs.current.get(p.id) === id);
-        // The count its bar shows (38.10): steps ended, of all.
-        if (!run || !tree) return null;
-        const steps = planLines(run, tree.sections, threads).filter((l) => l.state !== "section");
-        const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
-        return `${String(ended)} of ${String(steps.length)}`;
-      }}
-      whereOf={(t) => (t.path ? (t.path.at(-1) ?? null) : null)}
-      closed={closedTabs}
-      onFront={(i) => {
-        setTabs((st) => (i === st.front ? st : { ...st, front: i }));
-      }}
-      onClose={(i) => {
-        const id = tabs.tabs[i] ?? null;
-        if (id && !id.startsWith("starting:") && !id.startsWith("draft:"))
-          setClosedTabs((c) => [id, ...c.filter((x) => x !== id)].slice(0, 5));
-        setTabs((st) => tabClose(st, i));
-      }}
-      onNew={() => {
-        setTabs((st) => openNew(st));
-        requestAnimationFrame(() => {
-          document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
-        });
-      }}
-      onReopen={(id) => {
-        setClosedTabs((c) => c.filter((x) => x !== id));
-        setTabs((st) => openNew(st, id));
-      }}
-    />
-  ) : null;
+  const newChatTab = () => {
+    setTabs((st) => openNew(st));
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
+    });
+  };
+  // With one chat the strip would only repeat its title: it shows from the second, as Safari's
+  // tab bar does. The chat's own row then carries + for another.
+  const oneTab = tabs.tabs.length < 2;
+  const tabStrip =
+    stripShown(tabs) && !oneTab ? (
+      <ChatTabStrip
+        tabs={tabs}
+        chatOf={chatOf}
+        stateOf={stateOf}
+        finished={finished}
+        askOf={(id) => prompts.find((p) => p.thread === id)?.title ?? null}
+        stepOf={(id) => {
+          const run = docPlansAll.find((p) => !!p.id && planTabs.current.get(p.id) === id);
+          // The count its bar shows (38.10): steps ended, of all.
+          if (!run || !tree) return null;
+          const steps = planLines(run, tree.sections, threads).filter((l) => l.state !== "section");
+          const ended = steps.filter((l) => l.state === "done" || l.state === "skipped").length;
+          return `${String(ended)} of ${String(steps.length)}`;
+        }}
+        whereOf={(t) => (t.path ? (t.path.at(-1) ?? null) : null)}
+        closed={closedTabs}
+        onFront={(i) => {
+          setTabs((st) => (i === st.front ? st : { ...st, front: i }));
+        }}
+        onClose={(i) => {
+          const id = tabs.tabs[i] ?? null;
+          if (id && !id.startsWith("starting:") && !id.startsWith("draft:"))
+            setClosedTabs((c) => [id, ...c.filter((x) => x !== id)].slice(0, 5));
+          setTabs((st) => tabClose(st, i));
+        }}
+        onNew={newChatTab}
+        onReopen={(id) => {
+          setClosedTabs((c) => c.filter((x) => x !== id));
+          setTabs((st) => openNew(st, id));
+        }}
+      />
+    ) : null;
   const body = ((): ReactNode => {
     if (!docPath || !tree)
       return <p className="quiet">Chats on the section you're in show here.</p>;
@@ -3090,6 +3095,17 @@ export function Think({
             >
               {thread.title}
             </h2>
+            {oneTab && writable && !isDraft ? (
+              <button
+                type="button"
+                className="icon-button think-new-tab"
+                aria-label="New chat"
+                title="New chat"
+                onClick={newChatTab}
+              >
+                <PlusIcon />
+              </button>
+            ) : null}
             {writable && docPath && !isDraft ? (
               <PanelMenu label="This chat" className="think-chat-menu" button={<MoreIcon />}>
                 {(close) => chatMenu(thread, close, false)}
