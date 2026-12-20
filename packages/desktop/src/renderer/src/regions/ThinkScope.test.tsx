@@ -14,8 +14,8 @@ const chip = (value: "section" | "doc" | "folder", fileName: string | null) =>
   );
 
 describe("what a new chat is about, with a file open that has no map", () => {
-  it("is that file, by its kind: the title and placeholder name it", () => {
-    expect(chip("section", "New Tab.html")).toContain('<span class="truncate">This file</span>');
+  it("is that file, by its name", () => {
+    expect(chip("section", "New Tab.html")).toContain('<span class="truncate">New Tab.html</span>');
   });
 
   it("is the whole space when that's picked", () => {
