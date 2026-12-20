@@ -83,7 +83,7 @@ export type PluginsDeps = {
   ask?: (
     folder: string,
     text: string,
-    opts?: { timeoutMs?: number; pick?: string },
+    opts?: { timeoutMs?: number; pick?: string; tokens?: (count: number) => void },
   ) => Promise<string | null>;
   /** A plugin's panel changed, or went (null); absent where no window draws panels. */
   panel?: (folder: string, plugin: string, panel: PanelView | null) => void;
@@ -92,6 +92,8 @@ export type PluginsDeps = {
   /** A plugin's one secret on this Mac, kept encrypted outside every folder. */
   secret: (plugin: string) => PluginContext["secret"];
   openExternal: (url: string) => Promise<void>;
+  /** Moves a file to the Trash; absent where there's none (Connect's host). */
+  trash?: (file: string) => Promise<void>;
   /** Notices said live on a backend channel (LiveEvents); absent where nothing listens. */
   subscribe?: (channel: string, onNotice: (notice: unknown) => void) => () => void;
   /** A folder's task trackers started or stopped. */
@@ -347,8 +349,10 @@ export class Plugins {
         ready: () => Promise.resolve(false),
         speak: () => Promise.resolve(null),
       },
-      ask: (text: string, opts?: { timeoutMs?: number; pick?: string }) =>
-        this.d.ask?.(folder, text, opts).catch(() => null) ?? Promise.resolve(null),
+      ask: (
+        text: string,
+        opts?: { timeoutMs?: number; pick?: string; tokens?: (count: number) => void },
+      ) => this.d.ask?.(folder, text, opts).catch(() => null) ?? Promise.resolve(null),
       notify: (text: string, tone: "info" | "warn" = "info") => {
         this.d.notify(folder, text, tone);
       },
@@ -357,6 +361,7 @@ export class Plugins {
       },
       secret: this.d.secret(p.id),
       openExternal: this.d.openExternal,
+      trash: this.d.trash ?? (() => Promise.reject(new Error("There's no Trash here."))),
       ...(this.d.subscribe ? { subscribe: this.d.subscribe } : {}),
     };
     this.panels.get(folder)?.delete(p.id);

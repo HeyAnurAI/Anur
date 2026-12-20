@@ -15,9 +15,10 @@ import type { TaskTracker } from "./tracker.ts";
  * feed, and the context's `panel`, `page` and `onPage`. 4 added the context's
  * `voice` and `ask`, and a panel setting that `needs` voice. 5 added who
  * answers `ask` (the panel's `agent` piece and `ask`'s `pick`), and a text
- * setting of several lines.
+ * setting of several lines. 6 added the context's `trash`, `ask`'s `tokens`,
+ * a list row's `remove`, a button's `icon`, buttons' `note` and a quiet text.
  */
-export const RUNTIME_API = 5;
+export const RUNTIME_API = 6;
 
 /**
  * A setting Anur draws for a plugin, per folder. With `panel`, it is set in
@@ -64,6 +65,8 @@ export const PanelPiece = z.discriminatedUnion("type", [
     type: z.literal("text"),
     label: z.string().max(80).optional(),
     value: z.string().max(400),
+    /** Drawn small and grey, as a note about what's above it. */
+    quiet: z.boolean().optional(),
   }),
   /**
    * One of the plugin's declared settings, drawn as Settings draws it. With
@@ -90,10 +93,14 @@ export const PanelPiece = z.discriminatedUnion("type", [
           action: z.string().max(60),
           label: z.string().min(1).max(40),
           primary: z.boolean().optional(),
+          /** Drawn as this icon alone, its label said on hover and to screen readers. */
+          icon: z.literal("trash").optional(),
         }),
       )
       .min(1)
       .max(3),
+    /** A few quiet words beside the buttons, such as what a press will cost. */
+    note: z.string().max(40).optional(),
   }),
   /** Work under way: each step's state, and how far along the whole is, 0 to 1. */
   z.object({
@@ -121,6 +128,8 @@ export const PanelPiece = z.discriminatedUnion("type", [
     type: z.literal("list"),
     title: z.string().max(60).optional(),
     action: z.string().max(60),
+    /** A trash icon on each row, shown on hover: a press runs `action` with the row's id. */
+    remove: z.object({ action: z.string().max(60), label: z.string().min(1).max(40) }).optional(),
     rows: z
       .array(
         z.object({
@@ -268,8 +277,12 @@ export type PluginContext = {
    * agent answered in time (three minutes unless `timeoutMs` says). `pick` is
    * what an `agent` piece kept: that agent answers, on those choices where it
    * still offers them. With none, the agent a new chat would run on.
+   * `tokens` hears what the answer took in all, in and out, when the agent says.
    */
-  ask(text: string, opts?: { timeoutMs?: number; pick?: string }): Promise<string | null>;
+  ask(
+    text: string,
+    opts?: { timeoutMs?: number; pick?: string; tokens?: (count: number) => void },
+  ): Promise<string | null>;
   /** A note to the person, once. */
   notify(text: string, tone?: "info" | "warn"): void;
   /** Runs `fn` every `ms`, at least 2 s, until the plugin stops; returns its own stop. */
@@ -286,6 +299,8 @@ export type PluginContext = {
   secret: { get(): Promise<string | null>; set(value: string | null): Promise<void> };
   /** Opens a web address in the person's browser, as a sign-in does. */
   openExternal(url: string): Promise<void>;
+  /** Moves a file or folder to the Trash, where it can be put back; rejects where there's none. */
+  trash(file: string): Promise<void>;
   /**
    * Optional, from apps that have it: hears notices said live on a channel of Anur's
    * backend, such as `/linear/<workspace>/*` when a webhook says an issue changed. A

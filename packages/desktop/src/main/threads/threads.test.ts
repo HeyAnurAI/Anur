@@ -114,6 +114,31 @@ async function setup(extra: Partial<ConstructorParameters<typeof Threads>[0]> = 
 const risks = { index: 1, path: ["Plan", "Risks"] };
 
 describe("Threads", () => {
+  it("tells a one-off question's asker what the answer took in tokens, when the agent says", async () => {
+    const { threads: t, sent, tell } = await setup();
+    let heard: number | null = null;
+    const answer = t.askOnce("Say hi.", 5_000, true, null, (n) => {
+      heard = n;
+    });
+    await eventually(async () => {
+      expect(sent.some((m) => m.type === "prompt")).toBe(true);
+      await Promise.resolve();
+    });
+    const prompt = sent.find((m) => m.type === "prompt");
+    if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+    const thread = prompt.spec.thread;
+    await tell(thread, { type: "text", thread, turn: prompt.turn, text: "Hi." });
+    await tell(thread, {
+      type: "turn-end",
+      thread,
+      turn: prompt.turn,
+      stopReason: "end_turn",
+      usage: { input: 2, output: 11_174, cacheRead: 0, cacheWrite: 14_250 },
+    });
+    expect(await answer).toBe("Hi.");
+    expect(heard).toBe(25_426);
+  });
+
   it("starts a thread on a section, sending its bundle with the first message", async () => {
     const { threads: t, sent } = await setup();
     const r = await t.start("plan.md", DOC, risks, "Is the host a real risk?");
