@@ -1,6 +1,7 @@
 import { useWebConnect } from "../web-host.ts";
 import { usePlanSays } from "../layout/task-run.ts";
-import { UpdatePill, VersionItem } from "./UpdatePill.tsx";
+import { DevVersionItem, UpdatePill, WhatsNewItem } from "./UpdatePill.tsx";
+import { SAVE_RETRY_EVENT } from "../editor/autosave.ts";
 import { isWebLink } from "../layout/web-link.ts";
 import { WEB_NEW } from "../layout/tabs.ts";
 import { revealRow } from "../layout/reveal-row.ts";
@@ -55,7 +56,7 @@ import {
   type SpaceView,
 } from "../layout/space-views.ts";
 import type { SaveStatus } from "../editor/autosave.ts";
-import { PROVIDERS, cloudSummary } from "./cloud-notice.ts";
+import { cloudSummary } from "./cloud-notice.ts";
 import { keyLabel, modHeld } from "../keys.ts";
 
 /**
@@ -1296,6 +1297,13 @@ function AgentState() {
         <webConnect.Status />
       </span>
     );
+  // Connected is the usual case: the green dot alone, its words on hover.
+  if (on && !missing)
+    return (
+      <span className="status-item" title={`${AGENTS[status.id].name} connected`}>
+        <span className="dot on" role="img" aria-label={`${AGENTS[status.id].name} connected`} />
+      </span>
+    );
   return (
     <span className="status-item" title={status?.reason ?? undefined}>
       <span className={`dot ${on ? "on" : "off"}`} aria-hidden="true" />
@@ -1319,57 +1327,68 @@ function AgentState() {
   );
 }
 
-/** 6. Status bar: agent connection, saved state, thread count. */
+/**
+ * 6. Status: a small capsule at the page's bottom right, as Obsidian's. It says what holds
+ * quietly and speaks up only when something needs you: a save that failed, an agent not
+ * connected, a plan waiting. Thread counts and the version (Settings → General) aren't here.
+ */
 export function StatusBar({
-  version,
   folder,
   docMode,
   saveStatus,
-  threads,
+  saveDetail,
 }: {
-  /** The open doc's threads and the tokens they've used (4.10); null with no doc open. */
-  threads: { count: number; tokens: number } | null;
-  version: string | null;
   folder: FolderState | null;
   docMode: "editable" | "read-only" | "plain-text" | null;
   saveStatus: SaveStatus | null;
+  /** Why the last save failed, said on hover. */
+  saveDetail: string | null;
 }) {
+  const failed =
+    docMode === "editable" && (saveStatus === "failed" || saveStatus === "changed-outside");
+  const saved =
+    docMode === "editable"
+      ? SAVE_LABELS[saveStatus ?? "saved"]
+      : docMode === "read-only"
+        ? "Read-only"
+        : docMode === "plain-text"
+          ? "Plain text, read-only"
+          : folder?.mode === "read-only"
+            ? "Read-only folder"
+            : null;
   return (
     <footer className="status-bar" aria-label="Status">
       <AgentState />
-      <span className="status-item">
-        {docMode === "editable"
-          ? SAVE_LABELS[saveStatus ?? "saved"]
-          : docMode === "read-only"
-            ? "Read-only"
-            : docMode === "plain-text"
-              ? "Plain text, read-only"
-              : folder?.mode === "read-only"
-                ? "Read-only folder"
-                : "Nothing to save"}
-      </span>
-      {folder?.cloud ? (
+      {saved ? (
+        <span
+          className={`status-item${failed ? " status-needs" : ""}`}
+          title={failed ? (saveDetail ?? undefined) : undefined}
+        >
+          {saved}
+          {saveStatus === "failed" && docMode === "editable" ? (
+            <button
+              type="button"
+              className="status-connect"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent(SAVE_RETRY_EVENT));
+              }}
+            >
+              Retry
+            </button>
+          ) : null}
+        </span>
+      ) : null}
+      {/* The cloud's name alone says nothing to act on; files it holds back do. */}
+      {folder?.cloud && folder.offloaded.length > 0 ? (
         <span className="status-item" title={cloudSummary(folder)?.join("\n")}>
-          {PROVIDERS[folder.cloud]}
-          {folder.offloaded.length > 0
-            ? ` · ${String(folder.offloaded.length)} not downloaded`
-            : ""}
+          {`${String(folder.offloaded.length)} not downloaded`}
         </span>
       ) : null}
       <PluginStatuses folder={folder?.path ?? null} />
-      <span className="status-spacer" />
       <PlansRunning />
-      {threads ? (
-        <span className="status-item">
-          {threads.count === 0
-            ? "No chats"
-            : threads.count === 1
-              ? "1 chat"
-              : `${String(threads.count)} chats`}
-        </span>
-      ) : null}
       <UpdatePill />
-      {version ? <VersionItem version={version} /> : null}
+      <WhatsNewItem />
+      <DevVersionItem />
     </footer>
   );
 }

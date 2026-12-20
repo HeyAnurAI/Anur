@@ -231,7 +231,6 @@ export function App() {
       window.removeEventListener("anur:open-connect", onOpen);
     };
   }, []);
-  const [version, setVersion] = useState<string | null>(null);
   const [folder, setFolder] = useState<FolderState | null>(null);
   const [tabs, setTabs] = useState<Tabs>(noTabs);
   /** The tabs now, for handlers set up once. */
@@ -2148,9 +2147,6 @@ export function App() {
   };
 
   useEffect(() => {
-    void anur.call("app:info", {}).then((info) => {
-      setVersion(info.version);
-    });
     void anur.call("folder:current", {}).then(setFolder);
     const offInsert = anur.on("editor:insert", ({ id }) => {
       const v = view.current;
@@ -2573,6 +2569,8 @@ export function App() {
       style={{
         // No space open: no files or Think to show, so neither panel takes room.
         gridTemplateColumns: `48px ${String(open.left && folder ? widths.left : 0)}px minmax(0, 1fr) ${String(rightOpen && folder ? widths.right - RAIL : 0)}px ${folder ? `${String(RAIL)}px` : "0"}`,
+        // The status capsule sits at the page's bottom right, clear of the right panel.
+        ["--status-right" as string]: `${String(rightOpen && folder ? widths.right : folder ? RAIL : 0)}px`,
       }}
     >
       <TabBar
@@ -2946,11 +2944,10 @@ export function App() {
         }
       />
       <StatusBar
-        version={version}
         folder={shown}
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
-        threads={docThreads}
+        saveDetail={doc ? save.detail : null}
       />
       {/* Collapsed, the files slide out on a hover over the left bar or the window's edge. */}
       {folder && !open.left ? (

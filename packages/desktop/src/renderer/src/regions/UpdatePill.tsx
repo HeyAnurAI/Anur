@@ -56,27 +56,45 @@ export function UpdatePill() {
   );
 }
 
-/**
- * The version in the status bar; after an update, what's new in it on hover.
- * Anur Dev, always 0.0.0, shows its commit count and what its branch is working on instead.
- */
-export function VersionItem({ version }: { version: string }) {
-  const [notes, setNotes] = useState<string[]>([]);
+/** In Anur Dev only: the build's commit count and what its branch is working on, said on hover. */
+export function DevVersionItem() {
   const [dev, setDev] = useState<DevVersion | null>(null);
   useEffect(() => {
-    void anur.call("app:whats-new", { seen: false }).then((r) => {
-      setNotes(r?.notes ?? []);
-    });
-    void anur.call("app:dev-version", {}).then(setDev);
-  }, [version]);
+    anur
+      .call("app:dev-version", {})
+      .then(setDev)
+      .catch(() => undefined);
+  }, []);
   const label = dev ? devLabel(dev) : null;
-  const lines = [
-    ...(label?.detail ?? []),
-    ...(notes.length ? ["What's new", ...notes.map((n) => `• ${n}`)] : []),
-  ];
+  if (!label) return null;
   return (
-    <span className="status-item quiet" title={lines.length ? lines.join("\n") : undefined}>
-      {label ? label.text : `Anur ${version}`}
+    <span className="status-item quiet" title={label.detail.join("\n") || undefined}>
+      {label.text}
     </span>
+  );
+}
+
+/** After an update, "What's new" until it's clicked: its notes on hover, gone for this version once seen. */
+export function WhatsNewItem() {
+  const [notes, setNotes] = useState<{ version: string; notes: string[] } | null>(null);
+  useEffect(() => {
+    anur
+      .call("app:whats-new", { seen: false })
+      .then(setNotes)
+      .catch(() => undefined);
+  }, []);
+  if (!notes) return null;
+  return (
+    <button
+      type="button"
+      className="status-item status-plans-button"
+      title={[`Anur ${notes.version}`, ...notes.notes.map((n) => `• ${n}`)].join("\n")}
+      onClick={() => {
+        setNotes(null);
+        void anur.call("app:whats-new", { seen: true });
+      }}
+    >
+      What's new
+    </button>
   );
 }
