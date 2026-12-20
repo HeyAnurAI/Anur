@@ -214,6 +214,8 @@ export function activate(
             { action: "again", label: "Generate again" },
           ],
         },
+        // The way back to the options, for a video of the page in front.
+        { type: "buttons", buttons: [{ action: "new", label: "New video" }] },
         ...list(),
       );
       ctx.panel(pieces);
@@ -467,6 +469,14 @@ export function activate(
         notes = [];
         ctx.status(null);
         draw();
+        return Promise.resolve(undefined);
+      },
+      new: () => {
+        if (view.at !== "done" || job) return Promise.resolve(undefined);
+        view = { at: "ready" };
+        notes = [];
+        draw();
+        void measure();
         return Promise.resolve(undefined);
       },
       reveal: async () => {
