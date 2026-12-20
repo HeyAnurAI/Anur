@@ -1912,7 +1912,8 @@ export class Threads {
     // Bare: no tools, no MCP servers, none of the person's settings or CLAUDE.md, and a
     // one-line system prompt, so it answers from the prompt alone at a fraction of the tokens.
     const spec = bare ? { ...full, tools: [], mcp: null, bare: true } : full;
-    if (model) await this.openOn(thread, spec, model);
+    // Said before the session opens: the host sets it as the session starts, where the agent offers it.
+    if (model) this.d.hub.send({ type: "option", thread, id: "model", value: model });
     return new Promise((resolve, reject) => {
       let out = "";
       const finish = () => {
@@ -1936,25 +1937,6 @@ export class Threads {
         }
       });
       this.d.hub.send({ type: "prompt", spec, turn, text });
-    });
-  }
-
-  /**
-   * Opens a session ahead and puts it on `model`, where the agent offers that
-   * model. An agent that lists none within five seconds is asked on its own.
-   */
-  private openOn(thread: string, spec: SessionSpec, model: string): Promise<void> {
-    return new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 5000);
-      this.d.hub.route(thread, (m) => {
-        if (m.type !== "options") return;
-        const opt = m.options.find((o) => o.id === "model" || /model/i.test(o.name));
-        if (opt && opt.current !== model && opt.choices.some((c) => c.value === model))
-          this.d.hub.send({ type: "option", thread, id: opt.id, value: model });
-        clearTimeout(timer);
-        resolve();
-      });
-      this.d.hub.send({ type: "warm", spec });
     });
   }
 
