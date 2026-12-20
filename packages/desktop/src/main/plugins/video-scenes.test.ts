@@ -80,6 +80,22 @@ describe("the video's scene kinds", () => {
   });
 });
 
+describe("the person's own instructions", () => {
+  it("go to the agent with the question, cut to what is sent, and only when written", () => {
+    const base = { page: "Billing.md", text: "Seats cost $8.", seconds: 15 };
+    expect(scriptPrompt(base)).not.toContain("The person asks this of every video");
+    expect(scriptPrompt({ ...base, style: "   " })).not.toContain("The person asks this");
+    const prompt = scriptPrompt({ ...base, style: "Start with the mistake. No jargon." });
+    expect(prompt).toContain(
+      "The person asks this of every video; follow it where the rules above allow:\nStart with the mistake. No jargon.\n",
+    );
+    // Before the document, so a long doc never pushes it out.
+    expect(prompt.indexOf("Start with the mistake")).toBeLessThan(prompt.indexOf("Document ("));
+    expect(scriptPrompt({ ...base, style: "x".repeat(900) })).toContain(`${"x".repeat(600)}\n`);
+    expect(scriptPrompt({ ...base, style: "x".repeat(900) })).not.toContain("x".repeat(601));
+  });
+});
+
 describe("what a video costs", () => {
   it("grows with the doc and with the length, to the nearest 500 tokens", async () => {
     const { estimateTokens, MAX_DOC_CHARS } =

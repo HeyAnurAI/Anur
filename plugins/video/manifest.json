@@ -3,7 +3,7 @@
   "name": "Video",
   "what": "Generate a short video that explains the page in front: its idea, its parts and how they fit, voiced by Anur.",
   "version": "0.1.0",
-  "apiVersion": 4,
+  "apiVersion": 5,
   "kind": "standard",
   "panel": {
     "name": "Video",
@@ -38,6 +38,21 @@
       "label": "Narration",
       "default": true,
       "panel": true
+    },
+    {
+      "type": "text",
+      "key": "model",
+      "label": "Model",
+      "panel": true,
+      "default": ""
+    },
+    {
+      "type": "text",
+      "key": "style",
+      "label": "Your instructions",
+      "panel": true,
+      "multiline": true,
+      "default": ""
     }
   ]
 }

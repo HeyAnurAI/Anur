@@ -42,6 +42,10 @@ export type ProposeInput = {
   page: string;
   text: string;
   seconds: number;
+  /** How the person wants their videos, in their own words. */
+  style?: string;
+  /** Which of the agent's models writes it, by the agent's own name; the agent's choice when left out. */
+  model?: string;
   /** What was wrong with its last script, when it's asked again. */
   problems?: string[];
 };
@@ -77,7 +81,10 @@ export function needsFrom(ctx: PluginContext): Needs {
     speak: (text) => ctx.voice.speak(text),
     voiceReady: () => ctx.voice.ready(),
     propose: async (input) => {
-      const answer = await ctx.ask(scriptPrompt(input), { timeoutMs: ASK_MS });
+      const answer = await ctx.ask(scriptPrompt(input), {
+        timeoutMs: ASK_MS,
+        ...(input.model ? { model: input.model } : {}),
+      });
       if (answer === null)
         throw new Error("your agent didn't answer. Check it's connected, then try again.");
       return readAnswer(answer);
@@ -225,6 +232,8 @@ export function activate(
       ...(page ? [] : [{ type: "text" as const, value: "Open a page to generate a video of it." }]),
       { type: "setting", key: "length" },
       { type: "setting", key: "narration", needs: "voice" },
+      { type: "model", key: "model" },
+      { type: "setting", key: "style" },
       ...cant.map((c): PanelPiece => ({ type: "text", value: c })),
       ...(page && cant.length === 0
         ? [
@@ -264,9 +273,18 @@ export function activate(
     const ask = needs.propose;
     if (!ask) throw new Said("Anur can't ask your agent for a script here yet.");
     const text = await page.read();
-    let checked = checkScript(await ask({ page: page.path, text, seconds }), { text, seconds });
+    const style = ctx.setting<string>("style").trim();
+    const model = ctx.setting<string>("model");
+    const input = {
+      page: page.path,
+      text,
+      seconds,
+      ...(style ? { style } : {}),
+      ...(model ? { model } : {}),
+    };
+    let checked = checkScript(await ask(input), { text, seconds });
     if (!checked.ok && !signal.aborted) {
-      const again = await ask({ page: page.path, text, seconds, problems: checked.problems });
+      const again = await ask({ ...input, problems: checked.problems });
       checked = checkScript(again, { text, seconds });
     }
     if (!checked.ok)

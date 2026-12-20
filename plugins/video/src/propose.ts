@@ -6,6 +6,8 @@
 import { catalogue } from "./scenes.ts";
 import { wordsFor } from "./script.ts";
 
+/** The most of the person's own instructions sent to the agent, in characters. */
+export const MAX_STYLE_CHARS = 600;
 /** The most of a doc sent to the agent, in characters. */
 export const MAX_DOC_CHARS = 80_000;
 
@@ -16,8 +18,12 @@ export function scriptPrompt(input: {
   page: string;
   text: string;
   seconds: number;
+  style?: string;
   problems?: string[];
 }): string {
+  const wants = input.style?.trim()
+    ? `\nThe person asks this of every video; follow it where the rules above allow:\n${input.style.trim().slice(0, MAX_STYLE_CHARS)}\n`
+    : "";
   const fix = input.problems?.length
     ? `\nYour last script was refused. Fix these:\n${input.problems.map((p) => `- ${p}`).join("\n")}\n`
     : "";
@@ -34,7 +40,7 @@ ${SHAPE}
 
 Scene kinds:
 ${catalogue()}
-${fix}
+${wants}${fix}
 Document (${input.page}):
 ${input.text.slice(0, MAX_DOC_CHARS)}`;
 }

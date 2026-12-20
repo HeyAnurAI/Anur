@@ -201,7 +201,13 @@ function host(settings: Record<string, string | boolean> = {}) {
     read: () => Promise.resolve(DOC),
   };
   const pageFns: ((p: typeof page) => void)[] = [];
-  const values: Record<string, string | boolean> = { length: "15", narration: true, ...settings };
+  const values: Record<string, string | boolean> = {
+    length: "15",
+    narration: true,
+    model: "",
+    style: "",
+    ...settings,
+  };
   const ctx = {
     folder: "/spaces/Team Space",
     setting: (k: string) => values[k],
@@ -443,5 +449,32 @@ describe("the video plugin's panel", () => {
       file: row,
       label: "The first five minutes",
     });
+  });
+});
+
+describe("what the person set for their videos", () => {
+  it("goes with the question: their instructions and the model they picked", async () => {
+    const h = host({ style: " Start with the mistake. ", model: "opus" });
+    const n = needs();
+    const p = activate(h.ctx, { needs: n, base: temp("anur-movies-") });
+    await vi.waitFor(() => {
+      expect(h.buttons()).toEqual(["Generate video"]);
+    });
+    // Both are set in the panel itself.
+    expect(h.last().some((x) => x.type === "model" && x.key === "model")).toBe(true);
+    expect(h.last().some((x) => x.type === "setting" && x.key === "style")).toBe(true);
+    await p.actions?.make?.();
+    await vi.waitFor(() => {
+      expect(h.has("media")).toBe(true);
+    });
+    expect(n.proposals).toEqual([
+      {
+        page: "plans/Onboarding Plan.md",
+        text: DOC,
+        seconds: 15,
+        style: "Start with the mistake.",
+        model: "opus",
+      },
+    ]);
   });
 });
