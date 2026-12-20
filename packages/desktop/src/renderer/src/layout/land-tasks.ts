@@ -12,8 +12,13 @@ export const LAND_TRIES = 3;
 /**
  * The sets of tasks to put in the doc now: marked to land by main, written in full, with tasks
  * not yet added or dropped, and tried fewer than LAND_TRIES times. Counts each try in `tries`.
+ * `landed`: tasks this page already put in, while the chat's view still says otherwise.
  */
-export function setsToLand(threads: readonly ThreadView[], tries: Map<string, number>): ToLand[] {
+export function setsToLand(
+  threads: readonly ThreadView[],
+  tries: Map<string, number>,
+  landed: ReadonlySet<string> = new Set(),
+): ToLand[] {
   const out: ToLand[] = [];
   for (const thread of threads) {
     for (const item of thread.items) {
@@ -21,7 +26,7 @@ export function setsToLand(threads: readonly ThreadView[], tries: Map<string, nu
       // Under the box it was proposed for, else its chat's: one or the other must be drawn.
       if (!(item.box ?? thread.path)) continue;
       const options = item.options.filter(
-        (o) => !item.added.includes(o.id) && !item.skipped.includes(o.id),
+        (o) => !item.added.includes(o.id) && !item.skipped.includes(o.id) && !landed.has(o.id),
       );
       if (options.length === 0) continue;
       const key = `${thread.id}:${item.turn}:${item.options.map((o) => o.id).join(",")}`;

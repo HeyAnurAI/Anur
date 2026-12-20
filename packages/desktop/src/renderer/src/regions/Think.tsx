@@ -2231,8 +2231,11 @@ export function Think({
       : {};
 
   /** A picked option goes into the page, where ⌘Z takes it back; the thread remembers the pick. */
+  /** Options this page put in the doc: the chat's view can lag behind, as Connect's does on the web. */
+  const usedHere = useRef(new Set<string>());
   /** An option just put in the doc shows as used at once; the thread's own record follows. */
   const shownUsed = (thread: string, option: string) => {
+    usedHere.current.add(option);
     setThreads((ts) =>
       ts.map((th) =>
         th.id !== thread
@@ -2485,7 +2488,7 @@ export function Think({
   const landTasks = useRef<() => void>(() => undefined);
   landTasks.current = () => {
     if (!writable || !docPath) return;
-    for (const { thread: t, options } of setsToLand(threads, landTries.current)) {
+    for (const { thread: t, options } of setsToLand(threads, landTries.current, usedHere.current)) {
       asOneStep(page(), () => {
         for (const o of options) useOption(t, { ...o, task: true }, "subsection");
       });
