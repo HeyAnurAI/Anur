@@ -171,6 +171,8 @@ const Lines: React.FC<{
           strokeLinejoin="round"
           strokeDasharray={1}
           strokeDashoffset={1 - ease(t, l.at, l.d2 ?? 0.6)}
+          // Until its time a round-ended line would still show as a dot.
+          opacity={t >= l.at ? 1 : 0}
         />
       ))}
     </svg>
@@ -384,16 +386,19 @@ const Flow: React.FC<P> = ({ s, p }) => {
 
 const Chain: React.FC<P> = ({ s, p }) => {
   const links: { name: string; change: string }[] = s.links;
-  const cw = links.length === 2 ? 400 : 320;
-  const gap = 90;
+  const cw = links.length === 2 ? 400 : 300;
+  const gap = 110;
+  // A card swells when its turn comes: the arrow keeps clear of where its edge gets to.
+  const clear = Math.ceil(cw * 0.06) + 8;
   const x0 = (1280 - (links.length * cw + (links.length - 1) * gap)) / 2;
   return (
     <>
       <Lines
         lines={links.slice(1).map((_, i) => {
-          const x = x0 + (i + 1) * (cw + gap) - gap + 8;
+          const from = x0 + (i + 1) * (cw + gap) - gap + clear;
+          const to = from + gap - 2 * clear;
           return {
-            d: `M${x} 320 L${x + 74} 320 M${x + 56} 302 L${x + 74} 320 L${x + 56} 338`,
+            d: `M${from} 320 L${to} 320 M${to - 16} 304 L${to} 320 L${to - 16} 336`,
             at: p[i + 1] ?? p[2],
             color: FILL[2] ?? "#fff",
           };
@@ -802,8 +807,19 @@ const Caption: React.FC<{ chunks: (Span & { text: string })[]; dark: boolean }> 
   const t = useT();
   const now = [...chunks].reverse().find((c) => t >= c.start - 0.05) ?? chunks[0];
   if (!now) return null;
+  // It comes with the first word, never before: the scene before has just let go of its own.
+  const shown = ease(t, (chunks[0]?.start ?? 0) - 0.05, 0.12);
   return (
-    <div style={{ position: "absolute", left: 0, right: 0, bottom: 54, textAlign: "center" }}>
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 54,
+        textAlign: "center",
+        opacity: shown,
+      }}
+    >
       <span
         style={{
           display: "inline-block",
@@ -851,7 +867,7 @@ export const Doc: React.FC<DocProps> = ({ script, timeline, audio }) => {
         const scene = script.scenes[b.id];
         return (
           <Sequence key={b.id} from={from} durationInFrames={Math.max(1, until - from)}>
-            <Beat beat={b} scene={scene} lead={lead} fade={i > 0} />
+            <Beat beat={b} scene={scene} lead={lead} fade={i > 0} last={!next} />
           </Sequence>
         );
       })}
@@ -859,12 +875,14 @@ export const Doc: React.FC<DocProps> = ({ script, timeline, audio }) => {
   );
 };
 
-const Beat: React.FC<{ beat: Beat; scene: Scene | undefined; lead: number; fade: boolean }> = ({
-  beat,
-  scene,
-  lead,
-  fade,
-}) => {
+const Beat: React.FC<{
+  beat: Beat;
+  scene: Scene | undefined;
+  lead: number;
+  fade: boolean;
+  /** The last scene holds; any other lets go of what it shows before the next comes in. */
+  last: boolean;
+}> = ({ beat, scene, lead, fade, last }) => {
   const t = useT();
   const look =
     scene?.kind === "case" && scene.drawn ? "paper" : (KIND_BG[scene?.kind ?? ""] ?? "glow");
@@ -876,6 +894,8 @@ const Beat: React.FC<{ beat: Beat; scene: Scene | undefined; lead: number; fade:
     end: c.end - beat.start + lead,
   }));
   const Draw = scene ? SCENES[scene.kind] : undefined;
+  // Gone within a quarter second of its last word, so two scenes' words never overlap.
+  const leaving = last ? 0 : ease(t, beat.end - beat.start + lead + 0.05, 0.2);
   return (
     <AbsoluteFill style={{ background: BG[look], opacity: fade ? ease(t, 0, 0.3) : 1 }}>
       <div
@@ -888,6 +908,7 @@ const Beat: React.FC<{ beat: Beat; scene: Scene | undefined; lead: number; fade:
           fontFamily: FONT,
           fontWeight: 800,
           color: dark ? "#fff" : INK,
+          opacity: 1 - leaving,
         }}
       >
         {Draw && scene ? <Draw s={scene} p={phases(chunks, 0.05)} /> : null}
