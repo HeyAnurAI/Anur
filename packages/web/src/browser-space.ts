@@ -9,6 +9,7 @@ import { buildSectionTree, normalizeDocPath } from "@anur/core";
 import type { FolderState } from "../../desktop/src/shared/ipc-contract.ts";
 import { PEEK_DOCS, peekDoc } from "../../desktop/src/main/folder/peek-doc.ts";
 import { nextBoxes, type Kept } from "./box-ids.ts";
+import { WELCOME_DOC, welcomeText } from "../../desktop/src/shared/welcome-doc.ts";
 
 /** The space's path: no folder on the Mac has it. */
 export const BROWSER_SPACE = "kept in this browser";
@@ -52,6 +53,8 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
   const docs = new Map<string, Doc>(Object.entries(kept.docs));
   const maps = new Map<string, DocMap>(Object.entries(kept.maps));
   const folders = new Set(kept.folders);
+  /** The welcome doc written into this space just now, opened first (`welcome` below). */
+  let welcomed: string | null = null;
 
   const state = (): FolderState => {
     const paths = [...docs.keys()].sort();
@@ -75,6 +78,7 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
       gitInCloud: false,
       offloaded: [],
       conflicts: [],
+      ...(welcomed ? { welcome: welcomed } : {}),
     };
   };
 
@@ -236,6 +240,13 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
   return {
     state,
     handlers,
+    /** An empty space starts on the welcome doc, without its drawing: drawings aren't kept here. */
+    welcome() {
+      if (docs.size > 0) return;
+      const at = now();
+      write(WELCOME_DOC, { text: welcomeText({ drawing: false }), created: at, changed: at });
+      welcomed = WELCOME_DOC;
+    },
     /** Its newest docs, as Open a space draws a space it rests on (space-peek.ts). */
     peek: () =>
       [...docs]

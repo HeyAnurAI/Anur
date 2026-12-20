@@ -83,6 +83,8 @@ export const FolderState = z.object({
   conflicts: z.array(
     z.object({ original: z.string(), copy: z.string(), service: z.enum(["icloud", "dropbox"]) }),
   ),
+  /** The welcome doc Anur just wrote into this new, empty space, to open first on its map. */
+  welcome: z.string().optional(),
 });
 export type FolderState = z.infer<typeof FolderState>;
 
