@@ -230,6 +230,7 @@ export function installBridge(
     // Markdown files, a folder opening on launch. The web answers as the Mac does with none.
     "app:whats-new": () => null,
     "app:dev-version": () => null,
+    "app:theme": () => null,
     "folder:opening": () => ({ name: null }),
     "opener:status": () => ({ can: false, isAnur: false, current: null, dismissed: true }),
     "opener:act": none,

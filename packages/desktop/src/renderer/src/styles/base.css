@@ -43,6 +43,18 @@ body,
   margin: 0;
 }
 
+/* Glass on the Mac (main.tsx): the docked chrome lets the window's sidebar material through.
+   Named surfaces only: what floats over the page (a peeking panel, menus) and the page keep paper. */
+html.glass {
+  --glass: light-dark(rgb(244 244 243 / 15%), rgb(22 22 22 / 15%));
+}
+
+html.glass body,
+html.glass .ribbon,
+html.glass .left-sidebar:not(.peek) :is(.left-outline, .left-bookmarks, .left-bookmarks-head) {
+  background: var(--glass);
+}
+
 body {
   background: var(--paper);
   color: var(--ink);
