@@ -20,7 +20,7 @@ import { anur } from "../bridge.ts";
 import { TERMINAL_EDIT, UNSAVED_EDIT } from "../../../shared/agents.ts";
 import { CloseIcon } from "../regions/Icons.tsx";
 import { NoticeBar } from "../regions/NoticeBar.tsx";
-import { Autosaver, type SaveStatus } from "./autosave.ts";
+import { Autosaver, type SaveStatus, SAVE_RETRY_EVENT } from "./autosave.ts";
 
 /** Every open page's saver: a run saves them first (saveOpenDocs). */
 const openSavers = new Set<Autosaver>();
@@ -1101,6 +1101,11 @@ export function Page({
       });
     };
     window.addEventListener("beforeunload", beforeUnload);
+    // The status Retry: a save that failed tries again now, not at the next keystroke.
+    const retry = () => {
+      if (saver?.failed) void saver.flush();
+    };
+    window.addEventListener(SAVE_RETRY_EVENT, retry);
     // Unsaved typing holds a quiet restart into an update until it's saved.
     const dropHold = holdsWork(() => !!saver?.dirty && !saver.holding);
     // Back where this tab left this doc: cursor, then the line at the top, once laid out.
@@ -1212,6 +1217,7 @@ export function Page({
       }
       loadMarksNow.current = () => undefined;
       window.removeEventListener("beforeunload", beforeUnload);
+      window.removeEventListener(SAVE_RETRY_EVENT, retry);
       dropHold();
       for (const off of asked) off();
       offPreviews();

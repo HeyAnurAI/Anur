@@ -10,6 +10,9 @@ import type { Response } from "../../../shared/ipc-contract.ts";
 
 export type SaveStatus = "saved" | "editing" | "saving" | "changed-outside" | "failed";
 
+/** The status Retry: each page whose last save failed tries again now. */
+export const SAVE_RETRY_EVENT = "anur:save-retry";
+
 export type AutosaveDeps = {
   save: (text: string, base: string) => Promise<Response<"doc:save">>;
   text: () => string;

@@ -104,26 +104,45 @@ button {
   color: var(--ink);
 }
 
-/* 6. Status bar. */
+/* 6. Status: a capsule floating at the page's bottom right, as Obsidian's. */
 .status-bar {
-  grid-area: status;
+  position: absolute;
+  right: calc(var(--status-right, 0px) + 12px);
+  bottom: 12px;
+  z-index: var(--z-toast);
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 0 14px;
-  border-top: 1px solid var(--rule);
+  gap: 14px;
+  max-width: 60%;
+  padding: 4px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sheet) 88%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 10px var(--scrim);
   font-size: 12px;
   color: var(--slate);
+}
+
+.status-bar:empty {
+  display: none;
+}
+
+/* On a map, a row up, beside the legend: the map's toolbar holds the bottom middle. */
+.shell:has(.center > .map, .center > .doc-tabs > .doc-tab.front > .map) .status-bar {
+  bottom: 54px;
+}
+
+/* A plugin's panel opens leftward from the capsule, which sits at the right. */
+.status-bar .plugin-panel {
+  right: 0;
+  left: auto;
 }
 
 .status-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.status-spacer {
-  flex: 1;
 }
 
 /* Plans running (Design - Several Plans): the count, amber where one needs you, and its list. */
