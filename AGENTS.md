@@ -82,8 +82,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 
 ## Plugins
 
-- Git and Linear live in their own repos (HeyAnurAI/git-plugin, linear-plugin) and build against `@anur/plugin-api` (HeyAnurAI/plugin-api). A change there is released from that repo (`pnpm release`), then its version is named in `plugins/external.json`. A change to the types a plugin uses (`packages/core/src/plugins/installable.ts`, `tracker.ts`) is published with `pnpm plugin-api:publish`; the major version is `RUNTIME_API`.
-- A change to a plugin still under `plugins/` bumps its `version` in `plugins/<id>/manifest.json`. `pnpm plugins:check` fails without the bump: the site keeps each version's file for good, so new code under an old version would be refused on people's Macs.
+- Plugins live in their own repos (HeyAnurAI/git-plugin, linear-plugin, video-plugin) and build against `@anur/plugin-api` (HeyAnurAI/plugin-api). A change there bumps `version` in its `manifest.json`, is released from that repo (`pnpm release`), then its version is named in `plugins/external.json`; `pnpm plugins:check` fails if a version's file changed. A change to what a plugin uses (`packages/core/src/plugins/installable.ts`, `tracker.ts`) is published with `pnpm plugin-api:publish`; the major version is `RUNTIME_API`.
 - `pnpm release` publishes plugins too, only those newer than the live feed. Publishing a plugin alone, between releases, is `pnpm plugins:publish`, from main.
 
 ## Brand

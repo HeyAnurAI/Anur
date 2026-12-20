@@ -1,13 +1,13 @@
 /**
- * Publishes what a downloaded plugin may use of Anur, its types only, as
- * `@anur/plugin-api` in HeyAnurAI/plugin-api (as Obsidian keeps obsidian-api).
+ * Publishes what a downloaded plugin may use of Anur, its types and the schemas
+ * Anur checks it against (for its tests), as `@anur/plugin-api` in HeyAnurAI/plugin-api (as Obsidian keeps obsidian-api).
  * Plugins in their own repos depend on it by tag:
  * "@anur/plugin-api": "github:HeyAnurAI/plugin-api#v5.1.0".
  *
  *   pnpm plugin-api:build <dir>   write the package into <dir>
  *   pnpm plugin-api:publish       commit, tag and push it when its types changed
  *
- * The major version is RUNTIME_API; any other change to the types bumps the minor.
+ * The major version is RUNTIME_API; any other change bumps the minor.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +25,15 @@ function runtimeApi() {
   return Number(m[1]);
 }
 
-/** Writes the types into `out`; returns their text, to tell whether they changed. */
+/** The package's code and types in `dir`, to tell whether they changed. */
+const contents = (dir) =>
+  readdirSync(dir)
+    .filter((f) => f.endsWith(".js") || f.endsWith(".d.ts"))
+    .sort()
+    .map((f) => readFileSync(path.join(dir, f), "utf8"))
+    .join("");
+
+/** Writes the package's code and types into `out`. */
 export function buildApi(out) {
   const work = mkdtempSync(path.join(tmpdir(), "plugin-api-"));
   const config = path.join(work, "tsconfig.json");
@@ -36,7 +44,7 @@ export function buildApi(out) {
       compilerOptions: {
         noEmit: false,
         declaration: true,
-        emitDeclarationOnly: true,
+        rewriteRelativeImportExtensions: true,
         outDir: path.join(work, "out"),
         rootDir: path.join(core, "src"),
         types: [],
@@ -46,18 +54,15 @@ export function buildApi(out) {
   );
   execFileSync(path.join(root, "node_modules/.bin/tsc"), ["-p", config], { stdio: "inherit" });
   const from = path.join(work, "out/plugins");
-  let text = "";
   for (const f of readdirSync(from).sort()) {
-    // A plain .js specifier finds the .d.ts beside it in any consumer.
+    // A .d.ts names the .js beside it, as any consumer resolves it.
     const d = readFileSync(path.join(from, f), "utf8").replace(
       /(from "\.\/[\w-]+)\.ts"/g,
       '$1.js"',
     );
-    writeFileSync(path.join(out, f === "plugin-api.d.ts" ? "index.d.ts" : f), d);
-    text += d;
+    writeFileSync(path.join(out, f.replace(/^plugin-api\./, "index.")), d);
   }
   rmSync(work, { recursive: true, force: true });
-  return text;
 }
 
 function packageJson(version) {
@@ -66,10 +71,10 @@ function packageJson(version) {
     {
       name: "@anur/plugin-api",
       version,
-      description: "What an Anur plugin may use of Anur: its types. Generated from Anur's core.",
+      description: "What an Anur plugin may use of Anur. Generated from Anur's core.",
       type: "module",
       types: "./index.d.ts",
-      exports: { ".": { types: "./index.d.ts" } },
+      exports: { ".": { types: "./index.d.ts", import: "./index.js" } },
       dependencies: { zod },
     },
     null,
@@ -79,7 +84,8 @@ function packageJson(version) {
 
 const README = `# @anur/plugin-api
 
-The types an Anur plugin builds against: its context, what it returns, its feed entry.
+The types an Anur plugin builds against (its context, what it returns, its feed entry), and the
+schemas Anur checks it with, such as \`PanelPieces\`, for its tests.
 Generated from Anur's core by \`pnpm plugin-api:publish\` in HeyAnurAI/Anur; never edit by hand.
 
 \`\`\`json
@@ -107,13 +113,11 @@ if (cmd === "build") {
   } catch {
     // An empty repo: the first version.
   }
-  const before = readdirSync(dir)
-    .filter((f) => f.endsWith(".d.ts"))
-    .sort()
-    .map((f) => readFileSync(path.join(dir, f), "utf8"))
-    .join("");
-  for (const f of readdirSync(dir)) if (f.endsWith(".d.ts")) rmSync(path.join(dir, f));
-  const after = buildApi(dir);
+  const before = contents(dir);
+  for (const f of readdirSync(dir))
+    if (f.endsWith(".js") || f.endsWith(".d.ts")) rmSync(path.join(dir, f));
+  buildApi(dir);
+  const after = contents(dir);
   const api = runtimeApi();
   const [major, minor] = was.version.split(".").map(Number);
   if (after === before && major === api) {
