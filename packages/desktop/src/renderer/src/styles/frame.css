@@ -647,6 +647,9 @@ body.resizing * {
   display: flex;
   align-items: center;
   flex: 0 1 180px;
+  /* The strip sizes itself from its tabs' widths, not their flex basis: without this each
+     tab took its 96 px minimum however much room the bar had. */
+  width: 180px;
   min-width: 96px;
   height: 30px;
   padding: 0 4px 0 10px;
