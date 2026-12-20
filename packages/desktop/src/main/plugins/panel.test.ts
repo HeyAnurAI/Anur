@@ -1,10 +1,11 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
+import { FolderPlugins, pluginRequests } from "./folder-plugins.ts";
 import { Plugins, type PanelView } from "./plugins.ts";
 
 const temp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
@@ -66,11 +67,13 @@ function feed() {
       plugins: [
         entry("clip", CLIP, {
           panel: { name: "Clip", icon: "video" },
+          personal: true,
           settings: [
             {
               type: "choice",
               key: "length",
               label: "Length",
+              panel: true,
               choices: [
                 { value: "15", label: "15 s" },
                 { value: "60", label: "1 min" },
@@ -80,7 +83,9 @@ function feed() {
             { type: "text", key: "file", label: "File", default: "" },
           ],
         }),
-        entry("plain", PLAIN, {}),
+        entry("plain", PLAIN, {
+          settings: [{ type: "toggle", key: "loud", label: "Loud", default: false }],
+        }),
       ],
     }),
   );
@@ -190,6 +195,39 @@ describe("a plugin's panel on the left", () => {
     const broken = await open({ ask: () => Promise.reject(new Error("gone")) });
     await broken.p.install("clip", broken.folder);
     expect(await broken.p.action(broken.folder, "clip", "ask")).toBe("no answer");
+  });
+
+  it("keeps a personal plugin's settings on this Mac, and its panel's settings out of Settings", async () => {
+    const { folder, p } = await open();
+    await p.install("clip", folder);
+    await p.install("plain", folder);
+    // Out of git from the start, and it can't be put back in.
+    expect(await p.keptOnMac(folder, "clip")).toBe(true);
+    expect(readFileSync(path.join(folder, ".anur/.gitignore"), "utf8")).toContain(
+      "plugins/clip.json",
+    );
+    await p.setKeptOnMac(folder, "clip", false);
+    expect(readFileSync(path.join(folder, ".anur/.gitignore"), "utf8")).toContain(
+      "plugins/clip.json",
+    );
+    // Any other plugin's settings go with the folder until the person says otherwise.
+    expect(await p.keptOnMac(folder, "plain")).toBe(false);
+    await p.setKeptOnMac(folder, "plain", true);
+    expect(await p.keptOnMac(folder, "plain")).toBe(true);
+    await p.setKeptOnMac(folder, "plain", false);
+    expect(await p.keptOnMac(folder, "plain")).toBe(false);
+    // Settings lists what the panel doesn't show, and says whose the settings are.
+    const requests = pluginRequests({
+      folderOf: () => ({ path: folder, mode: "writable" }) as never,
+      folderPlugins: new FolderPlugins(() => p),
+      plugins: () => p,
+    });
+    const { installed } = await requests["market:list"]({}, 1);
+    const listed = (id: string) => installed.find((x) => x.id === id);
+    expect(listed("clip")?.personal).toBe(true);
+    expect(listed("clip")?.settings.map((x) => x.key)).toEqual(["file"]);
+    expect(listed("plain")?.personal).toBe(false);
+    expect(listed("plain")?.settings.map((x) => x.key)).toEqual(["loud"]);
   });
 
   it("hands over only a file its panel shows now, of a kind it plays", async () => {

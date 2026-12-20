@@ -280,12 +280,14 @@ export class Plugins {
   }
 
   /** Whether a plugin's settings stay on this Mac rather than going with the folder. */
-  keptOnMac(folder: string, id: string): Promise<boolean> {
-    return keptOnMac(folder, id);
+  async keptOnMac(folder: string, id: string): Promise<boolean> {
+    return (await this.installed())[id]?.personal === true || keptOnMac(folder, id);
   }
 
-  setKeptOnMac(folder: string, id: string, onMac: boolean): Promise<void> {
-    return setKeptOnMac(folder, id, onMac);
+  /** A plugin whose settings are the person's own keeps them on this Mac whatever is asked. */
+  async setKeptOnMac(folder: string, id: string, onMac: boolean): Promise<void> {
+    const personal = (await this.installed())[id]?.personal === true;
+    await setKeptOnMac(folder, id, onMac || personal);
   }
 
   private async installFromFeed(id: string): Promise<Installed> {
@@ -332,6 +334,9 @@ export class Plugins {
       ...(this.d.subscribe ? { subscribe: this.d.subscribe } : {}),
     };
     this.panels.get(folder)?.delete(p.id);
+    // Its settings are the person's own: out of git before it can write one.
+    if (p.personal && !(await keptOnMac(folder, p.id)))
+      await setKeptOnMac(folder, p.id, true).catch(() => undefined);
     await this.runtime.start(folder, p, file, host);
     if (p.tracker) this.d.trackersChanged?.(folder);
     // Its icon shows on the ribbon from the start, whatever it has drawn yet.

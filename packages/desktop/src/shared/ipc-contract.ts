@@ -582,6 +582,8 @@ const MarketPlugin = z.object({
       choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
     }),
   ),
+  /** Its settings always stay on this Mac: Settings offers no choice about it. */
+  personal: z.boolean(),
   actions: z.array(z.object({ id: z.string(), label: z.string() })),
   openFrom: z.object({ label: z.string() }).nullable(),
   /** The task tracker it connects, such as Linear: Settings draws its account under it. */
