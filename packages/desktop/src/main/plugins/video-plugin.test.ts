@@ -146,6 +146,15 @@ describe("video script", () => {
     expect(!r.ok && r.problems.join(" ")).toMatch(/repeats the doc's own sentences/);
   });
 
+  it("takes a script a word or two over its length, and refuses one well over", () => {
+    // The fixture says 17 words. Asked for 16, it still makes a video; asked for 13, it doesn't.
+    expect(checkScript(script(), { text: "", seconds: 6.4 }).ok).toBe(true);
+    const far = checkScript(script(), { text: "", seconds: 5 });
+    expect(far.ok ? [] : far.problems).toEqual([
+      "The narration has 17 words; a 5 s video fits about 13.",
+    ]);
+  });
+
   it("refuses a beat with no scene, a scene with no beat, an unknown part or kind, and too many words", () => {
     const r = checkScript(
       script({

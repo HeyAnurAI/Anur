@@ -79,6 +79,8 @@ export function repeatedShare(narration: string, doc: string): number {
 
 /** The most words narration may have for a video of `seconds`. */
 export const wordsFor = (seconds: number) => Math.ceil(seconds * WORDS_PER_SECOND);
+/** The most it is refused at: a sixth over what it's asked for, so a word or two too many still makes a video. */
+export const wordsAllowed = (seconds: number) => Math.ceil(wordsFor(seconds) * 1.15);
 
 /**
  * Checks a proposed script against the doc it explains (its text, and the
@@ -176,7 +178,7 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
       `The narration repeats the doc's own sentences (${String(Math.round(share * 100))}% of it): explain what it means in new words.`,
     );
   const count = words(narration).length;
-  if (count > wordsFor(doc.seconds))
+  if (count > wordsAllowed(doc.seconds))
     problems.push(
       `The narration has ${String(count)} words; a ${String(doc.seconds)} s video fits about ${String(wordsFor(doc.seconds))}.`,
     );
