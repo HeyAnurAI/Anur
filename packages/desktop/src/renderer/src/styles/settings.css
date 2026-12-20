@@ -696,7 +696,7 @@ button.settings-attachment-path {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  z-index: 3;
+  z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
   min-width: 150px;
