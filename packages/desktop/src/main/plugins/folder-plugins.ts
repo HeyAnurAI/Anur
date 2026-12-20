@@ -185,13 +185,17 @@ export function pluginRequests(h: {
         name: p.name,
         what: p.what,
         version: p.version,
-        settings: p.settings.map((x) => ({
-          type: x.type,
-          key: x.key,
-          label: x.label,
-          ...(x.detail ? { detail: x.detail } : {}),
-          ...(x.type === "choice" ? { choices: x.choices } : {}),
-        })),
+        // A setting its panel shows isn't listed in Settings as well.
+        settings: p.settings
+          .filter((x) => !x.panel)
+          .map((x) => ({
+            type: x.type,
+            key: x.key,
+            label: x.label,
+            ...(x.detail ? { detail: x.detail } : {}),
+            ...(x.type === "choice" ? { choices: x.choices } : {}),
+          })),
+        personal: p.personal,
         actions: p.actions,
         openFrom: p.openFrom,
         tracker: p.tracker ? { name: p.tracker.name, place: p.tracker.place } : null,

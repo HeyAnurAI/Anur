@@ -1083,6 +1083,8 @@ function InstalledPlugin({
     setValues((v) => ({ ...v, [key]: value }));
     void anur.call("plugin:set-setting", { id: p.id, key, value });
   };
+  // Nothing to open for a plugin set wholly in its own panel, with settings that are the person's own.
+  const hasSettings = p.settings.length > 0 || p.actions.length > 0 || !p.personal;
   return (
     <div className="market-plugin">
       <Row
@@ -1103,7 +1105,7 @@ function InstalledPlugin({
         />
       </Row>
       <div className="market-plugin-links">
-        {on ? (
+        {on && hasSettings ? (
           <button
             type="button"
             className="think-more"
@@ -1180,19 +1182,21 @@ function InstalledPlugin({
               </Row>
             ),
           )}
-          <Row
-            title="Keep these settings on this Mac"
-            detail={`Off, they go with the folder in .anur/plugins/${p.id}.json, so teammates get them too.`}
-          >
-            <Switch
-              on={onMac}
-              label="Keep these settings on this Mac"
-              onChange={(v) => {
-                setOnMac(v);
-                void anur.call("plugin:keep-on-mac", { id: p.id, onMac: v });
-              }}
-            />
-          </Row>
+          {p.personal ? null : (
+            <Row
+              title="Keep these settings on this Mac"
+              detail={`Off, they go with the folder in .anur/plugins/${p.id}.json, so teammates get them too.`}
+            >
+              <Switch
+                on={onMac}
+                label="Keep these settings on this Mac"
+                onChange={(v) => {
+                  setOnMac(v);
+                  void anur.call("plugin:keep-on-mac", { id: p.id, onMac: v });
+                }}
+              />
+            </Row>
+          )}
           <div className="market-plugin-actions">
             {p.actions.map((a) => (
               <button

@@ -17,13 +17,17 @@ import type { TaskTracker } from "./tracker.ts";
  */
 export const RUNTIME_API = 4;
 
-/** A setting Anur draws for a plugin, per folder. */
+/**
+ * A setting Anur draws for a plugin, per folder. With `panel`, it is set in
+ * the plugin's panel only, and Settings doesn't list it a second time.
+ */
 export const PluginSetting = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("toggle"),
     key: z.string(),
     label: z.string(),
     detail: z.string().optional(),
+    panel: z.boolean().optional(),
     default: z.boolean(),
   }),
   z.object({
@@ -32,6 +36,7 @@ export const PluginSetting = z.discriminatedUnion("type", [
     label: z.string(),
     detail: z.string().optional(),
     choices: z.array(z.object({ value: z.string(), label: z.string() })).min(1),
+    panel: z.boolean().optional(),
     default: z.string(),
   }),
   z.object({
@@ -39,6 +44,7 @@ export const PluginSetting = z.discriminatedUnion("type", [
     key: z.string(),
     label: z.string(),
     detail: z.string().optional(),
+    panel: z.boolean().optional(),
     default: z.string(),
   }),
 ]);
@@ -135,6 +141,11 @@ export const FeedPlugin = z.object({
   file: z.string().regex(/^[\w.-]+\.mjs$/),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   settings: z.array(PluginSetting).default([]),
+  /**
+   * Its settings are the person's own, such as how they like a video: kept on
+   * this Mac, never with the folder, and never offered to teammates.
+   */
+  personal: z.boolean().default(false),
   /** Buttons in its settings, by the action they run. */
   actions: z.array(z.object({ id: z.string(), label: z.string() })).default([]),
   /** A way to open a folder from elsewhere, such as "Open from GitHub". */
