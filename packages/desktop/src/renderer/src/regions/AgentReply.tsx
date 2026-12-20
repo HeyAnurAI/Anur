@@ -21,7 +21,8 @@ export function Working({
   since,
   doing,
 }: {
-  agent: AgentId;
+  /** Null for an agent this app doesn't know: the line goes without its mark. */
+  agent: AgentId | null;
   since: number | null;
   doing: string | null;
 }) {
@@ -39,9 +40,11 @@ export function Working({
     secs < 60 ? `${String(secs)}s` : `${String(Math.floor(secs / 60))}m ${String(secs % 60)}s`;
   return (
     <div className="think-working" role="status">
-      <span className="think-working-mark">
-        <AgentMark agent={agent} />
-      </span>
+      {agent ? (
+        <span className="think-working-mark">
+          <AgentMark agent={agent} />
+        </span>
+      ) : null}
       <span className="think-working-what">{doing ?? "Thinking…"}</span>
       <span className="think-working-time">{took}</span>
     </div>

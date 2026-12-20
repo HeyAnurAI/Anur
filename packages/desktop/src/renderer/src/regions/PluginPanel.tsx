@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { readAgentPick } from "@anur/core";
-import type { AgentId } from "../../../shared/agents.ts";
+import { AGENT_IDS, type AgentId } from "../../../shared/agents.ts";
 import type { PluginPanelPiece, PluginPanelView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { AgentChoices, useAgentChoices, useAgentsReady, type Lay } from "./AgentChoices.tsx";
@@ -303,20 +303,15 @@ function Agent({
   );
 }
 
+/** The agent at work where a plugin puts it, as a chat shows it. */
+function AgentAtWork({ w }: { w: { agent: string; since: number; doing?: string | undefined } }) {
+  const agent = (AGENT_IDS as readonly string[]).includes(w.agent) ? (w.agent as AgentId) : null;
+  return <Working agent={agent} since={w.since} doing={w.doing ?? null} />;
+}
+
 /** One plugin's panel, in the files' place. */
 export function PluginPanel({ panel }: { panel: PluginPanelView }) {
   const [busy, setBusy] = useState(false);
-  // The agent at work, as a chat shows it: under the step it's for, else after the pieces.
-  const working = panel.working ? (
-    <Working
-      agent={panel.working.agent}
-      since={panel.working.since}
-      doing={panel.working.writing ? "Writing…" : null}
-    />
-  ) : null;
-  const stepNow = panel.pieces.some(
-    (p) => p.type === "steps" && p.steps.some((s) => s.state === "now"),
-  );
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     setNote(null);
@@ -420,8 +415,10 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
                           <span className="truncate">{s.label}</span>
                           {s.detail ? <span className="quiet">{s.detail}</span> : null}
                         </li>
-                        {s.state === "now" && working ? (
-                          <li className="plugin-side-working">{working}</li>
+                        {s.working ? (
+                          <li className="plugin-side-working">
+                            <AgentAtWork w={s.working} />
+                          </li>
                         ) : null}
                       </Fragment>
                     ))}
@@ -429,6 +426,12 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
                   {piece.progress !== undefined ? (
                     <progress className="plugin-side-progress" value={piece.progress} max={1} />
                   ) : null}
+                </div>
+              );
+            case "working":
+              return (
+                <div key={i} className="plugin-side-working">
+                  <AgentAtWork w={piece} />
                 </div>
               );
             case "media":
@@ -473,7 +476,6 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
               );
           }
         })}
-        {working && !stepNow ? <div className="plugin-side-working">{working}</div> : null}
         {note ? <p className="plugin-side-note">{note}</p> : null}
       </div>
     </aside>
