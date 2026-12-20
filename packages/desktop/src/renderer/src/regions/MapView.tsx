@@ -3254,6 +3254,49 @@ export function MapView({
     const busyIn = threads.some((t) => workingOnMap(t) && inBranch.has(t.section));
     const now = id && marks !== null && writable && !title ? (marks[id] ?? {}) : null;
     const extras = boxMenuExtras?.(b.index, id) ?? null;
+    // No line at either end, nor two in a row.
+    const tidyUp = (list: MenuEntry[]) =>
+      list.filter(
+        (x, i) =>
+          !("separator" in x) ||
+          (i > 0 && i < list.length - 1 && !("separator" in (list[i + 1] ?? {}))),
+      );
+    // The rarer commands sit under More, so the menu stays short; their keys still work.
+    const more = tidyUp([
+      ...(writable
+        ? [
+            ...(title ? [] : [{ id: "cut", label: "Cut", key: "CmdOrCtrl+X" }]),
+            { id: "copy", label: "Copy", key: "CmdOrCtrl+C" },
+            { id: "paste", label: "Paste", key: "CmdOrCtrl+V" },
+            { separator: true as const },
+            ...(drawings && !title ? [{ id: "sketch", label: "Add sketch" }] : []),
+          ]
+        : []),
+      ...(now
+        ? [
+            ...issueItems(now.issue, !!now.status),
+            // How a plan runs here (38.18): Together on a box with boxes under it.
+            ...(sec?.children.length
+              ? [{ id: "together", label: "⇉ Together", checked: !!now.together }]
+              : []),
+          ]
+        : []),
+      { separator: true as const },
+      ...(title || b.index === focus
+        ? []
+        : [{ id: "focus", label: "Focus on This Branch", key: "Alt+CmdOrCtrl+Down" }]),
+      ...(onOwnPage && writable && !title && sec?.headingRange && sec.children.length
+        ? [
+            {
+              id: "own-page",
+              label: busyIn ? "Move to Its Own Page (a chat is working)" : "Move to Its Own Page",
+              enabled: !busyIn,
+            },
+          ]
+        : []),
+      ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
+      ...(extras?.items ?? []),
+    ]);
     const items: MenuEntry[] = [
       // The same commands `/` lists on the box, first (Harshit, 2026-12-03).
       ...(canRunNamed && !title
@@ -3269,13 +3312,8 @@ export function MapView({
         : []),
       ...(writable
         ? [
-            ...(title ? [] : [{ id: "cut", label: "Cut", key: "CmdOrCtrl+X" }]),
-            { id: "copy", label: "Copy", key: "CmdOrCtrl+C" },
-            { id: "paste", label: "Paste", key: "CmdOrCtrl+V" },
-            { separator: true as const },
             { id: "rename", label: "Rename", key: "CmdOrCtrl+Enter" },
             { id: "describe", label: "Description", key: "CmdOrCtrl+I" },
-            ...(drawings && !title ? [{ id: "sketch", label: "Add sketch" }] : []),
             { id: "under", label: "Add under", key: "Tab" },
             ...(title ? [] : [{ id: "beside", label: "Add beside", key: "Enter" }]),
             { separator: true as const },
@@ -3291,43 +3329,18 @@ export function MapView({
               ? [{ id: "pick-due", label: "Due Date…", key: "CmdOrCtrl+Shift+D" }]
               : []),
             { separator: true as const },
-            ...issueItems(now.issue, !!now.status),
-            // How a plan runs here (38.18): Together on a box with boxes under it.
-            ...(sec?.children.length
-              ? [
-                  { separator: true as const },
-                  { id: "together", label: "⇉ Together", checked: !!now.together },
-                ]
-              : []),
           ]
         : []),
-      ...(title || b.index === focus
-        ? []
-        : [{ id: "focus", label: "Focus on This Branch", key: "Alt+CmdOrCtrl+Down" }]),
-      ...(onOwnPage && writable && !title && sec?.headingRange && sec.children.length
-        ? [
-            {
-              id: "own-page",
-              label: busyIn ? "Move to Its Own Page (a chat is working)" : "Move to Its Own Page",
-              enabled: !busyIn,
-            },
-          ]
-        : []),
+      // Out of a focused branch in one step, not under More.
       ...(focus === null
         ? []
         : [{ id: "whole", label: "Show Whole Map", key: "Alt+CmdOrCtrl+Up" }]),
-      ...(title || !copyLinks ? [] : [{ id: "copy-link", label: "Copy link" }]),
-      ...(extras?.items ?? []),
+      ...(more.length ? [{ label: "More", submenu: more }] : []),
       ...(writable && !title
         ? [{ separator: true as const }, { id: "delete", label: "Delete", key: "Backspace" }]
         : []),
     ];
-    // No line at either end, nor two in a row.
-    const tidy = items.filter(
-      (x, i) =>
-        !("separator" in x) ||
-        (i > 0 && i < items.length - 1 && !("separator" in (items[i + 1] ?? {}))),
-    );
+    const tidy = tidyUp(items);
     void anur.call("menu:popup", { items: tidy }).then(({ id: picked }) => {
       if (!picked) return;
       const run = commandsFor("").find((r) => picked === `run:${r}`);
