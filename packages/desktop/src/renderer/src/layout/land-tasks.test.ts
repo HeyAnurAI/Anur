@@ -50,6 +50,12 @@ describe("which tasks the page lands (2026-12-11)", () => {
     expect(got).toHaveLength(1);
   });
 
+  it("never lands again a task this page put in while the chat's view lags (web, 2026-12-19)", () => {
+    const tries = new Map<string, number>();
+    // Both landed here; Connect's view has counted only the first so far.
+    expect(setsToLand([chat([set({ added: ["a"] })])], tries, new Set(["a", "b"]))).toEqual([]);
+  });
+
   it("tries a set again while it isn't in, and stops after three tries", () => {
     const tries = new Map<string, number>();
     const views = [chat([set()])];
