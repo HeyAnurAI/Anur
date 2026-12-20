@@ -8,9 +8,9 @@ import {
   namesFixed,
   remoteEngine,
   ReplyFeed,
+  type ConversationEvent,
   type ConversationState,
   type EngineCall,
-  type Measures,
   type ReplyEvent,
 } from "@heyanurai/voice";
 import tapUrl from "@heyanurai/voice/tap.worklet.js?url&no-inline";
@@ -71,18 +71,36 @@ const appWide = (call: ActionCall) =>
   // Execute on a task is always a run, started here: not left to whether the agent delegates.
   (call.id === "box.execute" && runsAsTask(call.targets, seenNow()));
 
-/** The usage event each of the conversation's measures is. */
-const EVENTS = {
-  started: "voice.started",
-  ended: "voice.ended",
-  hear: "perf.hear",
-  turn: "perf.voice_turn",
-} as const;
+const defined = (o: Record<string, number | undefined>) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Record<
+    string,
+    number
+  >;
+
+/** The conversation's events that are usage events, named as PostHog has them. */
+function measured(e: ConversationEvent) {
+  if (e.kind === "started") track("voice.started", {});
+  else if (e.kind === "ended") track("voice.ended", { ms: e.ms, turns: e.turns });
+  else if (e.kind === "hearing") track("perf.hear", { ms: e.ms, audio_ms: e.audioMs });
+  else if (e.kind === "turn")
+    track("perf.voice_turn", {
+      ms: e.ms,
+      asked: e.asked,
+      ...defined({
+        pause_ms: e.pauseMs,
+        hear_ms: e.hearMs,
+        to_agent_ms: e.toAgentMs,
+        agent_ms: e.agentMs,
+        first_words_ms: e.firstWordsMs,
+        voice_ms: e.voiceMs,
+      }),
+    });
+}
 
 const MUTED = "anur.voice.muted";
 
 /** The engine's calls, as main answers them (`voice:*`). */
-const call: EngineCall = (name, args) => anur.call(`voice:${name}`, args as never);
+const call: EngineCall = (name, args) => anur.call(`voice:${name}` as never, args as never);
 const engine = remoteEngine(call);
 
 /**
@@ -153,15 +171,11 @@ export class VoiceSession {
           heard,
           seenNow().boxes.map((x) => x.name),
         ),
-      // Something new was asked for: the camera follows again, though the map was moved by hand.
-      onHeard: () => {
-        camera().resume();
-      },
-      onIdle: () => {
-        host.working([]);
-      },
-      onMeasure: <K extends keyof Measures>(name: K, data: Measures[K]) => {
-        track(EVENTS[name], data as never);
+      onEvent: (e) => {
+        // Something new was asked for: the camera follows again, though the map was moved by hand.
+        if (e.kind === "heard" && !e.command) camera().resume();
+        if (e.kind === "idle") host.working([]);
+        measured(e);
       },
       name: "Anur",
       muted: localStorage.getItem(MUTED) === "1",

@@ -3,14 +3,15 @@ import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
 import { voiceTold } from "../shared/voice-ask.ts";
 import {
+  appleSpeech,
   engineCalls,
-  MOONSHINE_DIR,
+  firstOf,
   moonshine,
   parakeet,
   phonon,
-  preferApple,
   silero,
   VoiceEngine,
+  type EngineStatus,
 } from "@heyanurai/voice/node";
 import { sharedVoiceDir } from "./voice/voice-dir.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
@@ -370,6 +371,14 @@ let voice: VoiceEngine | null = null;
 let pickedVoice: string | undefined;
 /** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-stdio.ts). */
 const voiceOf = engineCalls(() => voice);
+/** The engine's status as Anur's pages read it: each part's state at the top. */
+const voiceNow = (s: EngineStatus) => ({
+  hear: s.parts.hear,
+  speak: s.parts.speak,
+  turn: s.parts.hearTurn,
+  on: s.on,
+  progress: s.progress,
+});
 /** Ends the startup profile, which must not be running while voice's models are (startup-profile.ts). */
 let endStartupProfile: () => void = () => undefined;
 /** What each voice chat was last told of the map: told again only when it changes (shared/voice-ask.ts). */
@@ -2229,7 +2238,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return Promise.resolve({});
   },
   "voice:status": async () => {
-    const now = await voiceOf.status();
+    const now = voiceNow(await voiceOf.status());
     // Switched on in Settings counts as on from launch, though its files are only looked for a
     // few seconds in: told "off" meanwhile, the page's voice buttons stayed faint until Settings
     // was opened again. Told "on and not ready", it asks again until it is.
@@ -2248,7 +2257,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
   },
   "voice:set": async ({ on }) => {
     await appSettings.set({ voice: on });
-    return voiceOf.set({ on });
+    return voiceNow(await voiceOf.set({ on }));
   },
   "voice:hear": (r) => {
     endStartupProfile();
@@ -3780,10 +3789,12 @@ void app.whenReady().then(async () => {
       ? path.join(app.getPath("userData"), "voice")
       : sharedVoiceDir(app.getPath("appData")),
     // macOS 26 and later hear the captions with their own model; Moonshine elsewhere (Windows).
-    hear: preferApple(appleHear, moonshine(meaningAt.onnx), MOONSHINE_DIR),
-    hearTurn: parakeet(meaningAt.onnx),
+    hear: appleHear
+      ? firstOf([appleSpeech({ program: appleHear }), moonshine({ runtime: meaningAt.onnx })])
+      : moonshine({ runtime: meaningAt.onnx }),
+    hearTurn: parakeet({ runtime: meaningAt.onnx }),
     speak: phonon(),
-    detect: silero(meaningAt.onnx),
+    detect: silero({ runtime: meaningAt.onnx }),
     app: isRelease ? "anur" : "anur-dev",
   });
   // Switched on in Settings → Voice; its files come a little after launch if any are missing.
@@ -3874,7 +3885,7 @@ void app.whenReady().then(async () => {
         if (folders.current(id)?.path === f) send(win, "plugin:panel", { plugin, panel });
     },
     voice: {
-      ready: () => Promise.resolve(voice?.status().speak === "ready"),
+      ready: async () => (await voice?.status())?.parts.speak === "ready",
       speak: async (text) => {
         const { wav } = await voiceOf.speak({ text, voice: pickedVoice });
         return wav ? Buffer.from(wav, "base64") : null;

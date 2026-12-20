@@ -50,17 +50,18 @@ function printPage(html: string): boolean {
   return true;
 }
 
-/** Voice mode's state as Anur Connect says it; off and missing without one that can. */
+/**
+ * Voice mode's state as Anur Connect says it; off and missing without one that can. Connect
+ * from @heyanurai/voice 0.2.0 puts the parts under `parts`, an older one at the top.
+ */
 function voiceNow(got: unknown) {
-  const g = (got ?? {}) as Partial<Record<"hear" | "speak" | "turn", string>> & {
-    on?: unknown;
-    progress?: unknown;
-  };
+  type Parts = Partial<Record<"hear" | "speak" | "turn" | "hearTurn", string>>;
+  const g = (got ?? {}) as Parts & { parts?: Parts; on?: unknown; progress?: unknown };
   const part = (p: string | undefined) => (p === "ready" || p === "getting" ? p : "none");
   return {
-    hear: part(g.hear),
-    speak: part(g.speak),
-    turn: part(g.turn),
+    hear: part(g.parts?.hear ?? g.hear),
+    speak: part(g.parts?.speak ?? g.speak),
+    turn: part(g.parts?.hearTurn ?? g.turn),
     on: g.on === true,
     progress: typeof g.progress === "number" ? g.progress : null,
   };
