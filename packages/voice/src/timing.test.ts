@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TurnTiming } from "./voice-timing.ts";
+import { TurnTiming } from "./timing.ts";
 
 describe("where a voice turn's time went", () => {
   it("says each stage of a turn the agent answered", () => {

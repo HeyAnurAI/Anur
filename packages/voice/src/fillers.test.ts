@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILLERS, faster, fillerShown, fillerSpeed, nextFiller } from "./voice-fillers.ts";
+import { FILLERS, faster, fillerShown, fillerSpeed, nextFiller } from "./fillers.ts";
 
 describe("what Anur says while an answer takes a moment", () => {
   it("never says the same one twice running", () => {
@@ -22,8 +22,8 @@ describe("what Anur says while an answer takes a moment", () => {
   });
 
   it("shows its words in the bar without the full stop", () => {
-    expect(fillerShown(FILLERS.indexOf("One sec."))).toBe("One sec");
-    expect(fillerShown(99)).toBe("Checking");
+    expect(fillerShown("One sec.")).toBe("One sec");
+    expect(fillerShown("Checking.")).toBe("Checking");
   });
 
   it("says nothing that is heard as yes", () => {
@@ -31,8 +31,8 @@ describe("what Anur says while an answer takes a moment", () => {
   });
 
   it('says "Hmm" quicker, at the same pitch', () => {
-    expect(fillerSpeed(FILLERS.indexOf("Hmm."))).toBeGreaterThan(1);
-    expect(fillerSpeed(FILLERS.indexOf("One sec."))).toBe(1);
+    expect(fillerSpeed("Hmm.")).toBeGreaterThan(1);
+    expect(fillerSpeed("One sec.")).toBe(1);
     const tone = Float32Array.from({ length: 16_000 }, (_, i) =>
       Math.sin((2 * Math.PI * 200 * i) / 16_000),
     );

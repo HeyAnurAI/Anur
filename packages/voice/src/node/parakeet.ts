@@ -3,9 +3,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type * as Ort from "onnxruntime-node";
 import { fetchTo, has } from "./fetch-to.ts";
-import { spoken } from "./hear-moonshine.ts";
+import { spoken } from "./moonshine.ts";
 import type { HearingPart } from "./parts.ts";
-import { TURN_DIR, TURN_FILES, TURN_FROM } from "./voice-files.ts";
+import { TURN_DIR, TURN_FILES, TURN_FROM } from "./files.ts";
 
 const RATE = 16_000;
 const N_FFT = 512;
@@ -226,21 +226,22 @@ export function parakeet(onnx: string): HearingPart {
   const at = (dir: string) => path.join(dir, TURN_DIR);
   return {
     name: "parakeet-tdt-0.6b-v3",
-    ready: async (dir, fetching, stop) => {
+    bytes: 670_000_000,
+    ready: async ({ dir, fetching, signal }) => {
       const missing = [];
       for (const f of TURN_FILES) if (!(await has(path.join(at(dir), f.name)))) missing.push(f);
       if (missing.length) fetching();
       for (const f of missing)
-        await fetchTo(TURN_FROM + f.name, path.join(at(dir), f.name), f.sha256, stop);
+        await fetchTo(TURN_FROM + f.name, path.join(at(dir), f.name), f.sha256, signal);
     },
-    warm: async (dir) => {
+    warm: async ({ dir }) => {
       loaded ??= load(at(dir), onnx);
       // A second of nothing, heard once: the first run is the slow one.
       await (
         await loaded
       )(new Float32Array(RATE));
     },
-    hear: async (dir, pcm, soFar) => {
+    hear: async (pcm, { dir, soFar }) => {
       // Given only quiet, a model makes words up: nothing said is nothing heard.
       if (spoken(pcm).length < RATE / 5) return "";
       loaded ??= load(at(dir), onnx);

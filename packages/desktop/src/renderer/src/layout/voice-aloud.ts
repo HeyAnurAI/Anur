@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { anur } from "../bridge.ts";
 import { loadVoice } from "../regions/voice-pref.ts";
-import { sentencesIn, spokenText } from "./voice-session.ts";
+import { sentencesIn, spokenText } from "@anur/voice";
 
 /** Which reply is being read, by the key its button gave; null when none is. */
 let now: string | null = null;

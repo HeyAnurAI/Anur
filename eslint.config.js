@@ -97,6 +97,24 @@ export default defineConfig(
     },
   },
   {
+    // Voice's page side runs in any browser: Node is only under src/node.
+    files: ["packages/voice/src/**/*.ts"],
+    ignores: ["packages/voice/src/node/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["fs", "path", "child_process", "os", "crypto", "stream", "readline"].map(
+            (name) => ({ name, message: "voice's page side has no Node; put this in src/node." }),
+          ),
+          patterns: [
+            { group: ["node:*"], message: "voice's page side has no Node; put this in src/node." },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["**/*.js", "**/*.mjs"],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: globals.node },

@@ -1,8 +1,8 @@
 import path from "node:path";
 import { fetchTo, has } from "./fetch-to.ts";
-import { loadHearer, type Hearer } from "./hear.ts";
+import { loadHearer, type Hearer } from "./moonshine-model.ts";
 import type { HearingPart } from "./parts.ts";
-import { HEAR_FILES, HEAR_FROM } from "./voice-files.ts";
+import { HEAR_FILES, HEAR_FROM } from "./files.ts";
 
 /**
  * Moonshine base (63 MB, MIT), on the ONNX runtime the app already has. It
@@ -16,19 +16,21 @@ export function moonshine(onnx: string): HearingPart {
   const at = (dir: string) => path.join(dir, MOONSHINE_DIR);
   return {
     name: "moonshine-base",
-    ready: async (dir, fetching, stop) => {
+    bytes: 63_000_000,
+    ready: async ({ dir, fetching, signal }) => {
       const missing: string[] = [];
       for (const f of HEAR_FILES) if (!(await has(path.join(at(dir), f)))) missing.push(f);
       if (missing.length) fetching();
-      for (const f of missing) await fetchTo(HEAR_FROM + f, path.join(at(dir), f), undefined, stop);
+      for (const f of missing)
+        await fetchTo(HEAR_FROM + f, path.join(at(dir), f), undefined, signal);
     },
-    warm: async (dir) => {
+    warm: async ({ dir }) => {
       loaded ??= loadHearer(at(dir), onnx);
       await (
         await loaded
       )(new Float32Array(16_000));
     },
-    hear: async (dir, pcm, soFar) => {
+    hear: async (pcm, { dir, soFar }) => {
       loaded ??= loadHearer(at(dir), onnx);
       // Moonshine hears speech, not the quiet around it: given silence at either end it says nothing.
       const words = await (await loaded)(spoken(pcm));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localCommand } from "./voice-local.ts";
+import { localCommand } from "./local.ts";
 
 describe("what is said to the voice session itself", () => {
   it("reads the ways out and the ways back, with the small words around them", () => {
@@ -26,5 +26,11 @@ describe("what is said to the voice session itself", () => {
     expect(localCommand("Say goodbye to the old pricing")).toBeNull();
     expect(localCommand("")).toBeNull();
     expect(localCommand("Okay.")).toBeNull();
+  });
+
+  it("takes the assistant's name around a command, only when it has one", () => {
+    expect(localCommand("Okay Anur, never mind", "Anur")).toBe("quiet");
+    expect(localCommand("Goodbye, Anur.", "Anur")).toBe("end");
+    expect(localCommand("Okay Anur, never mind")).toBeNull();
   });
 });

@@ -31,7 +31,7 @@ export function appleSpeech(program: string): HearingPart {
       else w.ok(m.text ?? "");
     });
     c.on("exit", () => {
-      for (const w of waiting.values()) w.fail(new Error("anur-hear stopped."));
+      for (const w of waiting.values()) w.fail(new Error("apple-hear stopped."));
       waiting.clear();
     });
     // Voice mode outlives no one: Anur quitting takes it with it.
@@ -41,18 +41,25 @@ export function appleSpeech(program: string): HearingPart {
   };
   return {
     name: "apple-speech",
-    ready: (_dir, fetching, stop) =>
+    // macOS fetches its own model, outside the voice folder.
+    bytes: 0,
+    ready: ({ fetching, signal }) =>
       new Promise<void>((ok, fail) => {
         // The system's English model, fetched once by macOS if it isn't on this Mac yet.
-        const c = execFile(program, ["--ready"], { timeout: 15 * 60_000, signal: stop }, (e) => {
-          if (e) fail(new Error(e.message));
-          else ok();
-        });
+        const c = execFile(
+          program,
+          ["--ready"],
+          { timeout: 15 * 60_000, ...(signal ? { signal } : {}) },
+          (e) => {
+            if (e) fail(new Error(e.message));
+            else ok();
+          },
+        );
         c.stdout?.once("data", () => {
           fetching();
         });
       }),
-    hear: async (_dir, pcm, soFar) => {
+    hear: async (pcm, { soFar }) => {
       const id = String(++next);
       const words = await new Promise<string>((ok, fail) => {
         waiting.set(id, { ok, fail });
@@ -86,22 +93,26 @@ export function preferApple(
     get name() {
       return part().name;
     },
-    ready: async (dir, fetching, stop) => {
+    get bytes() {
+      return part().bytes ?? 0;
+    },
+    ready: async (context) => {
+      const { dir, signal } = context;
       if (apple)
         try {
-          await apple.ready(dir, fetching, stop);
+          await apple.ready(context);
           chosen = apple;
           await rm(path.join(dir, fallbackDir), { recursive: true, force: true });
           return;
         } catch (e) {
-          if (stop?.aborted) throw e;
+          if (signal?.aborted) throw e;
         }
       chosen = fallback;
-      await fallback.ready(dir, fetching, stop);
+      await fallback.ready(context);
     },
-    hear: (dir, pcm, soFar) => part().hear(dir, pcm, soFar),
-    warm: async (dir) => {
-      await part().warm?.(dir);
+    hear: (pcm, context) => part().hear(pcm, context),
+    warm: async (context) => {
+      await part().warm?.(context);
     },
   };
 }

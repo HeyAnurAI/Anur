@@ -13,6 +13,7 @@ const PROJECTS = [
   "packages/core",
   "packages/system",
   "packages/services",
+  "packages/voice",
   "packages/desktop",
   "packages/helper",
   "packages/web",

@@ -1470,7 +1470,7 @@ export const ipcContract = {
     request: z
       .object({
         text: z.string().max(600),
-        /** One of shared/voices.ts by name; the default when left out or unknown. */
+        /** One of @anur/voice's VOICES by name; the default when left out or unknown. */
         voice: z.string().max(40).optional(),
       })
       .strict(),

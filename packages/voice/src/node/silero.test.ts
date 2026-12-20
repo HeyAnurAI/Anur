@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasSpeech } from "./speech.ts";
+import { hasSpeech } from "./silero.ts";
 
 describe("whether sound is a voice", () => {
   it("takes a short word as speech, and a click or a murmur as none", () => {

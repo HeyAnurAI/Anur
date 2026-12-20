@@ -1,13 +1,13 @@
 /**
- * What Anur says when an answer is taking a moment, so the wait isn't silence
- * (docs/patterns.md, Voice). Several, said in turn: one word after every
+ * What is said when an answer is taking a moment, so the wait isn't silence: the
+ * default, which a conversation can change or turn off (`fillers`). Several, said in turn: one word after every
  * question wears. Each is neutral: it promises an answer and is not one, which
  * rules out "uh-huh" and "mm-hm", heard as yes (Harshit, 2026-12-10).
  */
 export const FILLERS = ["Hmm.", "One sec.", "Let me look.", "Checking.", "Let me check."] as const;
 
-/** A filler as the bar shows it: its words, without the full stop. */
-export const fillerShown = (i: number): string => (FILLERS[i] ?? "Checking.").replace(/\.$/, "");
+/** A filler as it is shown: its words, without the full stop. */
+export const fillerShown = (text: string): string => text.replace(/\.$/, "");
 
 /**
  * Which to say next: any but the one said last, so the same words never come twice running.
@@ -24,7 +24,7 @@ export function nextFiller(
 }
 
 /** The voice draws "Hmm." out into "hmmmm": it is played this much faster (Harshit, 2026-12-16). */
-export const fillerSpeed = (i: number): number => (FILLERS[i] === "Hmm." ? 1.35 : 1);
+export const fillerSpeed = (text: string): number => (text === "Hmm." ? 1.35 : 1);
 
 /**
  * The same sound, `speed` times faster at the same pitch: short overlapping pieces, each taken

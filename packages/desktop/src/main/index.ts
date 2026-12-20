@@ -2,13 +2,17 @@
 import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
 import { voiceTold } from "../shared/voice-ask.ts";
-import { MOONSHINE_DIR, moonshine } from "./voice/hear-moonshine.ts";
-import { preferApple } from "./voice/hear-apple.ts";
-import { parakeet } from "./voice/hear-parakeet.ts";
-import { silero } from "./voice/speech.ts";
-import { phonon } from "./voice/speak-phonon.ts";
-import { sharedVoiceDir, Voice } from "./voice/voice.ts";
-import { voiceCalls } from "./voice/voice-calls.ts";
+import {
+  engineCalls,
+  MOONSHINE_DIR,
+  moonshine,
+  parakeet,
+  phonon,
+  preferApple,
+  silero,
+  VoiceEngine,
+} from "@anur/voice/node";
+import { sharedVoiceDir } from "./voice/voice-dir.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
 import { DEFAULT_FLAGS } from "../shared/features.ts";
 import "./threadpool.ts";
@@ -361,11 +365,11 @@ function askAction(win: BrowserWindow, call: ActionCall): Promise<ActionDone> {
   }, call);
 }
 /** Voice mode: hearing and speaking, their models fetched behind the app. */
-let voice: Voice | null = null;
+let voice: VoiceEngine | null = null;
 /** The voice picked in Settings → Voice, as the page last told it: plugins speak in it too. */
 let pickedVoice: string | undefined;
-/** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-calls.ts). */
-const voiceOf = voiceCalls(() => voice);
+/** Voice mode's calls, as Anur Connect answers the web map's too (voice/voice-stdio.ts). */
+const voiceOf = engineCalls(() => voice);
 /** Ends the startup profile, which must not be running while voice's models are (startup-profile.ts). */
 let endStartupProfile: () => void = () => undefined;
 /** What each voice chat was last told of the map: told again only when it changes (shared/voice-ask.ts). */
@@ -3769,17 +3773,19 @@ void app.whenReady().then(async () => {
       (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
     callback(own && (mic || permission === "fullscreen"));
   });
-  // Which model hears and which speaks is said here, and nowhere else (main/voice/parts.ts).
-  voice = new Voice(
+  // Which model hears and which speaks is said here, and nowhere else (@anur/voice's parts).
+  voice = new VoiceEngine({
     // One folder for Anur, Anur Dev and Anur Connect, so voice's files are fetched once; a check run's own.
-    isCheck ? path.join(app.getPath("userData"), "voice") : sharedVoiceDir(app.getPath("appData")),
+    dir: isCheck
+      ? path.join(app.getPath("userData"), "voice")
+      : sharedVoiceDir(app.getPath("appData")),
     // macOS 26 and later hear the captions with their own model; Moonshine elsewhere (Windows).
-    preferApple(appleHear, moonshine(meaningAt.onnx), MOONSHINE_DIR),
-    parakeet(meaningAt.onnx),
-    phonon(),
-    silero(meaningAt.onnx),
-    isRelease ? "anur" : "anur-dev",
-  );
+    hear: preferApple(appleHear, moonshine(meaningAt.onnx), MOONSHINE_DIR),
+    hearTurn: parakeet(meaningAt.onnx),
+    speak: phonon(),
+    detect: silero(meaningAt.onnx),
+    app: isRelease ? "anur" : "anur-dev",
+  });
   // Switched on in Settings → Voice; its files come a little after launch if any are missing.
   const voiceOn = isCheck ? process.env.ANUR_VOICE === "1" : appSettings.get().voice;
   if (voiceOn) setTimeout(() => void voice?.setOn(true), isCheck ? 0 : 8000);
