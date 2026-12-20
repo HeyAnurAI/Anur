@@ -68,7 +68,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
 - `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, bug reports and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
-- `packages/voice` (`@heyanurai/voice`): voice conversations as a library, with no Anur in it, to be published for anyone (Harshit, 2026-12-20). The page side (`Conversation`, the turn-taking loop) runs in any browser; `src/node` has the engine and the model parts. Anur's voice mode is its first user, through `layout/voice-session.ts`. Its options and calls are a public interface: add an option, never a positional argument, and change what is there only with a reason worth breaking its users for.
+- Voice mode runs on `@heyanurai/voice`, a public library in its own repo (HeyAnurAI/voice, Harshit, 2026-12-20): the conversation loop, the engine and the models, with no Anur in them. Anur gives it the map, chats and camera in `layout/voice-session.ts`, and picks the models in `main/index.ts` and `main/voice/voice-stdio.ts`. A change to voice itself is made there and released (`pnpm release`), then its version is raised here. Its options and calls are a public interface: add an option, never a positional argument, and change what is there only with a reason worth breaking its users for.
 - A new package is split out only when something else consumes it.
 
 ## Rules the design fixes
