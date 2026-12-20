@@ -237,8 +237,11 @@ export function openFromOutside(t: Tabs, path: string): Tabs {
 
 /** One of the rail's space views: its tab if one is open, else a new one. */
 export function showView(t: Tabs, path: SpaceView): Tabs {
-  const there = t.tabs.find((x) => docOf(x) === path);
-  return there ? select(t, there.id) : newTab(t, path);
+  // One tab for the three: the rail switches it in place, as a sidebar does, never a new tab each.
+  const there = t.tabs.find((x) => isSpaceView(docOf(x)));
+  if (!there) return newTab(t, path);
+  const shown = select(t, there.id);
+  return docOf(there) === path ? shown : replaceCurrent(shown, path);
 }
 
 /** Show a tab; a folded group it is in unfolds. */

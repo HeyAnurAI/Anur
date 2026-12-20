@@ -61,7 +61,13 @@ import type { Move } from "./layout/file-history.ts";
 import { ImageView } from "./regions/ImageView.tsx";
 import { SystemView } from "./regions/SystemView.tsx";
 import { TaskView } from "./regions/TaskView.tsx";
-import { ChatsView, DecisionsView, MyTasksView, useOpenTaskCount } from "./regions/SpaceViews.tsx";
+import {
+  ChatsView,
+  DecisionsView,
+  MyTasksView,
+  forgetSpaceViews,
+  useOpenTaskCount,
+} from "./regions/SpaceViews.tsx";
 import {
   CHATS_TAB,
   DECISIONS_TAB,
@@ -618,6 +624,10 @@ export function App() {
       window.clearTimeout(t);
     };
   }, [hasDrawings]);
+  // Another folder: the space views' remembered lists were the last one's.
+  useEffect(() => {
+    forgetSpaceViews();
+  }, [folderPath]);
   // Remembered on this Mac per folder: the palette ranks these docs higher.
   useEffect(() => {
     if (!folderPath) return;
