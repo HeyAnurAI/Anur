@@ -14,7 +14,7 @@ import type { SectionTree } from "@anur/core";
 import type { AgentRow, AgentStatus, FolderState } from "../../../shared/ipc-contract.ts";
 import { AGENTS, type AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
-import { AgentMark } from "./AgentMark.tsx";
+import { AGENT_SHORT, AgentMark } from "./AgentMark.tsx";
 import { setPanelFace, usePanelFace, type PanelFace } from "../layout/panel-face.ts";
 import { FileTree, type FileActions, type MakeRequest } from "./FileTree.tsx";
 import { PanelIcon } from "./PluginPanel.tsx";
@@ -1040,6 +1040,7 @@ export function RightRail({
   faces?: readonly Exclude<PanelFace, "chat">[];
 }) {
   const agent = useShownAgent();
+  const chatName = agent ? AGENT_SHORT[agent] : "Chat";
   const picked = usePanelFace();
   // A plan waits on the person: the agent's icon says so, whatever the panel shows (frame 3).
   const needsYou = usePlanSays().some((p) => p.needsYou && !p.ended);
@@ -1107,15 +1108,10 @@ export function RightRail({
           hoverFace("chat");
         }}
         type="button"
-        aria-label={
-          open && face === "chat" ? "Hide the section panel" : "Keep the section panel open"
-        }
+        // Named for the agent it opens, as Style and View are: a click again hides it, as Files does.
+        aria-label={open && face === "chat" ? `Hide ${chatName}` : chatName}
         aria-pressed={open && face === "chat"}
-        title={keyLabel(
-          open && face === "chat"
-            ? "Hide the section panel (⌥⌘\\)"
-            : "Keep the section panel open (⌥⌘\\)",
-        )}
+        title={keyLabel(open && face === "chat" ? `Hide ${chatName} (⌥⌘\\)` : `${chatName} (⌥⌘\\)`)}
         onClick={() => {
           pick("chat");
         }}
