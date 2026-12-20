@@ -82,7 +82,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
 
 ## Plugins
 
-- Plugins live in their own repos (HeyAnurAI/git-plugin, linear-plugin, video-plugin) and build against `@anur/plugin-api` (HeyAnurAI/plugin-api). A change there bumps `version` in its `manifest.json`, is released from that repo (`pnpm release`), then its version is named in HeyAnurAI/plugin-feed's `plugins.json`, whose `pnpm release` signs and publishes it. A change to what a plugin uses (`packages/core/src/plugins/installable.ts`, `tracker.ts`) is published with `pnpm plugin-api:publish`; the major version is `RUNTIME_API`.
+- Plugins live in their own public repos (HeyAnurAI/git-plugin, linear-plugin, video-plugin); a new one starts from HeyAnurAI/plugin-template. Each builds against `@anur/plugin-api` (HeyAnurAI/plugin-api) and builds and releases with `@anur/plugin-tools` (HeyAnurAI/plugin-tools). A change bumps `version` in its `manifest.json`; on the merge to main, GitHub Actions tests it and makes its GitHub release. To ship it, its version is named in HeyAnurAI/plugin-feed's `plugins.json` (private), whose `pnpm release` signs and publishes it from your Mac. A change to what a plugin uses (`packages/core/src/plugins/installable.ts`, `tracker.ts`) is published with `pnpm plugin-api:publish`; the major version is `RUNTIME_API`.
 
 ## Brand
 
