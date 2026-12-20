@@ -34,7 +34,8 @@ import { inICloud } from "../folder/icloud.ts";
 
 /** A panel's piece as a window draws it: a setting comes with how it's drawn and its value. */
 export type PanelPieceView =
-  | Exclude<PanelPiece, { type: "setting" }>
+  | Exclude<PanelPiece, { type: "setting" | "model" }>
+  | { type: "model"; key: string; value: string }
   | {
       type: "setting";
       key: string;
@@ -44,6 +45,7 @@ export type PanelPieceView =
       choices?: { value: string; label: string }[];
       value: Value;
       needs?: "voice";
+      multiline?: boolean;
     };
 /** A plugin's panel on the left: its name, its ribbon icon and its pieces. */
 export type PanelView = { plugin: string; name: string; icon: string; pieces: PanelPieceView[] };
@@ -77,7 +79,11 @@ export type PluginsDeps = {
   /** Anur's voice, in the voice the person picked; absent where the app has none (Connect's host). */
   voice?: { ready: () => Promise<boolean>; speak: (text: string) => Promise<Uint8Array | null> };
   /** One question to the person's agent for a folder, with no tools; absent where none runs. */
-  ask?: (folder: string, text: string, timeoutMs?: number) => Promise<string | null>;
+  ask?: (
+    folder: string,
+    text: string,
+    opts?: { timeoutMs?: number; model?: string },
+  ) => Promise<string | null>;
   /** A plugin's panel changed, or went (null); absent where no window draws panels. */
   panel?: (folder: string, plugin: string, panel: PanelView | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
@@ -166,8 +172,15 @@ export class Plugins {
   private panelView(folder: string, p: FeedPlugin): PanelView | null {
     if (!p.panel) return null;
     const pieces = (this.panels.get(folder)?.get(p.id) ?? []).flatMap((piece): PanelPieceView[] => {
+      const def =
+        piece.type === "setting" || piece.type === "model"
+          ? p.settings.find((x) => x.key === piece.key)
+          : undefined;
+      if (piece.type === "model")
+        return def?.type === "text"
+          ? [{ type: "model", key: def.key, value: String(this.value(folder, p, def.key)) }]
+          : [];
       if (piece.type !== "setting") return [piece];
-      const def = p.settings.find((x) => x.key === piece.key);
       if (!def) return [];
       return [
         {
@@ -179,6 +192,7 @@ export class Plugins {
           ...(def.type === "choice" ? { choices: def.choices } : {}),
           value: this.value(folder, p, def.key),
           ...(piece.needs ? { needs: piece.needs } : {}),
+          ...(def.type === "text" && def.multiline ? { multiline: true } : {}),
         },
       ];
     });
@@ -321,8 +335,8 @@ export class Plugins {
         ready: () => Promise.resolve(false),
         speak: () => Promise.resolve(null),
       },
-      ask: (text: string, opts?: { timeoutMs?: number }) =>
-        this.d.ask?.(folder, text, opts?.timeoutMs).catch(() => null) ?? Promise.resolve(null),
+      ask: (text: string, opts?: { timeoutMs?: number; model?: string }) =>
+        this.d.ask?.(folder, text, opts).catch(() => null) ?? Promise.resolve(null),
       notify: (text: string, tone: "info" | "warn" = "info") => {
         this.d.notify(folder, text, tone);
       },

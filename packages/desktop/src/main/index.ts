@@ -3856,12 +3856,12 @@ void app.whenReady().then(async () => {
         return wav ? Buffer.from(wav, "base64") : null;
       },
     },
-    ask: async (f, text, timeoutMs) => {
+    ask: async (f, text, opts) => {
       const folder = [...windows.keys()]
         .map((id) => folders.current(id))
         .find((x) => x?.path === f);
       const t = folder ? threadsFor(folder) : null;
-      return t ? t.askOnce(text, timeoutMs, true) : null;
+      return t ? t.askOnce(text, opts?.timeoutMs, true, opts?.model || null) : null;
     },
     notify: (f, text, tone) => {
       for (const [id, win] of windows)

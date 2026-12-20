@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import type { PluginPanelPiece, PluginPanelView } from "../../../shared/ipc-contract.ts";
+import type {
+  PluginPanelPiece,
+  PluginPanelView,
+  SessionOption,
+} from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 import { Switch } from "./Switch.tsx";
@@ -162,7 +166,21 @@ function Setting({
   return (
     <div>
       <div className="plugin-side-label">{piece.label}</div>
-      {piece.kind === "text" ? (
+      {piece.kind === "text" && piece.multiline ? (
+        <textarea
+          className="settings-input plugin-side-lines"
+          aria-label={piece.label}
+          rows={3}
+          value={typed ?? String(piece.value)}
+          onChange={(e) => {
+            setTyped(e.target.value);
+          }}
+          onBlur={() => {
+            if (typed !== null) set(typed);
+            setTyped(null);
+          }}
+        />
+      ) : piece.kind === "text" ? (
         <input
           autoComplete="off"
           className="settings-input"
@@ -213,6 +231,72 @@ function Setting({
   );
 }
 
+/**
+ * Which of the agent's models answers the plugin's questions: the same list a
+ * chat's picker reads (`agent:options`), for the agent a new chat would run on.
+ * An agent with no models to choose from shows nothing.
+ */
+function Model({
+  plugin,
+  piece,
+}: {
+  plugin: string;
+  piece: Extract<PluginPanelPiece, { type: "model" }>;
+}) {
+  const [option, setOption] = useState<SessionOption | null>(null);
+  useEffect(() => {
+    let current = true;
+    let agent: string | null = null;
+    const take = (options: readonly SessionOption[]) => {
+      if (current) setOption(options.find((o) => o.id === "model") ?? null);
+    };
+    void anur
+      .call("settings:get", {})
+      .then((s) => {
+        agent = s.defaultAgent;
+        return anur.call("agent:options", { agent: s.defaultAgent });
+      })
+      .then((r) => {
+        take(r.options);
+      })
+      .catch(() => undefined);
+    // Its models are read again once a run: the list follows.
+    const off = anur.on("agent:options", (e) => {
+      if (e.agent === agent) take(e.options);
+    });
+    return () => {
+      current = false;
+      off();
+    };
+  }, []);
+  if (!option || option.choices.length <= 1) return null;
+  // A pick the agent no longer offers falls back to its own.
+  const value = option.choices.some((c) => c.value === piece.value) ? piece.value : option.current;
+  return (
+    <div>
+      <div className="plugin-side-label">Model</div>
+      <select
+        className="settings-select"
+        aria-label="Model"
+        value={value}
+        onChange={(e) => {
+          void anur.call("plugin:set-setting", {
+            id: plugin,
+            key: piece.key,
+            value: e.target.value,
+          });
+        }}
+      >
+        {option.choices.map((c) => (
+          <option key={c.value} value={c.value}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /** One plugin's panel, in the files' place. */
 export function PluginPanel({ panel }: { panel: PluginPanelView }) {
   const [busy, setBusy] = useState(false);
@@ -251,6 +335,10 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
             case "setting":
               return (
                 <Setting key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
+              );
+            case "model":
+              return (
+                <Model key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
               );
             case "buttons":
               return (

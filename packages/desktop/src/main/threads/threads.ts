@@ -1899,13 +1899,20 @@ export class Threads {
    * fresh session that may use no tools (each permission ask is refused),
    * closed once it answers. Resolves with the answer's text.
    */
-  async askOnce(text: string, timeoutMs = 180_000, bare = false): Promise<string> {
+  async askOnce(
+    text: string,
+    timeoutMs = 180_000,
+    bare = false,
+    /** One of the agent's models, by the agent's own name for it; null for its own choice. */
+    model: string | null = null,
+  ): Promise<string> {
     const thread = `ask-${randomBytes(6).toString("hex")}`;
     const turn = randomBytes(6).toString("hex");
     const full = await this.spec(thread, this.d.defaultAgent(), null);
     // Bare: no tools, no MCP servers, none of the person's settings or CLAUDE.md, and a
     // one-line system prompt, so it answers from the prompt alone at a fraction of the tokens.
     const spec = bare ? { ...full, tools: [], mcp: null, bare: true } : full;
+    if (model) await this.openOn(thread, spec, model);
     return new Promise((resolve, reject) => {
       let out = "";
       const finish = () => {
@@ -1929,6 +1936,25 @@ export class Threads {
         }
       });
       this.d.hub.send({ type: "prompt", spec, turn, text });
+    });
+  }
+
+  /**
+   * Opens a session ahead and puts it on `model`, where the agent offers that
+   * model. An agent that lists none within five seconds is asked on its own.
+   */
+  private openOn(thread: string, spec: SessionSpec, model: string): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 5000);
+      this.d.hub.route(thread, (m) => {
+        if (m.type !== "options") return;
+        const opt = m.options.find((o) => o.id === "model" || /model/i.test(o.name));
+        if (opt && opt.current !== model && opt.choices.some((c) => c.value === model))
+          this.d.hub.send({ type: "option", thread, id: opt.id, value: model });
+        clearTimeout(timer);
+        resolve();
+      });
+      this.d.hub.send({ type: "warm", spec });
     });
   }
 

@@ -16,6 +16,8 @@ const CLIP = `export function activate(ctx) {
     { type: "text", label: "Page", value: ctx.page()?.path ?? "none" },
     { type: "setting", key: "length", needs: "voice" },
     { type: "list", action: "open", rows: [{ id: "a.mp4", label: "A" }] },
+    { type: "model", key: "model" },
+    { type: "setting", key: "style" },
     ...extra,
   ]);
   draw();
@@ -32,7 +34,9 @@ const CLIP = `export function activate(ctx) {
         const wav = (await ctx.voice.ready()) ? await ctx.voice.speak("Hello") : null;
         return wav ? "spoke " + wav.length : "no voice";
       },
-      ask: async () => (await ctx.ask("Two words?", { timeoutMs: 500 })) ?? "no answer",
+      ask: async () =>
+        (await ctx.ask("Two words?", { timeoutMs: 500, model: ctx.setting("model") })) ??
+        "no answer",
       bad: async () => {
         ctx.panel([{ type: "banner", text: "x" }]);
         return undefined;
@@ -81,6 +85,15 @@ function feed() {
               default: "15",
             },
             { type: "text", key: "file", label: "File", default: "" },
+            { type: "text", key: "model", label: "Model", panel: true, default: "" },
+            {
+              type: "text",
+              key: "style",
+              label: "Style",
+              panel: true,
+              multiline: true,
+              default: "",
+            },
           ],
         }),
         entry("plain", PLAIN, {
@@ -125,7 +138,18 @@ describe("a plugin's panel on the left", () => {
     const { folder, p, last } = await open();
     await p.install("clip", folder);
     expect(last()).toMatchObject({ plugin: "clip", name: "Clip", icon: "video" });
-    expect(last()?.pieces.map((x) => x.type)).toEqual(["text", "setting", "list"]);
+    expect(last()?.pieces.map((x) => x.type)).toEqual([
+      "text",
+      "setting",
+      "list",
+      "model",
+      "setting",
+    ]);
+    // The model piece carries the pick kept so far; a text of several lines says so.
+    expect(last()?.pieces[3]).toEqual({ type: "model", key: "model", value: "" });
+    expect(last()?.pieces[4]).toMatchObject({ kind: "text", multiline: true });
+    await p.setValue(folder, "clip", "model", "opus");
+    expect(last()?.pieces[3]).toEqual({ type: "model", key: "model", value: "opus" });
     expect(last()?.pieces[1]).toMatchObject({
       kind: "choice",
       label: "Length",
@@ -145,7 +169,13 @@ describe("a plugin's panel on the left", () => {
     const before = panels.length;
     await p.action(folder, "clip", "bad");
     expect(panels.length).toBe(before);
-    expect(last()?.pieces.map((x) => x.type)).toEqual(["text", "setting", "list"]);
+    expect(last()?.pieces.map((x) => x.type)).toEqual([
+      "text",
+      "setting",
+      "list",
+      "model",
+      "setting",
+    ]);
   });
 
   it("shows no panel for a plugin that declares none, and takes one away with its plugin", async () => {
@@ -174,18 +204,22 @@ describe("a plugin's panel on the left", () => {
   });
 
   it("speaks and asks through the app, and says so where the app can't", async () => {
-    const asked: [string, string, number | undefined][] = [];
+    const asked: [string, string, { timeoutMs?: number; model?: string } | undefined][] = [];
     const yes = await open({
       voice: { ready: () => Promise.resolve(true), speak: () => Promise.resolve(Buffer.alloc(44)) },
-      ask: (folder, text, ms) => {
-        asked.push([folder, text, ms]);
+      ask: (folder, text, opts) => {
+        asked.push([folder, text, opts]);
         return Promise.resolve("Fine, thanks");
       },
     });
     await yes.p.install("clip", yes.folder);
     expect(await yes.p.action(yes.folder, "clip", "say")).toBe("spoke 44");
     expect(await yes.p.action(yes.folder, "clip", "ask")).toBe("Fine, thanks");
-    expect(asked).toEqual([[yes.folder, "Two words?", 500]]);
+    expect(asked).toEqual([[yes.folder, "Two words?", { timeoutMs: 500, model: "" }]]);
+    // The model the person picked goes with the question.
+    await yes.p.setValue(yes.folder, "clip", "model", "sonnet");
+    await yes.p.action(yes.folder, "clip", "ask");
+    expect(asked.at(-1)).toEqual([yes.folder, "Two words?", { timeoutMs: 500, model: "sonnet" }]);
     // No voice and no agent here, as on Connect's host: said, never thrown.
     const no = await open();
     await no.p.install("clip", no.folder);
