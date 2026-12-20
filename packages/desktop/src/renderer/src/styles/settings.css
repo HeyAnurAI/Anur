@@ -679,13 +679,15 @@ button.settings-attachment-path {
   flex: 1;
 }
 
-.plugin-tag {
-  padding: 2px 7px;
-  border: 1px solid var(--rule);
-  border-radius: 5px;
-  background: var(--paper);
-  color: var(--slate);
-  font-size: 11px;
+/* Update on an installed card: the app's primary button, small, beside its menu. */
+.plugin-update.settings-button.primary {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.plugin-updating {
+  color: var(--graphite);
+  font-size: 12px;
 }
 
 .plugin-installed {

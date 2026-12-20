@@ -2139,6 +2139,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
   "market:list": (req, { webContentsId }) => pluginRequests["market:list"](req, webContentsId),
   "market:install": (req, { webContentsId }) =>
     pluginRequests["market:install"](req, webContentsId),
+  "market:update": (req, { webContentsId }) => pluginRequests["market:update"](req, webContentsId),
   "market:uninstall": (req, { webContentsId }) =>
     pluginRequests["market:uninstall"](req, webContentsId),
   "market:set": (req, { webContentsId }) => pluginRequests["market:set"](req, webContentsId),

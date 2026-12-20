@@ -442,14 +442,26 @@ export class Plugins {
 
   /** Newer versions from the feed, installed and restarted wherever they run. */
   async update(): Promise<string[]> {
-    const newer = await this.store.updatesFrom(await this.feed(true));
-    for (const p of newer) {
-      await this.store.install(p, this.d.feed);
-      const now = (await this.store.load())[p.id];
-      for (const folder of this.d.openFolders())
-        if (now && this.runtime.isRunning(folder, p.id)) await this.start(folder, now);
-    }
+    const newer = (await this.store.updatesFrom(await this.feed(true))).filter((p) =>
+      this.runsHere(p),
+    );
+    for (const p of newer) await this.installNewer(p);
     return newer.map((p) => `${p.name} ${p.version}`);
+  }
+
+  /** One plugin's newer version, now, as its Update button asks (Settings → Plugins). */
+  async updateOne(id: string): Promise<void> {
+    const p = (await this.store.updatesFrom(await this.feed(true))).find((x) => x.id === id);
+    if (!p) throw new Error("It's up to date.");
+    if (!this.runsHere(p)) throw new Error(`${p.name} isn't made for here.`);
+    await this.installNewer(p);
+  }
+
+  private async installNewer(p: FeedPlugin): Promise<void> {
+    await this.store.install(p, this.d.feed);
+    const now = (await this.store.load())[p.id];
+    for (const folder of this.d.openFolders())
+      if (now && this.runtime.isRunning(folder, p.id)) await this.start(folder, now);
   }
 
   /** Every installed plugin's places to open a folder from, as one list. */

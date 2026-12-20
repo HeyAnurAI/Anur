@@ -62,6 +62,7 @@ export const PLUGIN_CALLS = [
   "plugin:keep-on-mac",
   "market:list",
   "market:install",
+  "market:update",
   "market:uninstall",
   "market:set",
 ] as const satisfies readonly Channel[];

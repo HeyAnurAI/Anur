@@ -594,6 +594,8 @@ const MarketPlugin = z.object({
   panel: z.boolean(),
   /** Anur made and signs it: its card shows the blue tick. */
   verified: z.boolean(),
+  /** For an installed plugin: the feed's newer version this Anur can run here, for Update; else null. */
+  newer: z.string().nullable(),
   /** Where it runs; null, everywhere. */
   platforms: z.array(z.enum(["mac", "windows", "web"])).nullable(),
 });
@@ -1287,6 +1289,11 @@ export const ipcContract = {
     }),
   },
   "market:install": {
+    request: z.object({ id: z.string() }).strict(),
+    response: z.object({ error: z.string().nullable() }),
+  },
+  /** Installs an installed plugin's newer version now, and restarts it where it runs. */
+  "market:update": {
     request: z.object({ id: z.string() }).strict(),
     response: z.object({ error: z.string().nullable() }),
   },

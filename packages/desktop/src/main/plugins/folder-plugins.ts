@@ -1,4 +1,4 @@
-import { PluginHost, PluginRefused, type FeedPlugin } from "@anur/core";
+import { PluginHost, PluginRefused, newer, type FeedPlugin } from "@anur/core";
 import { FIRST_PARTY, pluginById } from "../../plugins/index.ts";
 import type {
   FolderState,
@@ -205,14 +205,22 @@ export function pluginRequests(h: {
         verified: true,
         panel: p.panel !== null,
       });
-      const installed = Object.values(await plugins.installed()).map(shown);
-      let feed: ReturnType<typeof shown>[] = [];
+      let fromFeed: FeedPlugin[] = [];
       let error: string | null = null;
       try {
-        feed = (await plugins.feed(fresh === true)).map(shown);
+        fromFeed = await plugins.feed(fresh === true);
       } catch (e) {
         error = e instanceof Error ? e.message : "Anur couldn't reach its plugin feed.";
       }
+      const feed = fromFeed.map((p) => ({ ...shown(p), newer: null }));
+      // An installed plugin the feed has a newer version of, one this Anur can run here: Update.
+      const installed = Object.values(await plugins.installed()).map((p) => {
+        const out = fromFeed.find((f) => f.id === p.id);
+        return {
+          ...shown(p),
+          newer: out && newer(out.version, p.version) && plugins.runsHere(out) ? out.version : null,
+        };
+      });
       return {
         feed,
         installed,
@@ -226,6 +234,14 @@ export function pluginRequests(h: {
       const folder = h.folderOf(client);
       try {
         await h.plugins().install(id, folder?.mode === "writable" ? folder.path : null);
+        return { error: null };
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+    "market:update": async ({ id }) => {
+      try {
+        await h.plugins().updateOne(id);
         return { error: null };
       } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) };

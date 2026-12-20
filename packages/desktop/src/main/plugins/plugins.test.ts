@@ -225,6 +225,25 @@ describe("a folder's plugins live in the folder", () => {
   });
 });
 
+describe("updating one plugin now (its Update button)", () => {
+  it("installs the feed's newer version and restarts it, and says when there's none", async () => {
+    const dir = temp("anur-plugins-home-");
+    const folder = temp("anur-plug-update-");
+    mkdirSync(path.join(folder, ".anur/plugins"), { recursive: true });
+    writeFileSync(path.join(folder, ".anur/plugins/enabled.json"), '{"on":["echo"]}\n');
+    const old = plugins(feedWithEcho(), { dir });
+    await old.p.startFolder(folder);
+    expect((await old.p.installed()).echo?.version).toBe("1.0.0");
+
+    const now = plugins(feedWithEcho({ version: "1.0.1" }), { dir });
+    await now.p.startFolder(folder);
+    await now.p.updateOne("echo");
+    expect((await now.p.installed()).echo?.version).toBe("1.0.1");
+    expect(now.p.isRunning(folder, "echo")).toBe(true);
+    await expect(now.p.updateOne("echo")).rejects.toThrow(/up to date/);
+  });
+});
+
 describe("a plugin made for some platforms only", () => {
   it("never installs, starts or switches on where it isn't made for, and runs where it is", async () => {
     const feed = feedWithEcho({ platforms: ["mac"] });
