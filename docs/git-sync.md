@@ -1,6 +1,6 @@
 # Git sync
 
-How the Git plugin (`plugins/git`) keeps a space in step with its GitHub repo, so teammates editing the same maps see each other's work.
+How the Git plugin (its own repo, HeyAnurAI/git-plugin) keeps a space in step with its GitHub repo, so teammates editing the same maps see each other's work.
 
 ## Sync
 
@@ -30,7 +30,7 @@ A folder whose `origin` is on GitHub gets Git turned on when Anur first opens it
 
 Git merges line by line, so two people adding to neighbouring sections clash when their new lines land at the same line of the file, though they touched different sections (Team Mindmap, 2026-12-03: Harshit added `#### Harshit` after `#### Duy` while Duy added children under it).
 
-So the plugin gives every repo it syncs Anur's own merge for Markdown, as git's merge driver (`plugins/git/src/merge.ts`, `driver.ts`):
+So the plugin gives every repo it syncs Anur's own merge for Markdown, as git's merge driver (`src/merge.ts`, `driver.ts` in HeyAnurAI/git-plugin):
 
 - It's set in the repo's own git settings, never in its files: `merge.anur.driver` in `.git/config` and `*.md merge=anur` in `.git/info/attributes`. Someone pulling with plain git, Obsidian Git or GitHub's website gets git's own merge.
 - Git runs it as `<Anur> <the plugin's file> anur-merge %O %A %B` with `ELECTRON_RUN_AS_NODE=1`. With Anur or the plugin file gone, the command falls back to `git merge-file`, so a merge never fails for it.
