@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
-import type {
-  PluginPanelPiece,
-  PluginPanelView,
-  SessionOption,
-} from "../../../shared/ipc-contract.ts";
+import { useEffect, useRef, useState } from "react";
+import { readAgentPick } from "@anur/core";
+import type { AgentId } from "../../../shared/agents.ts";
+import type { PluginPanelPiece, PluginPanelView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { AgentChoices, useAgentChoices, useAgentsReady, type Lay } from "./AgentChoices.tsx";
+import { keptFor, withKept } from "./agent-picks-pref.ts";
 import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 import { Switch } from "./Switch.tsx";
 
@@ -232,67 +232,67 @@ function Setting({
 }
 
 /**
- * Which of the agent's models answers the plugin's questions: the same list a
- * chat's picker reads (`agent:options`), for the agent a new chat would run on.
- * An agent with no models to choose from shows nothing.
+ * Who answers the plugin's questions: the agent and its model, effort and the
+ * rest, in the picker a new chat uses (`AgentChoices`). What's picked is the
+ * plugin's own, kept as its setting: it never moves the chats' picks.
  */
-function Model({
+function Agent({
   plugin,
   piece,
 }: {
   plugin: string;
-  piece: Extract<PluginPanelPiece, { type: "model" }>;
+  piece: Extract<PluginPanelPiece, { type: "agent" }>;
 }) {
-  const [option, setOption] = useState<SessionOption | null>(null);
+  const { agents, first } = useAgentsReady();
+  const saved = readAgentPick(piece.value);
+  const savedNow = useRef(saved);
+  savedNow.current = saved;
+  // The agent switched to here, until the panel says it kept it.
+  const [mine, setMine] = useState<AgentId | null>(null);
+  const kept = agents.find((a) => a === saved?.agent) ?? null;
+  const agent = mine ?? kept ?? first;
+  // The plugin's picks for this agent where it has some; else as a new chat would start.
+  const lay: Lay = (options, a) =>
+    savedNow.current?.agent === a
+      ? withKept(options, Object.fromEntries(savedNow.current.picks.map((p) => [p.id, p.value])))
+      : keptFor(options, a);
+  const [options, setOptions] = useAgentChoices(agent, lay);
+  // A mode is how a chat asks before it acts: a question with no tools has none to pick.
+  const shown = options.filter((o) => o.id !== "mode");
+  const touched = useRef(false);
+  const value =
+    agent && shown.length > 0
+      ? JSON.stringify({ agent, picks: shown.map((o) => ({ id: o.id, value: o.current })) })
+      : null;
   useEffect(() => {
-    let current = true;
-    let agent: string | null = null;
-    const take = (options: readonly SessionOption[]) => {
-      if (current) setOption(options.find((o) => o.id === "model") ?? null);
-    };
-    void anur
-      .call("settings:get", {})
-      .then((s) => {
-        agent = s.defaultAgent;
-        return anur.call("agent:options", { agent: s.defaultAgent });
-      })
-      .then((r) => {
-        take(r.options);
-      })
-      .catch(() => undefined);
-    // Its models are read again once a run: the list follows.
-    const off = anur.on("agent:options", (e) => {
-      if (e.agent === agent) take(e.options);
-    });
-    return () => {
-      current = false;
-      off();
-    };
-  }, []);
-  if (!option || option.choices.length <= 1) return null;
-  // A pick the agent no longer offers falls back to its own.
-  const value = option.choices.some((c) => c.value === piece.value) ? piece.value : option.current;
+    // Kept once the person picks, never just for having looked.
+    if (!touched.current || value === null || value === piece.value) return;
+    void anur.call("plugin:set-setting", { id: plugin, key: piece.key, value });
+  }, [plugin, piece.key, piece.value, value]);
+  if (!agent) return null;
   return (
-    <div>
-      <div className="plugin-side-label">Model</div>
-      <select
-        className="settings-select"
-        aria-label="Model"
-        value={value}
-        onChange={(e) => {
-          void anur.call("plugin:set-setting", {
-            id: plugin,
-            key: piece.key,
-            value: e.target.value,
-          });
-        }}
-      >
-        {option.choices.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.name}
-          </option>
-        ))}
-      </select>
+    <div className="plugin-side-toggle">
+      <span>Model</span>
+      <span className="think-pickers plugin-side-picks">
+        <AgentChoices
+          agent={agent}
+          agents={agents}
+          options={shown}
+          lone
+          up={false}
+          keeper={{
+            keep: () => {
+              touched.current = true;
+            },
+            lay,
+          }}
+          onAgent={(next) => {
+            touched.current = true;
+            setMine(next);
+          }}
+          setOptions={setOptions}
+        />
+      </span>
     </div>
   );
 }
@@ -336,9 +336,9 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
               return (
                 <Setting key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
               );
-            case "model":
+            case "agent":
               return (
-                <Model key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
+                <Agent key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
               );
             case "buttons":
               return (

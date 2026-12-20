@@ -690,6 +690,15 @@ button.settings-attachment-path {
   min-width: 0;
 }
 
+/* The agent and model picker, as under a message box, at the row's end. */
+.plugin-side-picks {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 /* A few lines the person writes: it grows downward only. */
 .plugin-side-lines {
   display: block;

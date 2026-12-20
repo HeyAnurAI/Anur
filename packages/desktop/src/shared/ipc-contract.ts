@@ -618,8 +618,8 @@ const PluginPanelPiece = z.discriminatedUnion("type", [
     /** A text setting drawn as a box of a few lines. */
     multiline: z.boolean().optional(),
   }),
-  /** The agent's model for the plugin's questions: the pick kept so far, empty for the agent's own. */
-  z.object({ type: z.literal("model"), key: z.string(), value: z.string() }),
+  /** Who answers the plugin's questions: the pick kept so far (core's `AgentPick` as text), empty for none. */
+  z.object({ type: z.literal("agent"), key: z.string(), value: z.string() }),
   z.object({
     type: z.literal("buttons"),
     buttons: z.array(

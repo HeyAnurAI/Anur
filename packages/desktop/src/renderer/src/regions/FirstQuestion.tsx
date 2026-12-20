@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { AgentRow, AgentSignIn, SessionOption } from "../../../shared/ipc-contract.ts";
-import { AGENTS, type AgentId } from "../../../shared/agents.ts";
+import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { exampleAt, type MapTemplate, sendable } from "../layout/first-question.ts";
 import { exampleWaits, firstMapMade } from "../layout/welcome.ts";
@@ -19,16 +19,8 @@ import {
   UPLOAD_MAX,
   uploadOf,
 } from "../layout/notes-file.ts";
-import {
-  AgentPicker,
-  OptionsPicker,
-  openAgents,
-  pickBeforeSession,
-  SignInCard,
-  withPicks,
-} from "./AgentPicker.tsx";
-import { AgentMark } from "./AgentMark.tsx";
-import { keptFor } from "./agent-picks-pref.ts";
+import { SignInCard } from "./AgentPicker.tsx";
+import { AgentChoices, agentsReady, useAgentChoices } from "./AgentChoices.tsx";
 import { NewTabBackdrop } from "./NewTabBackdrop.tsx";
 import { NewTabSteps } from "./NewTabSteps.tsx";
 import { TemplateChips } from "./TemplateChips.tsx";
@@ -101,7 +93,7 @@ export function FirstQuestion({
   const [ready, setReady] = useState<AgentId[]>(foundReady);
   /** The agent picked here, kept while it stays on and ready. */
   const picked = useRef<AgentId | null>(null);
-  const [options, setOptions] = useState<SessionOption[]>([]);
+  const [options, setOptions] = useAgentChoices(agent);
   const [auth, setAuth] = useState<AgentSignIn | null>(null);
   const [text, setText] = useState(() => loadDraft(window.localStorage, draftKey));
   const [busy, setBusy] = useState(false);
@@ -195,7 +187,7 @@ export function FirstQuestion({
       void Promise.all([anur.call("agents:list", {}), anur.call("settings:get", {})]).then(
         ([a, s]) => {
           if (!current) return;
-          const on = a.agents.filter((r) => r.on && r.ready && !r.soon).map((r) => r.id);
+          const on = agentsReady(a.agents);
           foundReady = on;
           found = on.includes(s.defaultAgent) ? s.defaultAgent : (on[0] ?? null);
           setReady(on);
@@ -221,33 +213,21 @@ export function FirstQuestion({
   useEffect(() => {
     if (!agent) return;
     let current = true;
-    setOptions([]);
     setAuth(null);
-    void anur.call("agent:options", { agent }).then((r) => {
-      if (current) setOptions(keptFor(r.options, agent));
-    });
     const readAuth = () => {
       void anur.call("agent:auth", { agent }).then((e) => {
         if (current) setAuth((now) => now ?? e);
-      });
-      // Its choices too, if none could be read before it was signed in.
-      void anur.call("agent:options", { agent }).then((r) => {
-        if (current) setOptions((now) => (now.length > 0 ? now : keptFor(r.options, agent)));
       });
     };
     readAuth();
     // Signed in meanwhile, in a terminal: asking reads it again, and the event says.
     window.addEventListener("focus", readAuth);
-    const offOptions = anur.on("agent:options", (e) => {
-      if (e.agent === agent) setOptions((now) => withPicks(keptFor(e.options, agent), now));
-    });
     const offAuth = anur.on("agent:auth", (e) => {
       if (e.agent === agent) setAuth(e);
     });
     return () => {
       current = false;
       window.removeEventListener("focus", readAuth);
-      offOptions();
       offAuth();
     };
   }, [agent]);
@@ -489,30 +469,17 @@ export function FirstQuestion({
               <div className="first-question-foot">
                 <span className="think-pickers first-question-picks">
                   {/* The agent, its model, effort and mode, as a side chat's Ask box offers them. */}
-                  {ready.length > 1 ? (
-                    <AgentPicker
-                      value={agent}
-                      agents={ready}
-                      disabled={busy}
-                      onChange={(next) => {
-                        picked.current = next;
-                        setAgent(next);
-                      }}
-                    />
-                  ) : (
-                    // One agent on: its mark alone, as the picker shows it, its name on hover.
-                    <span className="think-pick think-pick-only" title={AGENTS[agent].name}>
-                      <AgentMark agent={agent} />
-                    </span>
-                  )}
-                  <OptionsPicker
+                  <AgentChoices
+                    agent={agent}
+                    agents={ready}
                     options={options}
-                    // One agent, so no agent menu: this one leads to the others.
-                    onMore={ready.length <= 1 ? openAgents : null}
                     disabled={busy}
-                    onChange={(id, value) => {
-                      pickBeforeSession(agent, id, value, setOptions);
+                    lone
+                    onAgent={(next) => {
+                      picked.current = next;
+                      setAgent(next);
                     }}
+                    setOptions={setOptions}
                   />
                 </span>
                 <span className="first-question-ends">

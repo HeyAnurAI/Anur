@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
+import { askAs } from "./ask-as.ts";
 import { FolderPlugins, pluginRequests } from "./folder-plugins.ts";
 import { Plugins, type PanelView } from "./plugins.ts";
 
@@ -16,7 +17,7 @@ const CLIP = `export function activate(ctx) {
     { type: "text", label: "Page", value: ctx.page()?.path ?? "none" },
     { type: "setting", key: "length", needs: "voice" },
     { type: "list", action: "open", rows: [{ id: "a.mp4", label: "A" }] },
-    { type: "model", key: "model" },
+    { type: "agent", key: "model" },
     { type: "setting", key: "style" },
     ...extra,
   ]);
@@ -35,7 +36,7 @@ const CLIP = `export function activate(ctx) {
         return wav ? "spoke " + wav.length : "no voice";
       },
       ask: async () =>
-        (await ctx.ask("Two words?", { timeoutMs: 500, model: ctx.setting("model") })) ??
+        (await ctx.ask("Two words?", { timeoutMs: 500, pick: ctx.setting("model") })) ??
         "no answer",
       bad: async () => {
         ctx.panel([{ type: "banner", text: "x" }]);
@@ -133,6 +134,35 @@ async function open(more: Partial<ConstructorParameters<typeof Plugins>[0]> = {}
   return { folder, p, panels, last, texts };
 }
 
+/** What an agent piece keeps: the agent, and its choices by the agent's own names. */
+const PICK = JSON.stringify({
+  agent: "claude-code",
+  picks: [
+    { id: "model", value: "haiku" },
+    { id: "effort", value: "low" },
+  ],
+});
+
+describe("who a plugin's question goes to", () => {
+  it("is the agent and choices its panel kept, or nobody in particular", () => {
+    const on = (a: string) => a === "claude-code";
+    expect(askAs(PICK, on)).toEqual({
+      agent: "claude-code",
+      picks: [
+        { id: "model", value: "haiku" },
+        { id: "effort", value: "low" },
+      ],
+    });
+    // Nothing picked, an agent switched off since, one Anur doesn't know, or not a pick at all.
+    expect(askAs("", on)).toBeNull();
+    expect(askAs(undefined, on)).toBeNull();
+    expect(askAs(PICK, () => false)).toBeNull();
+    expect(askAs(JSON.stringify({ agent: "someone-else", picks: [] }), () => true)).toBeNull();
+    expect(askAs("haiku", on)).toBeNull();
+    expect(askAs('{"agent":', on)).toBeNull();
+  });
+});
+
 describe("a plugin's panel on the left", () => {
   it("draws what the plugin gives, its settings filled in, and follows a setting", async () => {
     const { folder, p, last } = await open();
@@ -142,14 +172,14 @@ describe("a plugin's panel on the left", () => {
       "text",
       "setting",
       "list",
-      "model",
+      "agent",
       "setting",
     ]);
-    // The model piece carries the pick kept so far; a text of several lines says so.
-    expect(last()?.pieces[3]).toEqual({ type: "model", key: "model", value: "" });
+    // The agent piece carries the pick kept so far; a text of several lines says so.
+    expect(last()?.pieces[3]).toEqual({ type: "agent", key: "model", value: "" });
     expect(last()?.pieces[4]).toMatchObject({ kind: "text", multiline: true });
-    await p.setValue(folder, "clip", "model", "opus");
-    expect(last()?.pieces[3]).toEqual({ type: "model", key: "model", value: "opus" });
+    await p.setValue(folder, "clip", "model", PICK);
+    expect(last()?.pieces[3]).toEqual({ type: "agent", key: "model", value: PICK });
     expect(last()?.pieces[1]).toMatchObject({
       kind: "choice",
       label: "Length",
@@ -173,7 +203,7 @@ describe("a plugin's panel on the left", () => {
       "text",
       "setting",
       "list",
-      "model",
+      "agent",
       "setting",
     ]);
   });
@@ -204,7 +234,7 @@ describe("a plugin's panel on the left", () => {
   });
 
   it("speaks and asks through the app, and says so where the app can't", async () => {
-    const asked: [string, string, { timeoutMs?: number; model?: string } | undefined][] = [];
+    const asked: [string, string, { timeoutMs?: number; pick?: string } | undefined][] = [];
     const yes = await open({
       voice: { ready: () => Promise.resolve(true), speak: () => Promise.resolve(Buffer.alloc(44)) },
       ask: (folder, text, opts) => {
@@ -215,11 +245,11 @@ describe("a plugin's panel on the left", () => {
     await yes.p.install("clip", yes.folder);
     expect(await yes.p.action(yes.folder, "clip", "say")).toBe("spoke 44");
     expect(await yes.p.action(yes.folder, "clip", "ask")).toBe("Fine, thanks");
-    expect(asked).toEqual([[yes.folder, "Two words?", { timeoutMs: 500, model: "" }]]);
-    // The model the person picked goes with the question.
-    await yes.p.setValue(yes.folder, "clip", "model", "sonnet");
+    expect(asked).toEqual([[yes.folder, "Two words?", { timeoutMs: 500, pick: "" }]]);
+    // Who the person picked goes with the question.
+    await yes.p.setValue(yes.folder, "clip", "model", PICK);
     await yes.p.action(yes.folder, "clip", "ask");
-    expect(asked.at(-1)).toEqual([yes.folder, "Two words?", { timeoutMs: 500, model: "sonnet" }]);
+    expect(asked.at(-1)).toEqual([yes.folder, "Two words?", { timeoutMs: 500, pick: PICK }]);
     // No voice and no agent here, as on Connect's host: said, never thrown.
     const no = await open();
     await no.p.install("clip", no.folder);

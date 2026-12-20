@@ -125,6 +125,7 @@ import {
   newIssueFrom,
   trackerRequests as trackerRequestsFor,
 } from "./trackers/folder-trackers.ts";
+import { askAs } from "./plugins/ask-as.ts";
 import { FolderPlugins, pluginRequests as pluginRequestsFor } from "./plugins/folder-plugins.ts";
 import { folderRequests as folderRequestsFor } from "./folder/folder-requests.ts";
 import {
@@ -3861,7 +3862,8 @@ void app.whenReady().then(async () => {
         .map((id) => folders.current(id))
         .find((x) => x?.path === f);
       const t = folder ? threadsFor(folder) : null;
-      return t ? t.askOnce(text, opts?.timeoutMs, true, opts?.model || null) : null;
+      const as = askAs(opts?.pick, (a) => appSettings.get().agents.includes(a));
+      return t ? t.askOnce(text, opts?.timeoutMs, true, as) : null;
     },
     notify: (f, text, tone) => {
       for (const [id, win] of windows)
