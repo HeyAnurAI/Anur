@@ -613,6 +613,12 @@ const PluginStatusSchema = z.object({
 export type PluginStatusView = z.infer<typeof PluginStatusSchema>;
 
 /** One piece of a plugin's panel, as the window draws it (core's `PanelPiece`, its settings filled in). */
+/** The agent at work in a plugin's panel: the agent as the plugin heard it, since when (ms), doing what. */
+const PanelWorking = z.object({
+  agent: z.string(),
+  since: z.number(),
+  doing: z.string().optional(),
+});
 const PluginPanelPiece = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("text"),
@@ -654,10 +660,12 @@ const PluginPanelPiece = z.discriminatedUnion("type", [
         label: z.string(),
         state: z.enum(["done", "now", "todo"]),
         detail: z.string().optional(),
+        working: PanelWorking.optional(),
       }),
     ),
     progress: z.number().optional(),
   }),
+  PanelWorking.extend({ type: z.literal("working") }),
   z.object({
     type: z.literal("media"),
     kind: z.enum(["video", "audio", "image"]),
@@ -679,8 +687,6 @@ const PluginPanelSchema = z.object({
   name: z.string(),
   icon: z.string(),
   pieces: z.array(PluginPanelPiece),
-  /** While it waits on its agent: who answers, since when (ms), and whether its answer is coming. */
-  working: z.object({ agent: AgentIdSchema, since: z.number(), writing: z.boolean() }).optional(),
 });
 export type PluginPanelView = z.infer<typeof PluginPanelSchema>;
 

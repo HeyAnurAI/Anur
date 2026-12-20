@@ -17,8 +17,10 @@ import type { TaskTracker } from "./tracker.ts";
  * answers `ask` (the panel's `agent` piece and `ask`'s `pick`), and a text
  * setting of several lines. 6 added the context's `trash`, `ask`'s `tokens`,
  * a list row's `remove`, a button's `icon`, buttons' `note` and a quiet text.
+ * 7 added `ask`'s `working`, and the agent at work in a panel: a step's
+ * `working` and a `working` piece.
  */
-export const RUNTIME_API = 6;
+export const RUNTIME_API = 7;
 
 /**
  * A setting Anur draws for a plugin, per folder. With `panel`, it is set in
@@ -59,6 +61,17 @@ export type PluginSetting = z.infer<typeof PluginSetting>;
  * One piece of a plugin's panel (Mock - Plugin Panel on the Left): the plugin
  * says what each is and Anur draws it, top to bottom.
  */
+/**
+ * The agent at work, drawn as a chat draws it: the agent's mark (`agent` as `ask`'s
+ * `working` said it), what it's doing ("Thinking…" when left out) and the seconds
+ * since `since` (ms since 1970).
+ */
+const Working = z.object({
+  agent: z.string().max(40),
+  since: z.number(),
+  doing: z.string().min(1).max(40).optional(),
+});
+
 export const PanelPiece = z.discriminatedUnion("type", [
   /** A line of words, under a small label when it has one. */
   z.object({
@@ -102,7 +115,10 @@ export const PanelPiece = z.discriminatedUnion("type", [
     /** A few quiet words beside the buttons, such as what a press will cost. */
     note: z.string().max(40).optional(),
   }),
-  /** Work under way: each step's state, and how far along the whole is, 0 to 1. */
+  /**
+   * Work under way: each step's state, and how far along the whole is, 0 to 1.
+   * A step's `working` shows the agent at work under it.
+   */
   z.object({
     type: z.literal("steps"),
     steps: z
@@ -111,11 +127,14 @@ export const PanelPiece = z.discriminatedUnion("type", [
           label: z.string().min(1).max(60),
           state: z.enum(["done", "now", "todo"]),
           detail: z.string().max(40).optional(),
+          working: Working.optional(),
         }),
       )
       .max(12),
     progress: z.number().min(0).max(1).optional(),
   }),
+  /** The agent at work, where the plugin puts it, as a chat shows it. */
+  Working.extend({ type: z.literal("working") }),
   /** A file the plugin made, played or shown in the panel: its full path on this Mac. */
   z.object({
     type: z.literal("media"),
@@ -278,10 +297,16 @@ export type PluginContext = {
    * what an `agent` piece kept: that agent answers, on those choices where it
    * still offers them. With none, the agent a new chat would run on.
    * `tokens` hears what the answer took in all, in and out, when the agent says.
+   * `working` hears who answers once asked, and again once its answer starts coming.
    */
   ask(
     text: string,
-    opts?: { timeoutMs?: number; pick?: string; tokens?: (count: number) => void },
+    opts?: {
+      timeoutMs?: number;
+      pick?: string;
+      tokens?: (count: number) => void;
+      working?: (w: { agent: string; writing: boolean }) => void;
+    },
   ): Promise<string | null>;
   /** A note to the person, once. */
   notify(text: string, tone?: "info" | "warn"): void;

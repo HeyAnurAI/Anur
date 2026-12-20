@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { openAnurFolder } from "../../vault/anur-folder.ts";
 import { askAs } from "./ask-as.ts";
 import { FolderPlugins, pluginRequests } from "./folder-plugins.ts";
@@ -38,6 +38,17 @@ const CLIP = `export function activate(ctx) {
       ask: async () =>
         (await ctx.ask("Two words?", { timeoutMs: 500, pick: ctx.setting("model") })) ??
         "no answer",
+      think: async () =>
+        (await ctx.ask("Two words?", {
+          working: (w) =>
+            draw([
+              {
+                type: "steps",
+                steps: [{ label: "Asking", state: "now", working: { agent: w.agent, since: 5, doing: w.writing ? "Writing…" : undefined } }],
+              },
+              { type: "working", agent: w.agent, since: 5 },
+            ]),
+        })) ?? "no answer",
       bad: async () => {
         ctx.panel([{ type: "banner", text: "x" }]);
         return undefined;
@@ -272,32 +283,25 @@ describe("a plugin's panel on the left", () => {
     expect(await broken.p.action(broken.folder, "clip", "ask")).toBe("no answer");
   });
 
-  it("shows the agent at work in the panel while the plugin waits on it, then takes it away", async () => {
-    let answer: (text: string) => void = () => undefined;
-    let tell: ((w: { agent: "claude-code"; writing: boolean }) => void) | undefined;
+  it("tells a plugin who answers and when it starts writing, for the agent at work it draws", async () => {
     const { folder, p, last } = await open({
       ask: (_folder, _text, opts) => {
-        tell = opts?.working;
-        return new Promise<string>((resolve) => {
-          answer = resolve;
-        });
+        opts?.working?.({ agent: "claude-code", writing: false });
+        expect(last()?.pieces.slice(-2)).toEqual([
+          {
+            type: "steps",
+            steps: [{ label: "Asking", state: "now", working: { agent: "claude-code", since: 5 } }],
+          },
+          { type: "working", agent: "claude-code", since: 5 },
+        ]);
+        opts?.working?.({ agent: "claude-code", writing: true });
+        return Promise.resolve("Fine, thanks");
       },
     });
     await p.install("clip", folder);
-    expect(last()?.working).toBeUndefined();
-    const asking = p.action(folder, "clip", "ask");
-    await vi.waitFor(() => {
-      expect(tell).toBeDefined();
-    });
-    tell?.({ agent: "claude-code", writing: false });
-    const since = last()?.working?.since;
-    expect(last()?.working).toEqual({ agent: "claude-code", since, writing: false });
-    tell?.({ agent: "claude-code", writing: true });
-    // Still timed from the question, now writing.
-    expect(last()?.working).toEqual({ agent: "claude-code", since, writing: true });
-    answer("Fine, thanks");
-    expect(await asking).toBe("Fine, thanks");
-    expect(last()?.working).toBeUndefined();
+    expect(await p.action(folder, "clip", "think")).toBe("Fine, thanks");
+    const steps = last()?.pieces.find((x) => x.type === "steps");
+    expect(steps?.type === "steps" ? steps.steps[0]?.working?.doing : null).toBe("Writing…");
   });
 
   it("keeps a personal plugin's settings on this Mac, and its panel's settings out of Settings", async () => {
