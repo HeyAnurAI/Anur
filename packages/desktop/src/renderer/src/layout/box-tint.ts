@@ -13,14 +13,19 @@ type Tinted = {
   marks?: { color?: SectionColor | undefined } | undefined;
 };
 
-/** The colors the title's branches take in turn where none is set, as Miro colors a mind map. */
+/**
+ * The colors the title's branches take in turn where none is set, as Miro colors a mind map.
+ * Never green, yellow or red, the status colors (Duy, 2026-12-20). Hex: cyan, pink, indigo, grape.
+ */
 export const BRANCH_COLORS: readonly SectionColor[] = [
   "blue",
-  "green",
-  "yellow",
   "purple",
   "orange",
-  "red",
+  "#3bc9db",
+  "#f783ac",
+  "#748ffc",
+  "brown",
+  "#da77f2",
 ];
 
 /**
