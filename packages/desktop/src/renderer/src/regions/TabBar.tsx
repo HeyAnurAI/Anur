@@ -41,9 +41,7 @@ import {
   MapViewIcon,
   PageViewIcon,
   AnurIcon,
-  GitHubIcon,
 } from "./Icons.tsx";
-import { REPO_URL } from "../layout/github.ts";
 import { keyLabel, modHeld } from "../keys.ts";
 import { NewTabButton } from "./NewTabButton.tsx";
 import { isWebLink } from "../layout/web-link.ts";
@@ -559,30 +557,20 @@ export function TabBar({
           ))}
         </div>
       ) : null}
-      <button
-        className="icon-button"
-        type="button"
-        aria-label="Anur on GitHub"
-        title="Anur on GitHub"
-        onClick={() => {
-          void anur.call("link:open-external", { url: REPO_URL });
-        }}
-      >
-        <GitHubIcon />
-      </button>
       {space ? (
         <>
+          {/* Named, not Anur's mark alone: nobody guessed what the dark circle did. */}
           <button
-            className="icon-button tab-ask"
+            className="tab-ask"
             type="button"
             disabled={!onAsk}
-            aria-label="Ask about the whole space"
-            title="Ask about the whole space"
+            title="Ask about everything in this space"
             onClick={() => {
               onAsk?.();
             }}
           >
             <AnurIcon />
+            Ask the space
           </button>
         </>
       ) : null}

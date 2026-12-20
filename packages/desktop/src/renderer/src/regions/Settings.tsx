@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
+import { REPO_URL } from "../../../shared/github.ts";
 import { FEATURES } from "../../../shared/features.ts";
 import { connectTracker, disconnectTracker, useTrackers } from "./IssueOnMap.tsx";
 import { AgentMark } from "./AgentMark.tsx";
@@ -1756,6 +1757,17 @@ export function Settings({
             {/* Anur's own updates and opening Finder's files: the Mac app's. */}
             {web ? null : <UpdateRows />}
             <ShareUsageRow on={main?.shareUsage ?? true} ready={!!main} change={change} />
+            <Row title="Anur on GitHub" detail="The source, releases and known issues.">
+              <button
+                type="button"
+                className="settings-button"
+                onClick={() => {
+                  void anur.call("link:open-external", { url: REPO_URL });
+                }}
+              >
+                Open
+              </button>
+            </Row>
             {web ? null : <OpenerRow />}
             {/* A folder's own setting, kept by the Mac app; not on the web yet. */}
             {!web ? (

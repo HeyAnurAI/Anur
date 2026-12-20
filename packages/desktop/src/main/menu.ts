@@ -1,4 +1,5 @@
-import { Menu, app, type MenuItemConstructorOptions } from "electron";
+import { Menu, app, shell, type MenuItemConstructorOptions } from "electron";
+import { REPO_URL } from "../shared/github.ts";
 import { INSERT_ITEMS, type InsertId } from "../shared/insert-items.ts";
 
 type MapKey =
@@ -234,6 +235,12 @@ export function buildMenu(actions: {
           ],
         },
         { type: "separator" },
+        {
+          label: "Anur on GitHub",
+          click: () => {
+            void shell.openExternal(REPO_URL);
+          },
+        },
         {
           label: "Report a Bug…",
           accelerator: "Alt+CmdOrCtrl+B",
