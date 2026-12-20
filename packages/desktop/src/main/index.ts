@@ -2802,6 +2802,11 @@ const handlers: { [C in Channel]: Handler<C> } = {
     if (seen) await rm(file, { force: true });
     return { version: saved.version, notes: saved.notes };
   },
+  "app:theme": ({ pref }) => {
+    // A check's ANUR_THEME holds over the person's pick.
+    if (theme !== "light" && theme !== "dark") nativeTheme.themeSource = pref;
+    return null;
+  },
   "app:dev-version": () => (isRelease ? null : devVersion()),
   "app:print-preview": async ({ title }, { webContentsId }) => {
     const win = windows.get(webContentsId);
@@ -3068,6 +3073,14 @@ function createWindow(): BrowserWindow {
     title: "Anur",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
     trafficLightPosition: { x: 14, y: 14 },
+    // The chrome is glass on the Mac: the sidebar material shows where the page lets it.
+    ...(process.platform === "darwin"
+      ? {
+          vibrancy: "sidebar" as const,
+          visualEffectState: "followWindow" as const,
+          backgroundColor: "#00000000",
+        }
+      : {}),
     // A click on a window that isn't in front also does what it lands on,
     // so clicking a row in another Anur window then ⌘V pastes there.
     acceptFirstMouse: true,

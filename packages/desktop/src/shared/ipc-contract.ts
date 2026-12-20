@@ -1808,6 +1808,11 @@ export const ipcContract = {
     request: z.object({ seen: z.boolean() }).strict(),
     response: z.object({ version: z.string(), notes: z.array(z.string()) }).nullable(),
   },
+  /** The theme Anur shows, so the Mac window's glass is drawn light or dark to match. */
+  "app:theme": {
+    request: z.object({ pref: z.enum(["system", "light", "dark"]) }).strict(),
+    response: z.null(),
+  },
   /** Anur Dev only (null in the release): the branch and commit it was built from. */
   "app:dev-version": {
     request: z.object({}).strict(),
