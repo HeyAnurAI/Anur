@@ -1238,7 +1238,8 @@ const SAVE_LABELS: Record<SaveStatus, string> = {
  * open thread's, or the one picked for a new thread), else the default. It
  * connects when a thread first needs it.
  */
-function AgentState() {
+/** `quiet`: a connected agent says nothing, as on a map where the status speaks only when needed. */
+function AgentState({ quiet = false }: { quiet?: boolean }) {
   const [agent, setAgent] = useState<AgentId | null>(null);
   const [status, setStatus] = useState<AgentStatus | null>(null);
   useEffect(() => {
@@ -1293,6 +1294,7 @@ function AgentState() {
         <webConnect.Status />
       </span>
     );
+  if (on && !missing && quiet) return null;
   // Connected is the usual case: the green dot alone, its words on hover.
   if (on && !missing)
     return (
@@ -1333,7 +1335,10 @@ export function StatusBar({
   docMode,
   saveStatus,
   saveDetail,
+  onMap = false,
 }: {
+  /** A map is showing: only what needs the person shows, so the map stays clear (Harshit, 2026-12-20). */
+  onMap?: boolean;
   folder: FolderState | null;
   docMode: "editable" | "read-only" | "plain-text" | null;
   saveStatus: SaveStatus | null;
@@ -1343,18 +1348,20 @@ export function StatusBar({
   const failed =
     docMode === "editable" && (saveStatus === "failed" || saveStatus === "changed-outside");
   const saved =
-    docMode === "editable"
-      ? SAVE_LABELS[saveStatus ?? "saved"]
-      : docMode === "read-only"
-        ? "Read-only"
-        : docMode === "plain-text"
-          ? "Plain text, read-only"
-          : folder?.mode === "read-only"
-            ? "Read-only folder"
-            : null;
+    onMap && !failed
+      ? null
+      : docMode === "editable"
+        ? SAVE_LABELS[saveStatus ?? "saved"]
+        : docMode === "read-only"
+          ? "Read-only"
+          : docMode === "plain-text"
+            ? "Plain text, read-only"
+            : folder?.mode === "read-only"
+              ? "Read-only folder"
+              : null;
   return (
     <footer className="status-bar" aria-label="Status">
-      <AgentState />
+      <AgentState quiet={onMap} />
       {saved ? (
         <span
           className={`status-item${failed ? " status-needs" : ""}`}
@@ -1375,16 +1382,16 @@ export function StatusBar({
         </span>
       ) : null}
       {/* The cloud's name alone says nothing to act on; files it holds back do. */}
-      {folder?.cloud && folder.offloaded.length > 0 ? (
+      {!onMap && folder?.cloud && folder.offloaded.length > 0 ? (
         <span className="status-item" title={cloudSummary(folder)?.join("\n")}>
           {`${String(folder.offloaded.length)} not downloaded`}
         </span>
       ) : null}
-      <PluginStatuses folder={folder?.path ?? null} />
+      <PluginStatuses folder={folder?.path ?? null} warnOnly={onMap} />
       <PlansRunning />
       <UpdatePill />
       <WhatsNewItem />
-      <DevVersionItem />
+      {onMap ? null : <DevVersionItem />}
     </footer>
   );
 }
@@ -1466,8 +1473,14 @@ function PlansRunning() {
 }
 
 /** Each plugin's item in the status bar, such as Git's sync state. */
-function PluginStatuses({ folder }: { folder: string | null }) {
-  const items = usePluginStatuses(folder);
+function PluginStatuses({
+  folder,
+  warnOnly = false,
+}: {
+  folder: string | null;
+  warnOnly?: boolean;
+}) {
+  const items = usePluginStatuses(folder).filter(([, st]) => !warnOnly || st.tone === "warn");
   return (
     <>
       {items.map(([plugin, status]) => (

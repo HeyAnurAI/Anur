@@ -2948,6 +2948,7 @@ export function App() {
         docMode={doc?.mode ?? null}
         saveStatus={doc ? save.status : null}
         saveDetail={doc ? save.detail : null}
+        onMap={!!doc && !!sections && centerView === "map" && selected !== SYSTEM_TAB}
       />
       {/* Collapsed, the files slide out on a hover over the left bar or the window's edge. */}
       {folder && !open.left ? (
