@@ -4,6 +4,8 @@
 .settings-backdrop {
   align-items: center;
   padding-top: 0;
+  /* A window of its own over the app: the page behind steps back, more than under ⌘K. */
+  background: light-dark(rgb(28 28 26 / 26%), rgb(0 0 0 / 55%));
 }
 
 .settings {
