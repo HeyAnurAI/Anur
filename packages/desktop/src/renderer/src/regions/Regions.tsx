@@ -744,36 +744,24 @@ export function Center({
             {preview && !preview.source && preview.deep ? (
               <button
                 type="button"
-                role="switch"
-                aria-checked={preview.lines}
-                aria-label="Nested"
-                className="path-switch"
-                title="Show headings past the third level as plain headings, or nested under each other with lines"
+                aria-pressed={preview.lines}
+                className={`path-toggle${preview.lines ? " on" : ""}`}
+                title="Show headings past the third level nested under each other with lines"
                 onClick={preview.onLines}
               >
-                <span className={preview.lines ? "" : "on"}>Headings</span>
-                <span className="path-switch-track" aria-hidden="true">
-                  <span className="path-switch-knob" />
-                </span>
-                <span className={preview.lines ? "on" : ""}>Nested</span>
+                Nested
               </button>
             ) : null}
             {preview ? (
+              // A held-down button, as an editor's source toggle: one switch style in the app.
               <button
                 type="button"
-                role="switch"
-                aria-checked={preview.source}
-                aria-label="Source"
-                className="path-switch"
-                title={keyLabel("Switch between preview and source (⌘E)")}
+                aria-pressed={preview.source}
+                className={`path-toggle${preview.source ? " on" : ""}`}
+                title={keyLabel("Show the source (⌘E)")}
                 onClick={preview.onToggle}
               >
-                {/* Both sides named, the one showing in ink: the knob points at it. */}
-                <span className={preview.source ? "" : "on"}>Preview</span>
-                <span className="path-switch-track" aria-hidden="true">
-                  <span className="path-switch-knob" />
-                </span>
-                <span className={preview.source ? "on" : ""}>Source</span>
+                Source
               </button>
             ) : null}
             <button

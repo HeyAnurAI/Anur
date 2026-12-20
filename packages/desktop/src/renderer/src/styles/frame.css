@@ -397,13 +397,10 @@
   margin-left: auto;
 }
 
-/* Preview or Source, a switch named on both sides beside the header's icon buttons. */
-.path-switch {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: 6px;
-  padding: 3px 6px;
+/* Source and Nested: text buttons held down while on, beside the header's icon buttons. */
+.path-toggle {
+  margin-right: 4px;
+  padding: 3px 8px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -412,42 +409,15 @@
   cursor: pointer;
 }
 
-.path-switch:hover {
+.path-toggle:hover {
   background: var(--hover);
-}
-
-/* The side showing now. */
-.path-switch .on {
   color: var(--ink);
 }
 
-.path-switch-track {
-  position: relative;
-  width: 24px;
-  height: 14px;
-  border-radius: 7px;
-  background: var(--ink);
-}
-
-.path-switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--sheet);
-  transition: transform 120ms ease;
-}
-
-.path-switch[aria-checked="true"] .path-switch-knob {
-  transform: translateX(10px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .path-switch-knob {
-    transition: none;
-  }
+.path-toggle.on {
+  background: var(--pressed);
+  color: var(--ink);
+  box-shadow: inset 0 1px 2px var(--scrim);
 }
 
 /* The page's column: a comfortable line, without wasting the width. */
@@ -968,9 +938,36 @@ body.resizing * {
   background: var(--sheet);
 }
 
-/* The whole-doc thread (4.8), Anur's mark beside Page and Map. */
+/* The whole-space chat (4.8), Anur's mark and its name beside Page and Map. */
 .tab-ask {
-  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: 8px;
+  padding: 0 10px 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--slate);
+  font: 500 13px var(--font-ui);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.tab-ask:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.tab-ask:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tab-ask svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* The outline, folded under the files: it stays in view as the tree scrolls. */
