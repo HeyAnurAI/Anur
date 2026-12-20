@@ -40,7 +40,12 @@ export type Script = {
 };
 
 /** What a scene's check may lean on: the parts drawn in the picture, and its beat's chunks. */
-export type About = { parts: Set<string>; chunks: number };
+export type About = {
+  parts: Set<string>;
+  chunks: number;
+  /** Text too long for the screen is cut to fit rather than refused. */
+  clip?: boolean;
+};
 export type SceneKind = { kind: string; check(scene: Scene, about: About): string | null };
 
 const kinds = new Map<string, SceneKind>();
@@ -92,8 +97,12 @@ export const wordsAllowed = (seconds: number) => Math.ceil(wordsFor(seconds) * 1
 /**
  * Checks a proposed script against the doc it explains (its text, and the
  * video's length in seconds). Problems are sentences the agent can act on.
+ * With `clip`, on-screen text that is too long is cut to fit in the script itself.
  */
-export function checkScript(raw: unknown, doc: { text: string; seconds: number }): Checked {
+export function checkScript(
+  raw: unknown,
+  doc: { text: string; seconds: number; clip?: boolean },
+): Checked {
   const problems: string[] = [];
   if (!isObject(raw)) return { ok: false, problems: ["The script isn't a JSON object."] };
   if (raw.version !== 1) problems.push('"version" must be 1.');
@@ -193,7 +202,11 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
         problems.push(`Scene "${id}" is of kind "${s.kind}", which Anur can't draw.`);
         continue;
       }
-      const problem = kind.check(s as Scene, { parts: placed, chunks: chunksOf.get(id) ?? 3 });
+      const problem = kind.check(s as Scene, {
+        parts: placed,
+        chunks: chunksOf.get(id) ?? 3,
+        ...(doc.clip ? { clip: true } : {}),
+      });
       if (problem) problems.push(`Scene "${id}": ${problem}`);
     }
   }

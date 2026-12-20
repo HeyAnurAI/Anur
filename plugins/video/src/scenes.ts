@@ -94,14 +94,33 @@ export const KINDS: Kind[] = [
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** What's wrong with `v` as field `f`, named `at`; null when it fits. */
-function wrong(f: Field, v: unknown, at: string, whole: Record<string, unknown>): string | null {
+/** Text cut to `max` characters at a word, ending in an ellipsis. */
+export function clipped(v: string, max: number): string {
+  if (v.length <= max) return v;
+  const cut = v.slice(0, max - 1);
+  // Back to the last whole word, unless the cut already falls between two.
+  const word = v[max - 1] === " " ? -1 : cut.lastIndexOf(" ");
+  return `${(word > max * 0.6 ? cut.slice(0, word) : cut).trimEnd()}…`;
+}
+
+/**
+ * What's wrong with `v` as field `f`, named `at`; null when it fits. With
+ * `put`, text that is too long is cut to fit and put back instead.
+ */
+function wrong(
+  f: Field,
+  v: unknown,
+  at: string,
+  whole: Record<string, unknown>,
+  put?: (cut: string) => void,
+): string | null {
   if (f.t === "text") {
     if (v === undefined && f.optional) return null;
     if (typeof v !== "string" || !v.trim()) return `"${at}" must be text.`;
-    return v.length > f.max
-      ? `"${at}" is ${String(v.length)} characters; it fits ${String(f.max)}.`
-      : null;
+    if (v.length <= f.max) return null;
+    if (!put) return `"${at}" is ${String(v.length)} characters; it fits ${String(f.max)}.`;
+    put(clipped(v, f.max));
+    return null;
   }
   if (f.t === "flag")
     return v === undefined || typeof v === "boolean" ? null : `"${at}" must be true or false.`;
@@ -117,24 +136,25 @@ function wrong(f: Field, v: unknown, at: string, whole: Record<string, unknown>)
       return f.min === f.max
         ? `"${at}" must list exactly ${String(f.min)}.`
         : `"${at}" must list ${String(f.min)} to ${String(f.max)}.`;
-    for (const [i, x] of v.entries()) {
-      const w = wrong(f.item, x, `${at}[${String(i)}]`, whole);
+    const list = v as unknown[];
+    for (const [i, x] of list.entries()) {
+      const w = wrong(f.item, x, `${at}[${String(i)}]`, whole, put && ((cut) => (list[i] = cut)));
       if (w) return w;
     }
     return null;
   }
   if (!isObject(v)) return `"${at}" is missing.`;
   for (const [k, sub] of Object.entries(f.fields)) {
-    const w = wrong(sub, v[k], `${at}.${k}`, whole);
+    const w = wrong(sub, v[k], `${at}.${k}`, whole, put && ((cut) => (v[k] = cut)));
     if (w) return w;
   }
   return null;
 }
 
 /** What's wrong with a scene of a kind, as one sentence; null when it can be drawn. */
-export function checkScene(kind: Kind, scene: Scene): string | null {
+export function checkScene(kind: Kind, scene: Scene, clip = false): string | null {
   for (const [k, f] of Object.entries(kind.fields)) {
-    const w = wrong(f, scene[k], k, scene);
+    const w = wrong(f, scene[k], k, scene, clip ? (cut) => (scene[k] = cut) : undefined);
     if (w) return w;
   }
   return null;
@@ -157,8 +177,14 @@ const SENT = 26;
 const MARKED = 30;
 const NOTED = 36;
 
-const fits = (v: unknown, max: number) =>
-  typeof v === "string" && v.trim() !== "" && v.length <= max;
+/** Whether `o[k]` is text that fits `max`; when clipping, text that is too long is cut to fit first. */
+function fits(o: object, k: string | number, max: number, clip?: boolean): boolean {
+  const on = o as Record<string | number, unknown>;
+  const v = on[k];
+  if (typeof v !== "string" || !v.trim()) return false;
+  if (v.length > max && clip) on[k] = clipped(v, max);
+  return v.length <= max || clip === true;
+}
 
 /** What's wrong with a picture scene; null when it can be drawn. */
 export function checkPicture(scene: Scene, about: About): string | null {
@@ -183,19 +209,19 @@ export function checkPicture(scene: Scene, about: About): string | null {
     for (const m of send ?? []) {
       if (!isObject(m) || !part(m.from) || !part(m.to) || m.from === m.to)
         return `"${at}.send": from and to ${NO_PART}, and differ.`;
-      if (!fits(m.what, SENT))
+      if (!fits(m, "what", SENT, about.clip))
         return `"${at}.send": "what" is text of at most ${String(SENT)} characters.`;
     }
     for (const m of mark ?? []) {
       if (!isObject(m) || !part(m.on)) return `"${at}.mark": "on" ${NO_PART}.`;
       if (m.as !== "ok" && m.as !== "bad" && m.as !== "ask")
         return `"${at}.mark": "as" is ok, bad or ask.`;
-      if (m.text !== undefined && !fits(m.text, MARKED))
+      if (m.text !== undefined && !fits(m, "text", MARKED, about.clip))
         return `"${at}.mark": "text" is at most ${String(MARKED)} characters.`;
     }
     for (const n of note ?? []) {
       if (!isObject(n) || !part(n.on)) return `"${at}.note": "on" ${NO_PART}.`;
-      if (!fits(n.text, NOTED))
+      if (!fits(n, "text", NOTED, about.clip))
         return `"${at}.note": "text" is at most ${String(NOTED)} characters.`;
     }
     const look = step.look;
@@ -215,7 +241,7 @@ const ON_SCREEN: Record<string, number> = { you: 60, agent: 60, button: 18, tag:
 
 /** What's wrong with a screen scene; null when it can be drawn. */
 export function checkScreen(scene: Scene, about: About): string | null {
-  if (scene.title !== undefined && !fits(scene.title, 18))
+  if (scene.title !== undefined && !fits(scene, "title", 18, about.clip))
     return '"title" is at most 18 characters.';
   const steps = scene.steps;
   if (!Array.isArray(steps) || steps.length === 0 || steps.length > about.chunks)
@@ -230,17 +256,21 @@ export function checkScreen(scene: Scene, about: About): string | null {
         return `"${at}": each thing is one of you, agent, card, button, tap, tag.`;
       const max = ON_SCREEN[key];
       if (max !== undefined) {
-        if (!fits(it[key], max))
+        if (!fits(it, key, max, about.clip))
           return `"${at}.${key}" is text of at most ${String(max)} characters.`;
       } else if (key === "tap") {
         if (it.tap !== 1 && it.tap !== 2) return `"${at}.tap" is 1 or 2.`;
       } else if (key === "card") {
         const card = it.card;
         const rows = isObject(card) ? (card.rows ?? []) : null;
-        if (!isObject(card) || !fits(card.title, 22))
+        if (!isObject(card) || !fits(card, "title", 22, about.clip))
           return `"${at}.card.title" is text of at most 22 characters.`;
-        if (!Array.isArray(rows) || rows.length > 2 || !rows.every((r) => fits(r, 28)))
-          return `"${at}.card.rows" lists at most 2 lines of at most 28 characters.`;
+        if (Array.isArray(rows) && rows.length > 3 && about.clip) rows.length = 3;
+        if (!Array.isArray(rows) || rows.length > 3)
+          return `"${at}.card.rows" lists at most 3 lines.`;
+        for (const j of rows.keys())
+          if (!fits(rows, j, 28, about.clip))
+            return `"${at}.card.rows[${String(j)}]" is text of at most 28 characters.`;
       } else return `"${at}": each thing is one of you, agent, card, button, tap, tag.`;
       happens = true;
     }
@@ -251,7 +281,7 @@ export function checkScreen(scene: Scene, about: About): string | null {
 /** The two kinds that stay, as the agent reads them. */
 const STAYING = [
   `picture: what happens between the parts, on the one picture of them that stays all video. {"kind":"picture","steps":[one per chunk, {} or any of {"show":["a"],"send":[{"from":"a","to":"b","what":"≤${String(SENT)}"}],"mark":[{"on":"a","as":"ok|bad|ask","text":"optional, ≤${String(MARKED)}"}],"note":[{"on":"a","text":"≤${String(NOTED)}"}],"cut":[["a","b"]],"look":["a"]}]}. A part appears when first shown or sent to. send moves a message along the line between two parts, 3 a step at most; add "bad":true when it is refused, "lost":true when it never arrives, "many":true for a stream. mark puts a tick, cross or question mark on a part; note writes under it; cut removes a line that was wrong; look points the camera ("all" for the whole picture).`,
-  `screen: an example played as a phone chat. {"kind":"screen","title":"≤18","steps":[one per chunk, a list of up to 2 of {"you":"≤60"},{"agent":"≤60"},{"card":{"title":"≤22","rows":["≤28"]}},{"button":"≤18"},{"tap":1},{"tag":"≤26"}]}`,
+  `screen: an example played as a phone chat. {"kind":"screen","title":"≤18","steps":[one per chunk, a list of up to 2 of {"you":"≤60"},{"agent":"≤60"},{"card":{"title":"≤22","rows":["≤28, 3 at most"]}},{"button":"≤18"},{"tap":1},{"tag":"≤26"}]}`,
 ];
 
 /** Every kind as one line each, for the agent: its name, its use and its fields. */
@@ -270,5 +300,5 @@ export function registerKinds(): void {
   registerSceneKind({ kind: "picture", check: checkPicture });
   registerSceneKind({ kind: "screen", check: checkScreen });
   for (const k of KINDS)
-    registerSceneKind({ kind: k.kind, check: (scene) => checkScene(k, scene) });
+    registerSceneKind({ kind: k.kind, check: (scene, about) => checkScene(k, scene, about.clip) });
 }

@@ -289,7 +289,8 @@ export function activate(
     const cards = checked.ok ? mostlyCards(checked.script) : null;
     if ((!checked.ok || cards) && !signal.aborted) {
       const problems = checked.ok ? [cards ?? ""] : checked.problems;
-      const again = checkScript(await ask({ ...input, problems }), { text, seconds });
+      // The second is taken with its too-long text cut to fit: a few characters don't cost the video.
+      const again = checkScript(await ask({ ...input, problems }), { text, seconds, clip: true });
       if (again.ok || !checked.ok) checked = again;
     }
     if (!checked.ok)
@@ -456,7 +457,7 @@ export function activate(
         const raw: unknown = await readFile(beside(file, ".json"), "utf8")
           .then((s) => JSON.parse(s) as unknown)
           .catch(() => null);
-        const checked = checkScript(raw, { text: "", seconds: Infinity });
+        const checked = checkScript(raw, { text: "", seconds: Infinity, clip: true });
         if (!checked.ok) {
           notes = ["This video's script is gone or broken, so it can't be generated again."];
           draw();

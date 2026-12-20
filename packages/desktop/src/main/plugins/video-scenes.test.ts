@@ -171,6 +171,38 @@ describe("the scenes that stay", () => {
     expect(screen([[], []])).toBe("Nothing happens in it: put something on the screen.");
   });
 
+  it("cuts text that is too long to fit when told to, instead of refusing it", () => {
+    const long = "Nonstop, leaves 7:05 in the morning, lands 3:30";
+    const scene = () => ({
+      kind: "screen",
+      steps: [[{ card: { title: "Option 2", rows: [long, "a", "b", "c"] } }]],
+    });
+    // As asked the first time: refused, with where.
+    expect(checkScreen(scene(), about)).toBe('"steps[0].card.rows" lists at most 3 lines.');
+    const three = { kind: "screen", steps: [[{ card: { title: "Option 2", rows: [long] } }]] };
+    expect(checkScreen(three, about)).toBe(
+      '"steps[0][0].card.rows[0]" is text of at most 28 characters.'.replace("[0][0]", "[0]"),
+    );
+    // The second time: taken, cut at a word.
+    const cut = scene();
+    expect(checkScreen(cut, { ...about, clip: true })).toBeNull();
+    expect(cut.steps[0]?.[0]?.card.rows).toEqual(["Nonstop, leaves 7:05 in the…", "a", "b"]);
+    const sent = {
+      kind: "picture",
+      steps: [{ send: [{ from: "you", to: "air", what: "x".repeat(40) }] }],
+    };
+    expect(checkPicture(sent, { ...about, clip: true })).toBeNull();
+    expect(sent.steps[0]?.send[0]?.what).toHaveLength(26);
+    // A card kind's text too.
+    const myth = {
+      kind: "myth",
+      belief: "The model is the clever part that books",
+      truth: "Code books",
+    };
+    expect(checkScene(kind("myth"), myth, true)).toBeNull();
+    expect(myth.belief).toBe("The model is the clever part…");
+  });
+
   it("places parts on the grid, one to a cell, and counts a deck of cards", () => {
     clearSceneKinds();
     registerKinds();
