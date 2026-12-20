@@ -1247,9 +1247,7 @@ function Market({ folder }: { folder: FolderState | null }) {
               {open.name}
               {open.verified ? <VerifiedTick /> : null}
             </div>
-            <div className="plugin-page-meta">
-              {[pluginKind(open), `v${open.version}`].filter(Boolean).join(" · ")}
-            </div>
+            <div className="plugin-page-meta">v{open.version}</div>
           </div>
           {only(open) ? <OnlyLine text={only(open) ?? ""} /> : installButton(open)}
         </div>
@@ -1334,7 +1332,6 @@ function Market({ folder }: { folder: FolderState | null }) {
       <div className="plugin-grid">
         {shown.map((p) => {
           const on = data?.on.includes(p.id) ?? false;
-          const k = pluginKind(p);
           const away = only(p);
           return tab === "installed" ? (
             <div
@@ -1364,7 +1361,6 @@ function Market({ folder }: { folder: FolderState | null }) {
               </div>
               <div className="plugin-card-what">{p.what}</div>
               <div className="plugin-card-foot" onClick={stop} onKeyDown={stop}>
-                {k ? <span className="plugin-tag">{k}</span> : null}
                 <span className="plugin-spacer" />
                 {away ? null : updateButton(p)}
                 <PluginMenu
@@ -1394,7 +1390,6 @@ function Market({ folder }: { folder: FolderState | null }) {
                     {p.name}
                     {p.verified ? <VerifiedTick /> : null}
                   </div>
-                  {k ? <div className="plugin-card-meta">{k}</div> : null}
                 </div>
               </div>
               <div className="plugin-card-what">{p.what}</div>
