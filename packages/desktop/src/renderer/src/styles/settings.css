@@ -833,22 +833,6 @@ button.settings-attachment-path {
   line-height: 1.5;
 }
 
-.plugin-adds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.plugin-adds span {
-  padding: 5px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink2);
-  font-size: 12.5px;
-}
-
 .plugin-page-section {
   margin: 18px 0 2px;
   color: var(--graphite);
