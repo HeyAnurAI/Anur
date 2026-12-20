@@ -270,9 +270,6 @@ importers:
       '@anur/system':
         specifier: workspace:*
         version: link:../system
-      '@heyanurai/voice':
-        specifier: workspace:*
-        version: link:../voice
       '@codemirror/autocomplete':
         specifier: 6.20.4
         version: 6.20.4
@@ -297,6 +294,9 @@ importers:
       '@fontsource-variable/source-serif-4':
         specifier: 5.3.2
         version: 5.3.2
+      '@heyanurai/voice':
+        specifier: 0.1.0
+        version: 0.1.0(onnxruntime-node@1.31.1)
       '@huggingface/tokenizers':
         specifier: 0.2.0
         version: 0.2.0
@@ -412,22 +412,6 @@ importers:
       '@anur/core':
         specifier: workspace:*
         version: link:../core
-
-  packages/voice:
-    dependencies:
-      '@huggingface/tokenizers':
-        specifier: 0.2.0
-        version: 0.2.0
-    devDependencies:
-      '@vitest/browser-playwright':
-        specifier: 5.1.2
-        version: 5.1.2(playwright@1.66.0)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
-      onnxruntime-node:
-        specifier: 1.31.1
-        version: 1.31.1
-      playwright:
-        specifier: 1.66.0
-        version: 1.66.0
 
   packages/web:
     devDependencies:
@@ -928,6 +912,15 @@ packages:
 
   '@fontsource-variable/source-serif-4@5.3.2':
     resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
+
+  '@heyanurai/voice@0.1.0':
+    resolution: {integrity: sha512-43Pw6Y6n0lyn3Na2uFi94UFgJSddrqCopyGJe3LcxcnSSwfAN/6ypZeE8sUpgJ25Tged4V8jbR3MIOMOCWToUA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      onnxruntime-node: '>=1.20'
+    peerDependenciesMeta:
+      onnxruntime-node:
+        optional: true
 
   '@hono/node-server@2.1.8':
     resolution: {integrity: sha512-jdf7FHh6A1lzjpHHQUgxsg2GeER2vMetnAOfeActzcoli6jamlK+NAwL6Dsr5Fl3BS3tYUQzCdtZjU8Qxv7bEA==}
@@ -5081,6 +5074,12 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource-variable/source-serif-4@5.3.2': {}
+
+  '@heyanurai/voice@0.1.0(onnxruntime-node@1.31.1)':
+    dependencies:
+      '@huggingface/tokenizers': 0.2.0
+    optionalDependencies:
+      onnxruntime-node: 1.31.1
 
   '@hono/node-server@2.1.8(hono@4.13.19)':
     dependencies:
