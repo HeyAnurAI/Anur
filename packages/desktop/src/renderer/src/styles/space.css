@@ -148,6 +148,41 @@
   height: 13px;
 }
 
+/* A view's first read: grey rows where its list will be, gently pulsing. */
+.rail-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0;
+}
+
+.rail-loading span {
+  height: 44px;
+  border-radius: 10px;
+  background: var(--hover);
+  animation: rail-loading 1.2s ease-in-out infinite;
+}
+
+.rail-loading span:nth-child(2) {
+  width: 85%;
+}
+
+.rail-loading span:nth-child(3) {
+  width: 65%;
+}
+
+@keyframes rail-loading {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-loading span {
+    animation: none;
+  }
+}
+
 .rail-empty {
   padding: 48px 10px;
   text-align: center;

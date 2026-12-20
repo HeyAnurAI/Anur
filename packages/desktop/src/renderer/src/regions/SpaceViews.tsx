@@ -43,15 +43,27 @@ import { issueKey } from "@anur/core";
 
 type EventName = Parameters<typeof anur.on>[0];
 
-/** Read once, then again on each of `events` and when the window comes back to the front. */
-function useLive<T>(load: () => Promise<T>, events: readonly EventName[]): T | null {
-  const [value, setValue] = useState<T | null>(null);
+/** Each view's last read in this folder, so it draws at once when opened again. */
+const lastRead = new Map<string, unknown>();
+
+/** Forgets the views' last reads: another folder's lists aren't this one's. */
+export function forgetSpaceViews(): void {
+  lastRead.clear();
+}
+
+/**
+ * Read once, then again on each of `events` and when the window comes back to the front.
+ * Starts from the last read under `key`, refreshed behind it.
+ */
+function useLive<T>(key: string, load: () => Promise<T>, events: readonly EventName[]): T | null {
+  const [value, setValue] = useState<T | null>(() => (lastRead.get(key) as T | undefined) ?? null);
   useEffect(() => {
     let live = true;
     let timer = 0;
     const read = () => {
       void load().then(
         (v) => {
+          lastRead.set(key, v);
           if (live) setValue(v);
         },
         () => undefined,
@@ -74,7 +86,7 @@ function useLive<T>(load: () => Promise<T>, events: readonly EventName[]): T | n
       window.removeEventListener("focus", read);
     };
     // `events` is a constant list per view; only `load` changes what is read.
-  }, [load]);
+  }, [key, load]);
   return value;
 }
 
@@ -164,6 +176,17 @@ function Segments<T extends string>({
   );
 }
 
+/** The first read, before anything came back: grey rows where the list will be. */
+function Loading() {
+  return (
+    <div className="rail-loading" aria-label="Loading" role="status">
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
 /** Nothing to list: what it is in one line, and how something gets here in a quieter one. */
 function Empty({ title, how }: { title: string; how?: string }) {
   return (
@@ -186,7 +209,7 @@ const loadChats = () => anur.call("thread:recent", { all: true }).then((r) => r.
 const CHAT_EVENTS: readonly EventName[] = ["thread:event", "folder:changed", "people:changed"];
 
 export function ChatsView({ writable = true }: { writable?: boolean }) {
-  const loaded = useLive(loadChats, CHAT_EVENTS);
+  const loaded = useLive("chats", loadChats, CHAT_EVENTS);
   // What the menu changed here shows at once, before the next read confirms it.
   const [changed, setChanged] = useState<ReadonlyMap<string, Partial<ChatRow> | null>>(new Map());
   useEffect(() => {
@@ -228,7 +251,9 @@ export function ChatsView({ writable = true }: { writable?: boolean }) {
           <Segments value={whose} options={WHOSE} onChange={setWhose} label="Whose chats" />
         </div>
         {error ? <p className="rail-refused">{error}</p> : null}
-        {chats === undefined ? null : chats.length === 0 ? (
+        {chats === undefined ? (
+          <Loading />
+        ) : chats.length === 0 ? (
           <Empty
             title="No chats in this space yet."
             how="A chat started on any box, or on the whole space, shows here."
@@ -434,7 +459,7 @@ function readPicks(): Record<string, AgentId> {
 }
 
 export function MyTasksView() {
-  const mine = useLive(loadTasks, TASK_EVENTS);
+  const mine = useLive("tasks", loadTasks, TASK_EVENTS);
   const tasks = mine?.tasks ?? null;
   const trackers = useTrackers((tasks ?? []).flatMap((t) => (t.issue ? [t.issue] : [])));
   const agents = useAgents();
@@ -503,7 +528,9 @@ export function MyTasksView() {
           ) : null}
         </div>
         {refused ? <p className="rail-refused">{refused}</p> : null}
-        {tasks === null ? null : tasks.length === 0 ? (
+        {tasks === null ? (
+          <Loading />
+        ) : tasks.length === 0 ? (
           <Empty
             title="Nothing to do."
             how="A box you own that isn't Done or Cancelled shows here, from every doc in the space."
@@ -788,7 +815,7 @@ export function DecisionsView() {
   // Read again after a Keep or Drop here, which no event announces.
   const [version, setVersion] = useState(0);
   const load = useMemo(() => () => loadDecisions(), [version]);
-  const decisions = useLive(load, DECISION_EVENTS);
+  const decisions = useLive("decisions", load, DECISION_EVENTS);
   const [kind, setKind] = useState<DecisionKind | null>(null);
   const [query, setQuery] = useState("");
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -816,7 +843,9 @@ export function DecisionsView() {
     <div className="rail-view" aria-label="Decisions">
       <div className="rail-wrap">
         <h1>Decisions</h1>
-        {decisions === null ? null : all.length === 0 ? (
+        {decisions === null ? (
+          <Loading />
+        ) : all.length === 0 ? (
           <Empty
             title="No decisions yet."
             how="When you tell your agent how something should be, or correct it, the decision is kept here and every agent in the space follows it."
@@ -1046,5 +1075,5 @@ export function useOpenTaskCount(folder: string | null): number {
       folder ? anur.call("tasks:mine", {}).then((r) => r.tasks.length) : Promise.resolve(0),
     [folder],
   );
-  return useLive(load, TASK_EVENTS) ?? 0;
+  return useLive("open-tasks", load, TASK_EVENTS) ?? 0;
 }

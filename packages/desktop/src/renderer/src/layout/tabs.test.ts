@@ -47,7 +47,7 @@ import {
   openFromOutside,
   type Tabs,
 } from "./tabs.ts";
-import { CHATS_TAB, MY_TASKS_TAB } from "./space-views.ts";
+import { CHATS_TAB, DECISIONS_TAB, MY_TASKS_TAB } from "./space-views.ts";
 
 function memory() {
   const data = new Map<string, string>();
@@ -599,7 +599,7 @@ describe("Chrome's tab moves", () => {
 });
 
 describe("the rail's space views", () => {
-  it("opens each in its own tab, and goes back to it when it's already open", () => {
+  it("opens the first in a tab of its own, and goes back to it when it's already open", () => {
     let t = open(noTabs, "Plan.md");
     t = showView(t, MY_TASKS_TAB);
     expect(docsOf(t)).toEqual(["Plan.md", MY_TASKS_TAB]);
@@ -610,9 +610,19 @@ describe("the rail's space views", () => {
     expect(currentDoc(t)).toBe(MY_TASKS_TAB);
   });
 
+  it("switches that one tab to another view in place, from any tab", () => {
+    let t = showView(open(noTabs, "Plan.md"), CHATS_TAB);
+    t = select(t, t.tabs[0]?.id ?? "");
+    t = showView(t, DECISIONS_TAB);
+    expect(docsOf(t)).toEqual(["Plan.md", DECISIONS_TAB]);
+    expect(currentDoc(t)).toBe(DECISIONS_TAB);
+    // In place, not a step: Back doesn't walk through the views.
+    expect(t.tabs[1]?.history).toEqual([DECISIONS_TAB]);
+  });
+
   it("stays when the folder's docs are pruned: it's no file", () => {
     const t = showView(showView(open(noTabs, "Plan.md"), CHATS_TAB), MY_TASKS_TAB);
-    expect(docsOf(prune(t, []))).toEqual([CHATS_TAB, MY_TASKS_TAB]);
+    expect(docsOf(prune(t, []))).toEqual([MY_TASKS_TAB]);
   });
 });
 
