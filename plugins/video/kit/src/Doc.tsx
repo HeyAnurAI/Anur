@@ -9,6 +9,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { PictureLayer, planPicture, ScreenLayer, type PictureNode } from "./Picture";
 
 /**
  * The video: one scene per beat, each changing on its beat's spoken chunks
@@ -22,7 +23,12 @@ type Beat = Span & { id: string; chunks: (Span & { text: string })[] };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a scene's fields belong to its kind; the plugin checked them
 type Scene = { kind: string } & Record<string, any>;
 export type DocProps = {
-  script: { title: string; scenes: Record<string, Scene> };
+  script: {
+    title: string;
+    scenes: Record<string, Scene>;
+    /** The document's subject, drawn once and kept: its parts, and where each sits. */
+    picture?: { nodes: PictureNode[] };
+  };
   timeline: { beats: Beat[]; total: number };
   /** The narration's address, or null for a silent video. */
   audio: string | null;
@@ -852,25 +858,119 @@ function phases(chunks: Span[], lead: number): [number, number, number] {
 /** How long before its first word a scene's background comes in, in seconds. */
 const LEAD = 0.3;
 
+/** Scenes that stay across beats; every other kind is a card of its own beat. */
+const STAYS = new Set(["picture", "screen"]);
+
 export const Doc: React.FC<DocProps> = ({ script, timeline, audio }) => {
   const { fps, durationInFrames } = useVideoConfig();
   const beats = timeline.beats;
+  const nodes = script.picture?.nodes ?? [];
+  const plan = planPicture(nodes, beats, script.scenes);
+  // Beats next to each other on the same staying scene are one stretch of it.
+  const runs: { kind: string; beats: Beat[]; first: number }[] = [];
+  beats.forEach((b, i) => {
+    const kind = script.scenes[b.id]?.kind ?? "";
+    const last = runs[runs.length - 1];
+    if (last && STAYS.has(kind) && last.kind === kind) last.beats.push(b);
+    else runs.push({ kind, beats: [b], first: i });
+  });
   return (
     <AbsoluteFill style={{ background: INK }}>
       {audio ? <Audio src={audio} /> : null}
-      {beats.map((b, i) => {
-        const lead = i === 0 ? 0 : LEAD;
+      {runs.map((r) => {
+        const b = r.beats[0];
+        if (!b) return null;
+        const lead = r.first === 0 ? 0 : LEAD;
         const from = Math.round((b.start - lead) * fps);
-        const next = beats[i + 1];
+        const next = beats[r.first + r.beats.length];
         // Held a little under the next scene, which fades in over it.
         const until = next ? Math.round((next.start - LEAD) * fps) + 10 : durationInFrames;
-        const scene = script.scenes[b.id];
         return (
           <Sequence key={b.id} from={from} durationInFrames={Math.max(1, until - from)}>
-            <Beat beat={b} scene={scene} lead={lead} fade={i > 0} last={!next} />
+            {STAYS.has(r.kind) ? (
+              <Stay
+                kind={r.kind}
+                beats={r.beats}
+                offset={from / fps}
+                fade={r.first > 0}
+                last={!next}
+              >
+                {r.kind === "picture" ? (
+                  <PictureLayer plan={plan} nodes={nodes} offset={from / fps} />
+                ) : (
+                  <ScreenLayer beats={r.beats} scenes={script.scenes} offset={from / fps} />
+                )}
+              </Stay>
+            ) : (
+              <Beat
+                beat={b}
+                scene={script.scenes[b.id]}
+                lead={lead}
+                fade={r.first > 0}
+                last={!next}
+              />
+            )}
           </Sequence>
         );
       })}
+    </AbsoluteFill>
+  );
+};
+
+/** A scene that stays for several beats, with the narrator's words under it. */
+const Stay: React.FC<{
+  kind: string;
+  beats: Beat[];
+  offset: number;
+  fade: boolean;
+  last: boolean;
+  children: React.ReactNode;
+}> = ({ kind, beats, offset, fade, last, children }) => {
+  const t = useT();
+  const end = (beats[beats.length - 1]?.end ?? 0) - offset;
+  const leaving = last ? 0 : ease(t, end + 0.05, 0.2);
+  // Each beat's words, from this stretch's own start; none shown in the pause between beats.
+  const now = beats.find((b) => t >= b.start - offset - 0.05 && t <= b.end - offset + 0.2);
+  const chunks = (now?.chunks ?? []).map((c) => ({
+    ...c,
+    start: c.start - offset,
+    end: c.end - offset,
+  }));
+  return (
+    <AbsoluteFill
+      style={{
+        background: BG[kind === "screen" ? "sky" : "glow"],
+        opacity: fade ? ease(t, 0, 0.3) : 1,
+      }}
+    >
+      <div
+        style={{
+          position: "relative",
+          width: 1280,
+          height: 720,
+          transform: "scale(1.5)",
+          transformOrigin: "0 0",
+          fontFamily: FONT,
+          fontWeight: 800,
+          color: INK,
+          opacity: 1 - leaving,
+        }}
+      >
+        {children}
+        {/* What the camera leaves at the foot fades out under the narrator's words. */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 190,
+            background:
+              "linear-gradient(to bottom, rgb(250 249 246 / 0) 0%, rgb(250 249 246 / .96) 55%)",
+          }}
+        />
+        {now ? <Caption chunks={chunks} dark={false} /> : null}
+      </div>
     </AbsoluteFill>
   );
 };

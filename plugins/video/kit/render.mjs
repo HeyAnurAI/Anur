@@ -17,7 +17,9 @@ const build = path.join(here, "build");
 /** The scenes' page, built once and again whenever a scene file is newer. */
 async function page() {
   const newest = Math.max(
-    ...["index.ts", "Root.tsx", "Doc.tsx"].map((f) => statSync(path.join(here, "src", f)).mtimeMs),
+    ...["index.ts", "Root.tsx", "Doc.tsx", "Picture.tsx"].map(
+      (f) => statSync(path.join(here, "src", f)).mtimeMs,
+    ),
   );
   const index = path.join(build, "index.html");
   if (existsSync(index) && statSync(index).mtimeMs > newest) return build;
