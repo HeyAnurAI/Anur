@@ -586,7 +586,8 @@ export function FileTree({
     ]
       .filter(Boolean)
       .join(" ");
-    const pad = (isDoc ? 22 : 8) + depth * 14;
+    // A doc's name starts where a folder's does: past the arrow (5) and its gap (6).
+    const pad = (isDoc ? 19 : 8) + depth * 14;
     const caret = isDoc ? null : (
       <span className={open.has(n.path) ? "caret open" : "caret"} aria-hidden="true" />
     );
