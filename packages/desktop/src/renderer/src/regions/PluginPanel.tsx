@@ -251,11 +251,14 @@ function Agent({
   const [mine, setMine] = useState<AgentId | null>(null);
   const kept = agents.find((a) => a === saved?.agent) ?? null;
   const agent = mine ?? kept ?? first;
-  // The plugin's picks for this agent where it has some; else as a new chat would start.
-  const lay: Lay = (options, a) =>
-    savedNow.current?.agent === a
-      ? withKept(options, Object.fromEntries(savedNow.current.picks.map((p) => [p.id, p.value])))
-      : keptFor(options, a);
+  // The plugin's picks for this agent where it has some; else as a new chat would start. Picks
+  // kept with no agent are the plugin's own starting ones, laid over any agent's.
+  const lay: Lay = (options, a) => {
+    const s = savedNow.current;
+    const picks = Object.fromEntries((s?.picks ?? []).map((p) => [p.id, p.value]));
+    if (s?.agent === a) return withKept(options, picks);
+    return s && s.agent === undefined ? withKept(keptFor(options, a), picks) : keptFor(options, a);
+  };
   const [options, setOptions] = useAgentChoices(agent, lay);
   // A mode is how a chat asks before it acts: a question with no tools has none to pick.
   const shown = options.filter((o) => o.id !== "mode");
