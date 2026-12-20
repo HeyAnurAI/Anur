@@ -1,9 +1,8 @@
-import { voiceNamed } from "../../shared/voices.ts";
-import type { Voice, VoiceNow } from "./voice.ts";
+import type { VoiceEngine, VoiceNow } from "./engine.ts";
 
 /**
- * Voice mode's calls as the page makes them (shared/ipc-contract.ts `voice:*`): the
- * Mac app answers its windows with these, and Anur Connect its web map (voice-stdio.ts).
+ * The engine's calls as a page makes them, over whatever carries them: an app's IPC,
+ * or a JSON line each way (stdio.ts). Sound goes as base64 16-bit PCM at 16 kHz.
  */
 
 const OFF: VoiceNow = { hear: "none", speak: "none", turn: "none", on: false, progress: null };
@@ -16,7 +15,7 @@ export function pcmFrom(base64: string): Float32Array {
   return sound;
 }
 
-export function voiceCalls(voice: () => Voice | null) {
+export function engineCalls(voice: () => VoiceEngine | null) {
   return {
     status: async (): Promise<VoiceNow> => (await voice()?.look()) ?? OFF,
     set: async ({ on }: { on: boolean }): Promise<VoiceNow> => {
@@ -30,19 +29,19 @@ export function voiceCalls(voice: () => Voice | null) {
     hear: async ({ pcm, turn }: { pcm: string; turn?: boolean | undefined }) => {
       const v = voice();
       if (!v) return { text: "" };
-      return { text: await v.hear(pcmFrom(pcm), turn === true).catch(() => "") };
+      return { text: await v.hear(pcmFrom(pcm), { turn: turn === true }).catch(() => "") };
     },
     listen: async ({ pcm, fresh }: { pcm: string; fresh?: boolean | undefined }) => {
       const v = voice();
       if (!v) return { sure: null };
-      return { sure: await v.listen(pcmFrom(pcm), fresh === true) };
+      return { sure: await v.listen(pcmFrom(pcm), { fresh: fresh === true }) };
     },
     speak: async ({ text, voice: name }: { text: string; voice?: string | undefined }) => {
       // One piece today; a part that streams gives several, and this call grows an event then.
-      const pieces: Buffer[] = [];
+      const pieces: Uint8Array[] = [];
       const v = voice();
-      const ok = v ? await v.speak(text, (wav) => pieces.push(wav), voiceNamed(name)) : false;
-      return { wav: ok && pieces[0] ? pieces[0].toString("base64") : null };
+      const ok = v ? await v.speak(text, { piece: (wav) => pieces.push(wav), voice: name }) : false;
+      return { wav: ok && pieces[0] ? Buffer.from(pieces[0]).toString("base64") : null };
     },
   };
 }

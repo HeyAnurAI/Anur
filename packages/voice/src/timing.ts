@@ -1,7 +1,5 @@
-import type { UsageEvents } from "@anur/services/usage-events";
-
 /**
- * Where a voice turn's time went, from the person's last word to Anur's first:
+ * Where a voice turn's time went, from the person's last word to the reply's first:
  * each stage is marked once as it is reached, and the turn is one line in the
  * console (`[voice] turn …`). Read these before changing a wait or a model.
  */
@@ -20,6 +18,19 @@ export type Stage =
   /** A whole sentence to say, and its sound starting. */
   | "sentence"
   | "sound";
+
+/** A turn in milliseconds: the whole, and each stage that was reached. */
+export type TurnNumbers = {
+  ms: number;
+  /** Whether the agent was asked, or the app answered at once. */
+  asked: boolean;
+  pause_ms?: number;
+  hear_ms?: number;
+  to_agent_ms?: number;
+  agent_ms?: number;
+  first_words_ms?: number;
+  voice_ms?: number;
+};
 
 const secs = (ms: number) => (ms / 1000).toFixed(1);
 
@@ -40,8 +51,8 @@ export class TurnTiming {
     return this.at[stage] !== undefined;
   }
 
-  /** The turn in milliseconds, for the perf event; null until its sound has begun. */
-  numbers(): UsageEvents["perf.voice_turn"] | null {
+  /** The turn in milliseconds, for an app's analytics; null until its sound has begun. */
+  numbers(): TurnNumbers | null {
     const t = this.at;
     const from = t.quiet ?? t.ended;
     if (from === undefined || t.sound === undefined) return null;

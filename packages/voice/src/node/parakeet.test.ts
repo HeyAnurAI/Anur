@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decode, features } from "./hear-parakeet.ts";
+import { decode, features } from "./parakeet.ts";
 
 describe("sound as Parakeet takes it", () => {
   it("is 128 bands by one frame per 10 ms, with the last frame left out of the sound", () => {

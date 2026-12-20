@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spoken } from "./hear-moonshine.ts";
+import { spoken } from "./moonshine.ts";
 
 describe("the sound given to the model that hears", () => {
   it("is cut to its spoken stretch, a little quiet kept at each end", () => {

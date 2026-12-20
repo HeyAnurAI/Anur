@@ -182,17 +182,18 @@ pnpm check
 
 `pnpm dev` starts the app from source; `pnpm check` runs what CI runs (typecheck, lint, format, tests).
 
-| Package             | What                                                                     |
-| ------------------- | ------------------------------------------------------------------------ |
-| `packages/core`     | Sections, IDs, context and the run pipeline. No Electron, React or disk. |
-| `packages/desktop`  | The app: main, preload, renderer, agent host and MCP server.             |
-| `packages/web`      | The map on the web.                                                      |
-| `packages/helper`   | Anur Connect, the web map's helper on your Mac, and its protocol.        |
-| `packages/services` | Backend services shared by the app and the web.                          |
-| `packages/system`   | The system map: repos, parts and IDs read from a folder.                 |
-| `plugins/`          | Plugins, such as Git and Linear.                                         |
-| `evals/`            | Evals that check runs and context; they spend your own tokens.           |
-| `brand/`            | The app icon, the mark, and colour and type tokens.                      |
+| Package             | What                                                                        |
+| ------------------- | --------------------------------------------------------------------------- |
+| `packages/core`     | Sections, IDs, context and the run pipeline. No Electron, React or disk.    |
+| `packages/desktop`  | The app: main, preload, renderer, agent host and MCP server.                |
+| `packages/web`      | The map on the web.                                                         |
+| `packages/helper`   | Anur Connect, the web map's helper on your Mac, and its protocol.           |
+| `packages/services` | Backend services shared by the app and the web.                             |
+| `packages/system`   | The system map: repos, parts and IDs read from a folder.                    |
+| `packages/voice`    | Voice conversations on your own computer, Anur's voice mode its first user. |
+| `plugins/`          | Plugins, such as Git and Linear.                                            |
+| `evals/`            | Evals that check runs and context; they spend your own tokens.              |
+| `brand/`            | The app icon, the mark, and colour and type tokens.                         |
 
 ## Contributing
 

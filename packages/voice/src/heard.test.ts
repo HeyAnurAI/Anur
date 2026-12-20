@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Heard } from "./voice-heard.ts";
+import { Heard } from "./heard.ts";
 
 const frames = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i * 32);
 

@@ -1,5 +1,5 @@
 import { VOICE_STYLE, VOICE_STYLE_MAX } from "../../../shared/voice-ask.ts";
-import { voiceNamed } from "../../../shared/voices.ts";
+import { voiceNamed } from "@heyanurai/voice";
 
 /** The voice Anur speaks in, picked in Settings → Voice and kept on this Mac. */
 const KEY = "anur.voice";

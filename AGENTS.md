@@ -68,6 +68,7 @@ A change that breaks one of these doesn't ship, however much it adds. Before a r
   - `src/preload`: `window.anur.call`, the page's only way out.
   - `src/renderer`: sandboxed, no Node or Electron; ESLint rejects those imports here.
 - `packages/services`: Anur's backend services, shared by the Mac app and the web map: the AWS layer, bug reports and usage events. Each service keeps its model, request and response types beside it; see "Usage events" in `docs/patterns.md`.
+- `packages/voice` (`@heyanurai/voice`): voice conversations as a library, with no Anur in it, to be published for anyone (Harshit, 2026-12-20). The page side (`Conversation`, the turn-taking loop) runs in any browser; `src/node` has the engine and the model parts. Anur's voice mode is its first user, through `layout/voice-session.ts`. Its options and calls are a public interface: add an option, never a positional argument, and change what is there only with a reason worth breaking its users for.
 - A new package is split out only when something else consumes it.
 
 ## Rules the design fixes

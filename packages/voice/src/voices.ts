@@ -1,7 +1,7 @@
 /**
- * The voices Anur can speak in: Phonon's English ones, by the names its makers
- * gave them, each with a word or two on how it sounds (ours, from their notes).
- * Picked in Settings → Voice; a voice's file is fetched the first time it speaks.
+ * The voices Phonon speaks in (phonon.ts): its English ones, by the names its makers
+ * gave them, each with a word or two on how it sounds (ours, from their notes). A
+ * voice's file is fetched the first time it speaks.
  */
 export type VoiceChoice = { name: string; accent: "American" | "British"; sounds: string };
 
@@ -35,6 +35,6 @@ export const VOICES: readonly VoiceChoice[] = [
 
 export const DEFAULT_VOICE = "Harper";
 
-/** A name Anur has a voice for; anything else is the default. */
+/** A name there is a voice for; anything else is the default. */
 export const voiceNamed = (name: string | null | undefined): string =>
   VOICES.some((v) => v.name === name) ? (name as string) : DEFAULT_VOICE;

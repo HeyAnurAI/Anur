@@ -1,5 +1,5 @@
 /**
- * What is said to the voice session itself, not to the map or its agent: say
+ * What is said to the conversation itself, not to its agent: say
  * that again, never mind, stop listening, goodbye. Read here, whole lines only,
  * so they work at once and when nothing else does: the way out is never a
  * question for an agent (a global escape word is the oldest rule of voice).
@@ -82,18 +82,31 @@ const SAYS: Record<LocalCommand, readonly string[]> = {
   ],
 };
 
-/** Words around a command that change nothing: "okay, never mind, thanks". */
-const AROUND =
-  /^(?:(?:ok|okay|oh|um|uh|hey|please|anur|so|well|actually|alright|all right)[\s,]+)+|(?:[\s,]+(?:please|thanks|thank you|anur|for now|now))+$/g;
+/**
+ * Words around a command that change nothing: "okay, never mind, thanks". `name` is what
+ * people call the assistant, said around a command too: "okay Anur, never mind".
+ */
+const around = (name: string) => {
+  const it = name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}' ]+/gu, " ")
+    .trim()
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const named = it ? `|${it}` : "";
+  return new RegExp(
+    `^(?:(?:ok|okay|oh|um|uh|hey|please|so|well|actually|alright|all right${named})[\\s,]+)+|(?:[\\s,]+(?:please|thanks|thank you|for now|now${named}))+$`,
+    "gu",
+  );
+};
 
-export function localCommand(line: string): LocalCommand | null {
+export function localCommand(line: string, name = ""): LocalCommand | null {
   const said = line
     .toLowerCase()
     .replace(/[’`]/g, "'")
     .replace(/[^\p{L}\p{N}' ,]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(AROUND, "")
+    .replace(around(name), "")
     .replace(/,/g, "")
     .trim();
   if (!said) return null;

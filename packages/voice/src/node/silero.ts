@@ -2,7 +2,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type * as Ort from "onnxruntime-node";
 import { fetchTo, has } from "./fetch-to.ts";
-import { SPEECH_FILE, SPEECH_FROM, SPEECH_SHA256 } from "./voice-files.ts";
+import type { DetectingPart, Listener } from "./parts.ts";
+import { SPEECH_FILE, SPEECH_FROM, SPEECH_SHA256 } from "./files.ts";
 
 const RATE = 16_000;
 /** Silero hears 32 ms at a time, with the 4 ms before it. */
@@ -10,9 +11,6 @@ const FRAME = 512;
 const BEFORE = 64;
 /** How sure it must be that a frame is a voice. */
 export const VOICED = 0.5;
-
-/** How sure each 32 ms is a voice (0 to 1), for sound that follows what it was last given. */
-export type Listener = (pcm: Float32Array) => Promise<number[]>;
 
 /** Enough voice to be a word: about an eighth of a second of it. "Yes" and "stop" pass. */
 export const hasSpeech = (sure: readonly number[]) => sure.filter((p) => p >= VOICED).length >= 4;
@@ -22,18 +20,18 @@ export const hasSpeech = (sure: readonly number[]) => sure.filter((p) => p >= VO
  * sound is a person's voice, which loudness can't say. A door, a fan or the
  * murmur echo cancelling leaves is loud and not a voice.
  */
-export function silero(onnx: string) {
+export function silero(onnx: string): DetectingPart {
   let session: Promise<Ort.InferenceSession> | null = null;
   const at = (dir: string) => path.join(dir, "silero-vad", SPEECH_FILE);
   return {
     name: "silero-vad",
-    ready: async (dir: string, fetching: () => void, stop?: AbortSignal) => {
+    bytes: 2_000_000,
+    ready: async ({ dir, fetching, signal }) => {
       if (await has(at(dir))) return;
       fetching();
-      await fetchTo(SPEECH_FROM + SPEECH_FILE, at(dir), SPEECH_SHA256, stop);
+      await fetchTo(SPEECH_FROM + SPEECH_FILE, at(dir), SPEECH_SHA256, signal);
     },
-    /** A listener from quiet: it remembers what it heard, so one is kept per stretch of sound. */
-    listener: (dir: string): Listener => {
+    listener: ({ dir }): Listener => {
       const ort = createRequire(import.meta.url)(onnx) as typeof Ort;
       session ??= ort.InferenceSession.create(at(dir), {
         intraOpNumThreads: 1,
@@ -70,4 +68,3 @@ export function silero(onnx: string) {
     },
   };
 }
-export type SpeechPart = ReturnType<typeof silero>;

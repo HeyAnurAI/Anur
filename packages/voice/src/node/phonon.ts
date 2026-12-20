@@ -3,8 +3,8 @@ import { chmod, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fetchTo, has } from "./fetch-to.ts";
 import type { SpeakingPart } from "./parts.ts";
-import { DEFAULT_VOICE } from "../../shared/voices.ts";
-import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION } from "./voice-files.ts";
+import { DEFAULT_VOICE, voiceNamed } from "../voices.ts";
+import { PTTS_BUILDS, PTTS_FROM, PTTS_VERSION } from "./files.ts";
 
 /**
  * Phonon 31M (65 MB) through its makers' runner, `ptts` (9 MB), both Apache
@@ -59,7 +59,9 @@ export function phonon(): SpeakingPart {
   };
   return {
     name: "phonon-31m-en",
-    ready: async (dir, fetching, stop) => {
+    // The runner (9 MB), the model (65 MB) and a voice or two.
+    bytes: 90_000_000,
+    ready: async ({ dir, fetching, signal: stop }) => {
       if (!build) throw new Error(`No Phonon runner for ${process.platform} on ${process.arch}.`);
       if (!(await has(ptts(dir)))) {
         fetching();
@@ -91,7 +93,8 @@ export function phonon(): SpeakingPart {
       await say(dir, "Ready.", DEFAULT_VOICE, stop);
     },
     // A voice not spoken in before isn't here: that run fails at once, and the next fetches it (a second or so).
-    speak: async (dir, text, piece, voice) => {
+    speak: async (text, { dir, piece, voice: asked }) => {
+      const voice = voiceNamed(asked);
       piece(await say(dir, text, voice, undefined, true).catch(() => say(dir, text, voice)));
     },
   };

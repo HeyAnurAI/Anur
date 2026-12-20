@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds `anur-hear` (src/main/voice/apple-hear.swift), voice mode's hearing with
+ * Builds `anur-hear` (@heyanurai/voice's src/node/apple-hear.swift), voice mode's hearing with
  * macOS's own speech model, for Apple silicon from macOS 13 (it hears only on 26+).
  * Run by `pnpm build` into build/apple-hear, and by Anur Connect's build beside its host.
  * Anywhere but a Mac it does nothing: Windows keeps Moonshine.
@@ -28,7 +28,7 @@ export function buildAppleHear(dir) {
       "arm64-apple-macos13.0",
       "-o",
       path.join(dir, APPLE_HEAR),
-      path.join(desktop, "src", "main", "voice", "apple-hear.swift"),
+      path.join(desktop, "..", "voice", "src", "node", "apple-hear.swift"),
     ],
     { stdio: "inherit" },
   );
