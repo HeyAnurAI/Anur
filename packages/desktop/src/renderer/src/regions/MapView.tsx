@@ -2004,6 +2004,36 @@ export function MapView({
     // Only when the selection or the boxes change, not on every pan.
   }, [selectedId, boxes, held]);
 
+  // The map narrowed, as the chat panel opening makes it: the selected box stays in view
+  // rather than going under the panel.
+  const inView = useRef({ boxes, selectedId });
+  inView.current = { boxes, selectedId };
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let width = el.getBoundingClientRect().width;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      const narrower = r.width < width - 1;
+      width = r.width;
+      const b = inView.current.boxes.find((x) => x.id === inView.current.selectedId);
+      if (!narrower || !b) return;
+      setView((v) => {
+        if (!v) return v;
+        const pad = 40;
+        const right = (b.x + b.w / 2) * v.z + v.x;
+        const left = (b.x - b.w / 2) * v.z + v.x;
+        if (right <= r.width - pad) return v;
+        const dx = Math.max(r.width - pad - right, pad - left);
+        return { ...v, x: v.x + dx };
+      });
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
+
   // How it is now, for when it's returned to.
   useLayoutEffect(() => {
     const title = boxes.find((b) => b.side === 0);
