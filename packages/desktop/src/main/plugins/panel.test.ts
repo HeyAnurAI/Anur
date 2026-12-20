@@ -159,6 +159,11 @@ describe("who a plugin's question goes to", () => {
     expect(askAs(PICK, () => false)).toBeNull();
     expect(askAs(JSON.stringify({ agent: "someone-else", picks: [] }), () => true)).toBeNull();
     expect(askAs("haiku", on)).toBeNull();
+    // A plugin's own starting choices name no agent: they go to whoever a new chat runs on.
+    expect(askAs('{"picks":[{"id":"effort","value":"low"}]}', () => false)).toEqual({
+      agent: null,
+      picks: [{ id: "effort", value: "low" }],
+    });
     expect(askAs('{"agent":', on)).toBeNull();
   });
 });
