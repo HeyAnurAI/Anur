@@ -711,8 +711,13 @@ button.settings-attachment-path {
   color: var(--ink);
 }
 
+.plugin-action.danger {
+  color: var(--red);
+}
+
 .plugin-action.danger:hover {
-  color: var(--red, #be402c);
+  background: var(--red-wash);
+  color: var(--red);
 }
 
 /* Update on an installed card: the app's primary button, small, beside its menu. */

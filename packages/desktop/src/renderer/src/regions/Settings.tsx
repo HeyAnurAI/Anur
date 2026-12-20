@@ -1021,7 +1021,7 @@ function PluginMenu({
           });
         }}
       >
-        Uninstall…
+        Uninstall
       </button>
     </span>
   );
