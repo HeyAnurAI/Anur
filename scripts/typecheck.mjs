@@ -10,7 +10,6 @@ import path from "node:path";
 
 const PROJECTS = [
   ".",
-  "plugins",
   "packages/core",
   "packages/system",
   "packages/services",
