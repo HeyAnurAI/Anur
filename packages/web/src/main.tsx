@@ -51,10 +51,11 @@ setWebHost({
  */
 const space = await browserSpace(indexedKeep()).catch(() =>
   browserSpace({
-    load: () => Promise.resolve({ docs: {}, maps: {}, folders: [] }),
+    load: () => Promise.resolve({ docs: {}, maps: {}, folders: [], welcomed: false }),
     put: () => undefined,
     drop: () => undefined,
     setFolders: () => undefined,
+    setWelcomed: () => undefined,
   }),
 );
 space.seed(
@@ -68,15 +69,7 @@ space.seed(
     })
     .catch(() => null),
 );
-// Once per browser, as a new space on the Mac: a person who deletes it doesn't get it back.
-try {
-  if (!localStorage.getItem("anur.browserWelcome")) {
-    space.welcome();
-    localStorage.setItem("anur.browserWelcome", "done");
-  }
-} catch {
-  // Storage blocked: no welcome, rather than one every visit.
-}
+space.welcome();
 const connected = () => session.get().link.kind === "on";
 /** Every request that belongs to the space in front, and Connect's panels for a folder. */
 const SPACE_CALLS: ReadonlySet<string> = new Set([

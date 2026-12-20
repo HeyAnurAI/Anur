@@ -29,10 +29,13 @@ export type Keep = {
     docs: Record<string, Doc>;
     maps: Record<string, DocMap>;
     folders: string[];
+    /** The welcome doc was offered to this space once already. */
+    welcomed: boolean;
   }>;
   put: (kind: "docs" | "maps", key: string, value: unknown) => void;
   drop: (kind: "docs" | "maps", key: string) => void;
   setFolders: (folders: string[]) => void;
+  setWelcomed: () => void;
 };
 
 /** A hash of a doc's text, for `doc:save`'s compare-and-swap. */
@@ -55,6 +58,7 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
   const folders = new Set(kept.folders);
   /** The welcome doc written into this space just now, opened first (`welcome` below). */
   let welcomed: string | null = null;
+  let offered = kept.welcomed;
 
   const state = (): FolderState => {
     const paths = [...docs.keys()].sort();
@@ -240,8 +244,11 @@ export async function browserSpace(keep: Keep, now: () => number = Date.now) {
   return {
     state,
     handlers,
-    /** An empty space starts on the welcome doc, without its drawing: drawings aren't kept here. */
+    /** Once per space: an empty one starts on the welcome doc, without the drawing it can't keep. */
     welcome() {
+      if (offered) return;
+      offered = true;
+      keep.setWelcomed();
       if (docs.size > 0) return;
       const at = now();
       write(WELCOME_DOC, { text: welcomeText({ drawing: false }), created: at, changed: at });
@@ -310,9 +317,10 @@ export function indexedKeep(name = "anur-browser-space"): Keep {
       const [docs, maps, meta] = await Promise.all([
         all<Doc>("docs"),
         all<DocMap>("maps"),
-        all<string[]>("meta"),
+        all<unknown>("meta"),
       ]);
-      return { docs, maps, folders: meta.folders ?? [] };
+      const folders = Array.isArray(meta.folders) ? (meta.folders as string[]) : [];
+      return { docs, maps, folders, welcomed: meta.welcomed === true };
     },
     put: (kind, key, value) => {
       change(kind, (s) => s.put(value, key));
@@ -322,6 +330,9 @@ export function indexedKeep(name = "anur-browser-space"): Keep {
     },
     setFolders: (list) => {
       change("meta", (s) => s.put(list, "folders"));
+    },
+    setWelcomed: () => {
+      change("meta", (s) => s.put(true, "welcomed"));
     },
   };
 }

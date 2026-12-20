@@ -18,6 +18,7 @@ function memory(): Keep {
         docs: structuredClone(stored.docs) as never,
         maps: structuredClone(stored.maps) as never,
         folders: (stored.meta.folders as string[] | undefined) ?? [],
+        welcomed: stored.meta.welcomed === true,
       }),
     put: (kind, key, value) => {
       stored[kind] = { ...stored[kind], [key]: structuredClone(value) };
@@ -27,6 +28,9 @@ function memory(): Keep {
     },
     setFolders: (folders) => {
       stored.meta = { ...stored.meta, folders };
+    },
+    setWelcomed: () => {
+      stored.meta = { ...stored.meta, welcomed: true };
     },
   };
 }
@@ -134,13 +138,21 @@ describe("a space kept in this browser, without Anur Connect", () => {
     expect(space.state().docs).toEqual(["Map.md"]);
   });
 
-  it("starts an empty space on the welcome doc, without the drawing it can't keep", async () => {
-    const space = await browserSpace(memory());
+  it("starts an empty space on the welcome doc once, without the drawing it can't keep", async () => {
+    const keep = memory();
+    const space = await browserSpace(keep);
     space.welcome();
     expect(space.state()).toMatchObject({ docs: ["Welcome.md"], welcome: "Welcome.md" });
     const doc = call(space.handlers, "doc:open", { path: "Welcome.md" }) as { text: string };
     expect(doc.text).toContain("## Where to go?");
     expect(doc.text).not.toContain("excalidraw");
+
+    // Deleted, it doesn't come back: the space itself keeps that it was offered.
+    call(space.handlers, "file:trash", { path: "Welcome.md" });
+    const next = await browserSpace(keep);
+    next.welcome();
+    expect(next.state().docs).toEqual([]);
+    expect(next.state().welcome).toBeUndefined();
 
     const used = await browserSpace(memory());
     call(used.handlers, "doc:create", { path: "Plan.md" });
