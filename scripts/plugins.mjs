@@ -1,8 +1,10 @@
 /**
- * Anur's standard plugins (Plugins and Git mock): each folder in plugins/ is
- * one plugin, a manifest and its source. This builds each into one ES
- * module, writes the feed's index with each file's hash, and signs the index
- * with Anur's plugin key, so the app installs nothing anyone else wrote.
+ * Anur's standard plugins (Plugins and Git mock). A plugin in its own repo
+ * (Git, Linear) is named with its version in plugins/external.json: its
+ * GitHub release's module is taken as built. A folder in plugins/ is a
+ * plugin still in this repo, a manifest and its source, built here. This
+ * writes the feed's index with each file's hash, and signs the index with
+ * Anur's plugin key, so the app installs nothing anyone else wrote.
  *
  *   pnpm plugins:feed <dir>     build and sign a feed into <dir>, to test with ANUR_PLUGIN_FEED
  *   pnpm plugins:check          what a publish would ship; fails if a plugin changed without a new version
@@ -16,6 +18,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -54,6 +57,12 @@ async function bundler() {
   return import(pathToFileURL(viteRequire.resolve("rolldown")).href);
 }
 
+/** The plugins in their own repos, each by the version of its GitHub release. */
+function external() {
+  const file = path.join(root, "plugins", "external.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).plugins : [];
+}
+
 /** Builds every plugin into `out` and writes the signed index beside them. */
 export async function buildFeed(out) {
   mkdirSync(out, { recursive: true });
@@ -70,6 +79,37 @@ export async function buildFeed(out) {
       logLevel: "silent",
       output: { file: path.join(out, file), format: "esm" },
     });
+    const sha256 = createHash("sha256")
+      .update(readFileSync(path.join(out, file)))
+      .digest("hex");
+    plugins.push({ ...manifest, file, sha256 });
+  }
+  for (const { repo, version } of external()) {
+    const dl = mkdtempSync(path.join(tmpdir(), "anur-plugin-release-"));
+    execFileSync(
+      "gh",
+      [
+        "release",
+        "download",
+        `v${version}`,
+        "-R",
+        repo,
+        "-p",
+        "*.mjs",
+        "-p",
+        "manifest.json",
+        "-D",
+        dl,
+      ],
+      { stdio: ["ignore", "ignore", "inherit"] },
+    );
+    const manifest = JSON.parse(readFileSync(path.join(dl, "manifest.json"), "utf8"));
+    if (manifest.version !== version)
+      throw new Error(`${repo} v${version}'s manifest says ${String(manifest.version)}.`);
+    if (plugins.some((p) => p.id === manifest.id))
+      throw new Error(`${manifest.id} is both in plugins/ and in plugins/external.json.`);
+    const file = `${manifest.id}-${manifest.version}.mjs`;
+    copyFileSync(path.join(dl, file), path.join(out, file));
     const sha256 = createHash("sha256")
       .update(readFileSync(path.join(out, file)))
       .digest("hex");
@@ -114,7 +154,7 @@ export async function plan(built, live = SITE) {
       out.publish.push(`${p.id} ${was ? `${was.version} → ` : ""}${p.version}`);
     else if (was.version === p.version && was.sha256 !== p.sha256)
       out.problems.push(
-        `${p.id} changed since ${p.version} was published: bump "version" in plugins/${p.id}/manifest.json.`,
+        `${p.id} changed since ${p.version} was published: bump "version" in its manifest.json.`,
       );
     else if (newer(was.version, p.version))
       out.problems.push(

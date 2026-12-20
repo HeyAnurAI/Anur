@@ -78,7 +78,7 @@ Every file that changes often has its writing device in its name, so two people 
 
 - **One Mac, two copies of a folder.** The device's ID is the Mac's, so both copies add lines to the same logs, and git's line merge clashes on two additions at a file's end. The logs only grow, and every reader orders lines by time and counts each once by its ID (`mergeLines`), so the right merge is always both sides' lines: `.anur/.gitattributes` says `*.jsonl merge=union`, git's own merge, which works in any git client. A folder made before that gets the line when Anur next opens it.
 - **A device deleting another's files.** The tidy of a gone section's history removed every device's file, while the other device was still adding to its own. It now removes this device's file only (`versions.ts`, `forget`); each device clears its own when its tidy runs.
-- **Whatever is left.** The Git plugin settles any conflict inside an `.anur/` folder itself, before it reports anything (`settleAnur` in `plugins/git`): a log keeps both sides' lines, any other file keeps this Mac's, and a file one side deleted and the other changed is kept. A person is only ever asked about their own docs, never about a path made of IDs.
+- **Whatever is left.** The Git plugin settles any conflict inside an `.anur/` folder itself, before it reports anything (`settleAnur` in HeyAnurAI/git-plugin): a log keeps both sides' lines, any other file keeps this Mac's, and a file one side deleted and the other changed is kept. A person is only ever asked about their own docs, never about a path made of IDs.
 
 A new kind of file in `.anur/` follows the same rules: one writer per file, a log if it grows, and nothing that removes or rewrites another device's file.
 

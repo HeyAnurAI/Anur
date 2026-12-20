@@ -32,6 +32,8 @@
     "eval:app": "node evals/app/run.ts",
     "eval:web": "node evals/web/run.ts",
     "check:ui": "pnpm --filter @anur/desktop build && node evals/ui/run.ts",
+    "plugin-api:build": "node scripts/plugin-api.mjs build",
+    "plugin-api:publish": "node scripts/plugin-api.mjs publish",
     "plugins:feed": "node scripts/plugins.mjs feed",
     "plugins:check": "node scripts/plugins.mjs check",
     "plugins:publish": "node scripts/plugins.mjs publish",
