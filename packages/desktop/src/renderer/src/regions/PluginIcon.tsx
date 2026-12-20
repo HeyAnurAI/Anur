@@ -1,25 +1,16 @@
-/** A plugin's icon on its card in Settings (Mock - Plugin Cards): a glyph on a tinted tile. */
+import { serviceByKey } from "../icons/services/index.tsx";
+
+/** A plugin's own name for the service whose logo it shows, where they differ. */
+const SERVICE: Record<string, string> = { git: "github" };
+
+/** A brand colour too dark to read on a dark sheet, such as GitHub's: drawn in ink instead. */
+function tooDark(hex: string): boolean {
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0) < 60;
+}
+
+/** Glyphs for plugins with no service logo. */
 const ICONS: Record<string, { hue: string; glyph: React.ReactNode }> = {
-  git: {
-    hue: "#b7791f",
-    glyph: (
-      <>
-        <circle cx="6" cy="4.5" r="1.8" />
-        <circle cx="6" cy="15.5" r="1.8" />
-        <circle cx="14" cy="8" r="1.8" />
-        <path d="M6 6.3v7.4M14 9.8c0 3-4 2.6-7.2 4.6" />
-      </>
-    ),
-  },
-  linear: {
-    hue: "#6a43c4",
-    glyph: (
-      <>
-        <rect x="3" y="3" width="14" height="14" rx="3.5" />
-        <path d="m7 10 2 2 4-4.5" />
-      </>
-    ),
-  },
   video: {
     hue: "#c2416b",
     glyph: (
@@ -38,15 +29,6 @@ const ICONS: Record<string, { hue: string; glyph: React.ReactNode }> = {
       </>
     ),
   },
-  calendar: {
-    hue: "#2a5bd7",
-    glyph: (
-      <>
-        <rect x="3" y="4" width="14" height="13" rx="2.5" />
-        <path d="M3 8h14M7 2.5v3M13 2.5v3" />
-      </>
-    ),
-  },
 };
 
 const PLAIN = {
@@ -59,7 +41,26 @@ const PLAIN = {
   ),
 };
 
+/**
+ * A plugin's icon on its card in Settings (Mock - Plugin Cards), on a tinted tile:
+ * the real logo of the service it connects (the map's marks), else a glyph from Anur's set.
+ */
 export function PluginIcon({ name, large }: { name: string; large?: boolean }) {
+  const mark = serviceByKey(SERVICE[name] ?? name)?.mark;
+  if (mark) {
+    const hue = tooDark(mark.hex) ? "var(--ink)" : `#${mark.hex}`;
+    return (
+      <span
+        className={large ? "plugin-icon large" : "plugin-icon"}
+        style={{ "--hue": hue } as React.CSSProperties}
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <path d={mark.path} />
+        </svg>
+      </span>
+    );
+  }
   const { hue, glyph } = ICONS[name] ?? PLAIN;
   return (
     <span
