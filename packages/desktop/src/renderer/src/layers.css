@@ -10,14 +10,14 @@
   /* On the map, lowest first. */
   /* A hovered box, its fold circle, the keys bar, a mark in conflict. */
   --z-map-hover: 2;
-  /* A drop's landing mark, lines lifted with a drag, the pen's catch, the ask hint;
-     the hover card, which a box's controls and pickers sit above. */
+  /* A drop's landing mark, lines lifted with a drag, the pen's catch, the ask hint. */
   --z-map-under: 3;
-  --z-map-card: 3;
-  /* The selection box, a box being dragged or named, the legend. */
+  /* The selection box, a box being dragged or named, the legend, the map's toolbar. */
   --z-map-moving: 4;
-  /* A carried box's copy, a box's link list, a drawing's note, a line's card. */
+  /* A carried box's copy, a box's link list, a drawing's note, a line's card; the hover
+     card, over the toolbar it can open beside. A box's controls and pickers sit above it. */
   --z-map-carried: 5;
+  --z-map-card: 5;
   /* A line's tip. */
   --z-map-tip: 6;
   /* A box's own controls: its menu, a task's Execute · Done, an open command list. */
