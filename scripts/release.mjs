@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Release from the repo root:
- *   pnpm release [0.2.0]       the Mac app (with its plugins), the Windows app, then the web map
+ *   pnpm release [0.2.0]       the Mac app, the Windows app, then the web map
  *   pnpm release:mac [0.2.0]   the Mac app only
  *   pnpm release:win 0.2.0     the Windows app only, at a version the Mac app has
  *   pnpm release:brew 0.2.0    the Homebrew cask only, pointed at a version the Mac app has
