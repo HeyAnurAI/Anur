@@ -988,15 +988,6 @@ function pluginKind(p: MarketPlugin): string | null {
   return null;
 }
 
-/** Where a plugin shows up in Anur, for its opened card. */
-function pluginAdds(p: MarketPlugin): string[] {
-  return [
-    ...(p.panel ? ["A panel on the left"] : []),
-    ...(p.tracker ? [`Create ${p.tracker.name} issue in a box's menu`] : []),
-    ...(p.openFrom ? [p.openFrom.label] : []),
-  ];
-}
-
 function MoreIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
@@ -1252,7 +1243,6 @@ function Market({ folder }: { folder: FolderState | null }) {
           {only(open) ? <OnlyLine text={only(open) ?? ""} /> : installButton(open)}
         </div>
         <p className="plugin-page-what">{open.what}</p>
-        <PluginAdds p={open} />
         {noteLine}
       </>
     );
@@ -1415,17 +1405,6 @@ function Market({ folder }: { folder: FolderState | null }) {
   );
 }
 
-function PluginAdds({ p }: { p: MarketPlugin }) {
-  const adds = pluginAdds(p);
-  return adds.length ? (
-    <div className="plugin-adds">
-      {adds.map((a) => (
-        <span key={a}>{a}</span>
-      ))}
-    </div>
-  ) : null;
-}
-
 /** An installed plugin opened from its card: what it is and does, then its settings for this folder. */
 function InstalledPlugin({
   plugin: p,
@@ -1502,7 +1481,6 @@ function InstalledPlugin({
         <PluginMenu p={p} onOpen={null} onUninstalled={onUninstalled} onNote={onNote} />
       </div>
       <p className="plugin-page-what">{p.what}</p>
-      <PluginAdds p={p} />
       {on && p.tracker ? (
         <TrackerRows plugin={p.id} name={p.tracker.name} place={p.tracker.place} />
       ) : null}
