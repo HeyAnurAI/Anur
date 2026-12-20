@@ -57,7 +57,7 @@ const NO = "#e03131";
 const ASK = "#f08c00";
 const FILL = ["#abd9fd", "#b5f1be", "#fee691", "#cfbefe", "#ffd6a9", "#ffcaca"];
 const COL = 350;
-const ROW = 240;
+const ROW = 300;
 /** How far from a part's middle its lines begin. */
 const EDGE = 90;
 
@@ -338,7 +338,7 @@ export const PictureLayer: React.FC<{ plan: Plan; nodes: PictureNode[]; offset: 
           ...marks
             .filter((m) => m.text)
             .map((m) => ({ ...m, text: m.text ?? "", tone: TONE[m.as] })),
-        ];
+        ].sort((a, b) => a.at - b.at);
         return (
           <div key={n.id} style={{ position: "absolute", left: p.x, top: p.y }}>
             <div
@@ -528,20 +528,6 @@ type Item =
   | { tap: number }
   | { tag: string };
 
-const lines = (text: string, perLine: number) => Math.max(1, Math.ceil(text.length / perLine));
-const heightOf = (it: Item) =>
-  "you" in it
-    ? lines(it.you, 21) * 27 + 24
-    : "agent" in it
-      ? lines(it.agent, 21) * 27 + 24
-      : "card" in it
-        ? 62 + (it.card.rows?.length ?? 0) * 30
-        : "button" in it
-          ? 54
-          : "tag" in it
-            ? 36
-            : 0;
-
 /** A phone chat that plays as it is told. `beats` are the ones this screen stays for. */
 export const ScreenLayer: React.FC<{
   beats: Beat[];
@@ -561,17 +547,7 @@ export const ScreenLayer: React.FC<{
       step.forEach((it, j) => items.push({ it, at: c.start + 0.05 + j * slot }));
     });
   }
-  const VIEW = 486;
-  let y = 14;
-  const laid = items.map((x) => {
-    const top = y;
-    const h = heightOf(x.it);
-    if (h > 0) y += h + 12;
-    return { ...x, top, h };
-  });
-  // The chat moves up as it fills, so the newest is always in view.
-  const filled = laid.reduce((sum, x) => sum + (x.h > 0 ? (x.h + 12) * ease(T, x.at, 0.3) : 0), 14);
-  const scroll = Math.max(0, filled - VIEW);
+  const laid = items;
   const bubble: React.CSSProperties = {
     display: "inline-block",
     maxWidth: 232,
@@ -649,10 +625,24 @@ export const ScreenLayer: React.FC<{
             overflow: "hidden",
           }}
         >
-          <div style={{ position: "absolute", left: 0, right: 0, top: -scroll }}>
+          {/* Laid out by the browser, from the top; once full it grows upward, so the newest stays in view. */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              minHeight: "100%",
+              boxSizing: "border-box",
+              padding: 14,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
             {laid.map((x, i) => {
               const it = x.it;
-              if (T < x.at || x.h === 0) return null;
+              if (T < x.at || "tap" in it) return null;
               const k = pop(T, x.at);
               const mine = "you" in it;
               // A tap lands on the button last shown before it.
@@ -669,10 +659,6 @@ export const ScreenLayer: React.FC<{
                 <div
                   key={i}
                   style={{
-                    position: "absolute",
-                    left: 14,
-                    right: 14,
-                    top: x.top,
                     textAlign: mine ? "right" : "button" in it || "tag" in it ? "center" : "left",
                     opacity: ease(T, x.at, 0.2),
                     transform: `translateY(${(1 - k) * 16}px)`,

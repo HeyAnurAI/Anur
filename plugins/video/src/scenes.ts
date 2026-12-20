@@ -1,10 +1,11 @@
 /**
- * The ten kinds of scene, one per kind of meaning a doc carries (Mock - Video
- * Scene Kinds). Each says what it is for, what it needs, and how long each
- * text may be so it fits on screen. A scene changes once on each spoken chunk,
- * in the order its fields are listed here.
+ * The kinds of scene. Two stay across beats and draw the subject itself: the
+ * picture (the doc's parts, and what passes between them) and the screen (an
+ * example played as a phone chat). Ten are cards, one per kind of meaning
+ * (Mock - Video Scene Kinds), for what a picture can't show. Each says what it
+ * needs and how long each text may be; a scene changes once on each spoken chunk.
  */
-import { registerSceneKind, type Scene } from "./script.ts";
+import { registerSceneKind, type About, type Scene } from "./script.ts";
 
 /** A field of a scene: text of at most `max` characters, a whole number, a yes/no, a list or a group. */
 type Field =
@@ -151,16 +152,123 @@ function shown(f: Field): unknown {
   return Object.fromEntries(Object.entries(f.fields).map(([k, x]) => [k, shown(x)]));
 }
 
-/** Every kind as one line each, for the agent: its name, its use and its fields. */
-export function catalogue(): string {
-  return KINDS.map((k) => {
-    const fields = Object.fromEntries(Object.entries(k.fields).map(([n, f]) => [n, shown(f)]));
-    return `${k.kind}: ${k.use}. ${JSON.stringify({ kind: k.kind, ...fields })}`;
-  }).join("\n");
+/** The most characters of a message sent, a mark's words, and a note, in the picture. */
+const SENT = 26;
+const MARKED = 30;
+const NOTED = 36;
+
+const fits = (v: unknown, max: number) =>
+  typeof v === "string" && v.trim() !== "" && v.length <= max;
+
+/** What's wrong with a picture scene; null when it can be drawn. */
+export function checkPicture(scene: Scene, about: About): string | null {
+  const steps = scene.steps;
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > about.chunks)
+    return `"steps" must list one step per chunk, ${String(about.chunks)} here, each {} when nothing happens.`;
+  const part = (v: unknown) => typeof v === "string" && about.parts.has(v);
+  const NO_PART = "must name parts that have a col and a row, by id";
+  let happens = false;
+  for (const [i, step] of steps.entries()) {
+    const at = `steps[${String(i)}]`;
+    if (!isObject(step)) return `"${at}" must be an object, {} when nothing happens.`;
+    const lists = ["show", "link", "cut", "send", "mark", "note"].map((k) => step[k] ?? []);
+    if (!lists.every(Array.isArray))
+      return `"${at}": show, link, cut, send, mark and note are lists.`;
+    const [show, link, cut, send, mark, note] = lists as unknown[][];
+    if (!show?.every(part)) return `"${at}.show" ${NO_PART}.`;
+    for (const pair of [...(link ?? []), ...(cut ?? [])])
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(part))
+        return `"${at}": each link or cut is a pair of part ids.`;
+    if ((send?.length ?? 0) > 3) return `"${at}.send" fits 3 messages at most.`;
+    for (const m of send ?? []) {
+      if (!isObject(m) || !part(m.from) || !part(m.to) || m.from === m.to)
+        return `"${at}.send": from and to ${NO_PART}, and differ.`;
+      if (!fits(m.what, SENT))
+        return `"${at}.send": "what" is text of at most ${String(SENT)} characters.`;
+    }
+    for (const m of mark ?? []) {
+      if (!isObject(m) || !part(m.on)) return `"${at}.mark": "on" ${NO_PART}.`;
+      if (m.as !== "ok" && m.as !== "bad" && m.as !== "ask")
+        return `"${at}.mark": "as" is ok, bad or ask.`;
+      if (m.text !== undefined && !fits(m.text, MARKED))
+        return `"${at}.mark": "text" is at most ${String(MARKED)} characters.`;
+    }
+    for (const n of note ?? []) {
+      if (!isObject(n) || !part(n.on)) return `"${at}.note": "on" ${NO_PART}.`;
+      if (!fits(n.text, NOTED))
+        return `"${at}.note": "text" is at most ${String(NOTED)} characters.`;
+    }
+    const look = step.look;
+    if (
+      look !== undefined &&
+      look !== "all" &&
+      !(Array.isArray(look) && look.length > 0 && look.every(part))
+    )
+      return `"${at}.look" is "all" or a list of part ids.`;
+    if (lists.some((l) => (l as unknown[]).length > 0)) happens = true;
+  }
+  return happens ? null : "Nothing happens in it: show, send, mark or note something.";
 }
 
-/** Registers the ten kinds, so a script may use them. */
+/** What one thing on the phone may be, and how long its text. */
+const ON_SCREEN: Record<string, number> = { you: 60, agent: 60, button: 18, tag: 26 };
+
+/** What's wrong with a screen scene; null when it can be drawn. */
+export function checkScreen(scene: Scene, about: About): string | null {
+  if (scene.title !== undefined && !fits(scene.title, 18))
+    return '"title" is at most 18 characters.';
+  const steps = scene.steps;
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > about.chunks)
+    return `"steps" must list one step per chunk, ${String(about.chunks)} here, each a list, [] when nothing happens.`;
+  let happens = false;
+  for (const [i, step] of steps.entries()) {
+    const at = `steps[${String(i)}]`;
+    if (!Array.isArray(step) || step.length > 2) return `"${at}" is a list of at most 2 things.`;
+    for (const it of step as unknown[]) {
+      const key = isObject(it) ? Object.keys(it)[0] : undefined;
+      if (!isObject(it) || key === undefined || Object.keys(it).length !== 1)
+        return `"${at}": each thing is one of you, agent, card, button, tap, tag.`;
+      const max = ON_SCREEN[key];
+      if (max !== undefined) {
+        if (!fits(it[key], max))
+          return `"${at}.${key}" is text of at most ${String(max)} characters.`;
+      } else if (key === "tap") {
+        if (it.tap !== 1 && it.tap !== 2) return `"${at}.tap" is 1 or 2.`;
+      } else if (key === "card") {
+        const card = it.card;
+        const rows = isObject(card) ? (card.rows ?? []) : null;
+        if (!isObject(card) || !fits(card.title, 22))
+          return `"${at}.card.title" is text of at most 22 characters.`;
+        if (!Array.isArray(rows) || rows.length > 2 || !rows.every((r) => fits(r, 28)))
+          return `"${at}.card.rows" lists at most 2 lines of at most 28 characters.`;
+      } else return `"${at}": each thing is one of you, agent, card, button, tap, tag.`;
+      happens = true;
+    }
+  }
+  return happens ? null : "Nothing happens in it: put something on the screen.";
+}
+
+/** The two kinds that stay, as the agent reads them. */
+const STAYING = [
+  `picture: what happens between the parts, on the one picture of them that stays all video. {"kind":"picture","steps":[one per chunk, {} or any of {"show":["a"],"send":[{"from":"a","to":"b","what":"≤${String(SENT)}"}],"mark":[{"on":"a","as":"ok|bad|ask","text":"optional, ≤${String(MARKED)}"}],"note":[{"on":"a","text":"≤${String(NOTED)}"}],"cut":[["a","b"]],"look":["a"]}]}. A part appears when first shown or sent to. send moves a message along the line between two parts, 3 a step at most; add "bad":true when it is refused, "lost":true when it never arrives, "many":true for a stream. mark puts a tick, cross or question mark on a part; note writes under it; cut removes a line that was wrong; look points the camera ("all" for the whole picture).`,
+  `screen: an example played as a phone chat. {"kind":"screen","title":"≤18","steps":[one per chunk, a list of up to 2 of {"you":"≤60"},{"agent":"≤60"},{"card":{"title":"≤22","rows":["≤28"]}},{"button":"≤18"},{"tap":1},{"tag":"≤26"}]}`,
+];
+
+/** Every kind as one line each, for the agent: its name, its use and its fields. */
+export function catalogue(): string {
+  return [
+    ...STAYING,
+    ...KINDS.map((k) => {
+      const fields = Object.fromEntries(Object.entries(k.fields).map(([n, f]) => [n, shown(f)]));
+      return `${k.kind}: ${k.use}. ${JSON.stringify({ kind: k.kind, ...fields })}`;
+    }),
+  ].join("\n");
+}
+
+/** Registers every kind, so a script may use them. */
 export function registerKinds(): void {
+  registerSceneKind({ kind: "picture", check: checkPicture });
+  registerSceneKind({ kind: "screen", check: checkScreen });
   for (const k of KINDS)
     registerSceneKind({ kind: k.kind, check: (scene) => checkScene(k, scene) });
 }

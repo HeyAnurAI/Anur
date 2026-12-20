@@ -56,8 +56,8 @@ const script = (over: Record<string, unknown> = {}) => ({
   understanding: {
     idea: "A first map must be the person's own",
     parts: [
-      { id: "folder", name: "Their folder" },
-      { id: "map", name: "The map" },
+      { id: "folder", name: "Their folder", icon: "folder", col: 0, row: 1 },
+      { id: "map", name: "The map", icon: "map", col: 1, row: 1 },
     ],
     relations: [{ from: "folder", to: "map", how: "becomes" }],
     mistaken: "That a sample map teaches as well",
@@ -70,7 +70,11 @@ const script = (over: Record<string, unknown> = {}) => ({
       chunks: ["Your notes become your map,", "and one kept idea proves it works."],
     },
   ],
-  scenes: { b1: { kind: "card", text: "Yours" }, b2: { kind: "card", text: "Kept" } },
+  // Half of it drawn, so it isn't asked again as a deck of cards.
+  scenes: {
+    b1: { kind: "picture", steps: [{ show: ["folder", "map"] }] },
+    b2: { kind: "card", text: "Kept" },
+  },
   ...over,
 });
 
@@ -79,6 +83,10 @@ beforeEach(() => {
   registerSceneKind({
     kind: "card",
     check: (s) => (typeof s.text === "string" ? null : "a card needs its text."),
+  });
+  registerSceneKind({
+    kind: "picture",
+    check: (s) => (Array.isArray(s.steps) ? null : "no steps."),
   });
 });
 
@@ -335,7 +343,7 @@ describe("the video plugin's panel", () => {
     });
     // The page is named on the page itself: the panel says only what a video of it costs.
     await vi.waitFor(() => {
-      expect(h.texts()).toEqual(["About 1,500 tokens"]);
+      expect(h.texts()).toEqual(["About 2,000 tokens"]);
     });
     await p.actions?.make?.();
     await vi.waitFor(() => {
@@ -380,6 +388,24 @@ describe("the video plugin's panel", () => {
     });
     expect(h.texts()).toContain('Beat "b1" has no scene.');
     expect(files(path.join(base, "Team Space"))).toEqual([]);
+  });
+
+  it("asks again once for a deck of cards, and takes the second as it comes", async () => {
+    const h = host();
+    const base = temp("anur-movies-");
+    const cards = script({
+      scenes: { b1: { kind: "card", text: "Yours" }, b2: { kind: "card", text: "Kept" } },
+    });
+    const n = needs({ propose: (input) => (n.proposals.push(input), Promise.resolve(cards)) });
+    const p = activate(h.ctx, { needs: n, base });
+    await p.actions?.make?.();
+    await vi.waitFor(() => {
+      expect(h.has("media")).toBe(true);
+    });
+    expect(n.proposals).toHaveLength(2);
+    expect(n.proposals[1]).toMatchObject({
+      problems: [expect.stringMatching(/Only 0 of 2 beats are picture or screen/) as unknown],
+    });
   });
 
   it("stops mid-voicing and mid-drawing, leaving no files", async () => {

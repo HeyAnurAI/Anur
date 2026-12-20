@@ -12,7 +12,12 @@ export const MAX_CHUNK_WORDS = 16;
 // Paraphrase rarely shares five words in a row with its source; past a third, it's read aloud.
 export const MAX_REPEATED_SHARE = 0.3;
 
-export type Part = { id: string; name: string };
+/** A part of what the doc is about. One with a `col` and a `row` is drawn in the picture, there. */
+export type Part = { id: string; name: string; icon?: string; col?: number; row?: number };
+/** The picture's grid: columns left to right, rows top to bottom. */
+export const GRID = { cols: 5, rows: 3 };
+/** Scene kinds that stay across beats and draw the subject itself; every other kind is a card. */
+export const DRAWN = new Set(["picture", "screen"]);
 export type Relation = { from: string; to: string; how: string };
 export type Understanding = {
   /** The one idea the doc is about. */
@@ -34,7 +39,9 @@ export type Script = {
   scenes: Record<string, Scene>;
 };
 
-export type SceneKind = { kind: string; check(scene: Scene): string | null };
+/** What a scene's check may lean on: the parts drawn in the picture, and its beat's chunks. */
+export type About = { parts: Set<string>; chunks: number };
+export type SceneKind = { kind: string; check(scene: Scene, about: About): string | null };
 
 const kinds = new Map<string, SceneKind>();
 
@@ -94,6 +101,8 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
 
   const u = raw.understanding;
   const partIds = new Set<string>();
+  const placed = new Set<string>();
+  const cells = new Set<string>();
   if (!isObject(u)) {
     problems.push('"understanding" is missing: say what the doc means before any scene.');
   } else {
@@ -107,7 +116,23 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
         if (!isObject(p) || !text(p.id) || !text(p.name))
           problems.push("Each part needs an id and a name.");
         else if (partIds.has(p.id)) problems.push(`Part "${p.id}" is listed twice.`);
-        else partIds.add(p.id);
+        else {
+          partIds.add(p.id);
+          if (p.col === undefined && p.row === undefined) continue;
+          const on = (v: unknown, n: number) =>
+            Number.isInteger(v) && (v as number) >= 0 && (v as number) < n;
+          const cell = `${String(p.col)},${String(p.row)}`;
+          if (!on(p.col, GRID.cols) || !on(p.row, GRID.rows))
+            problems.push(
+              `Part "${p.id}" needs a col from 0 to ${String(GRID.cols - 1)} and a row from 0 to ${String(GRID.rows - 1)}.`,
+            );
+          else if (cells.has(cell))
+            problems.push(`Part "${p.id}" sits where another part is: one part to a cell.`);
+          else {
+            cells.add(cell);
+            placed.add(p.id);
+          }
+        }
       }
     if (!Array.isArray(u.relations))
       problems.push('"understanding.relations" must be a list, even an empty one.');
@@ -124,6 +149,7 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
   }
 
   const beatIds = new Set<string>();
+  const chunksOf = new Map<string, number>();
   const said: string[] = [];
   if (!Array.isArray(raw.beats) || raw.beats.length === 0) {
     problems.push('"beats" must list what the narrator says, at least one.');
@@ -147,6 +173,7 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
           problems.push(
             `Beat "${b.id}" has a chunk over ${String(MAX_CHUNK_WORDS)} words: cut it shorter.`,
           );
+      chunksOf.set(b.id, chunks.length);
       said.push(b.say);
     }
   }
@@ -166,7 +193,7 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
         problems.push(`Scene "${id}" is of kind "${s.kind}", which Anur can't draw.`);
         continue;
       }
-      const problem = kind.check(s as Scene);
+      const problem = kind.check(s as Scene, { parts: placed, chunks: chunksOf.get(id) ?? 3 });
       if (problem) problems.push(`Scene "${id}": ${problem}`);
     }
   }
@@ -184,4 +211,12 @@ export function checkScript(raw: unknown, doc: { text: string; seconds: number }
     );
 
   return problems.length ? { ok: false, problems } : { ok: true, script: raw as Script };
+}
+
+/** Why a script is a deck of cards rather than a picture, as a sentence for the agent; null when it draws. */
+export function mostlyCards(script: Script): string | null {
+  const drawn = script.beats.filter((b) => DRAWN.has(script.scenes[b.id]?.kind ?? "")).length;
+  return drawn * 2 >= script.beats.length
+    ? null
+    : `Only ${String(drawn)} of ${String(script.beats.length)} beats are picture or screen scenes: make it at least half, and draw what happens between the parts instead of labelling it.`;
 }

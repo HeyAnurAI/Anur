@@ -27,7 +27,7 @@ import {
 import { estimateTokens, readAnswer, scriptPrompt } from "./propose.ts";
 import { kitMissing, renderWithKit } from "./render.ts";
 import { registerKinds } from "./scenes.ts";
-import { checkScript, type Script } from "./script.ts";
+import { checkScript, mostlyCards, type Script } from "./script.ts";
 import {
   beside,
   defaultBase,
@@ -285,9 +285,12 @@ export function activate(
       ...(pick ? { pick } : {}),
     };
     let checked = checkScript(await ask(input), { text, seconds });
-    if (!checked.ok && !signal.aborted) {
-      const again = await ask({ ...input, problems: checked.problems });
-      checked = checkScript(again, { text, seconds });
+    // A script that holds up but is a deck of cards is asked again too; a second one is taken as it is.
+    const cards = checked.ok ? mostlyCards(checked.script) : null;
+    if ((!checked.ok || cards) && !signal.aborted) {
+      const problems = checked.ok ? [cards ?? ""] : checked.problems;
+      const again = checkScript(await ask({ ...input, problems }), { text, seconds });
+      if (again.ok || !checked.ok) checked = again;
     }
     if (!checked.ok)
       throw new Said(

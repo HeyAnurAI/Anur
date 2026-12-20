@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { readAnswer, scriptPrompt } from "../../../../../plugins/video/src/propose.ts";
-import { catalogue, checkScene, KINDS } from "../../../../../plugins/video/src/scenes.ts";
+import {
+  catalogue,
+  checkPicture,
+  checkScene,
+  checkScreen,
+  KINDS,
+  registerKinds,
+} from "../../../../../plugins/video/src/scenes.ts";
+import {
+  checkScript,
+  clearSceneKinds,
+  mostlyCards,
+} from "../../../../../plugins/video/src/script.ts";
 
 const kind = (name: string) => {
   const k = KINDS.find((x) => x.kind === name);
@@ -57,7 +69,9 @@ describe("the video's scene kinds", () => {
   it("tells the agent every kind, only in the question a video asks", () => {
     const list = catalogue();
     for (const k of KINDS) expect(list).toContain(`${k.kind}: `);
-    expect(list.split("\n")).toHaveLength(10);
+    // The two that stay come first, then the ten cards.
+    expect(list.split("\n")).toHaveLength(12);
+    expect(list.startsWith("picture: ")).toBe(true);
     const prompt = scriptPrompt({ page: "Billing.md", text: "Seats cost $8.", seconds: 15 });
     expect(prompt).toContain("15-second video");
     expect(prompt).toContain("At most 38 spoken words");
@@ -106,5 +120,107 @@ describe("what a video costs", () => {
     expect(estimateTokens(40_000, 180)).toBeGreaterThan(estimateTokens(40_000, 15) + 4_000);
     // Past what is sent, a longer doc costs no more.
     expect(estimateTokens(MAX_DOC_CHARS * 3, 60)).toBe(estimateTokens(MAX_DOC_CHARS, 60));
+  });
+});
+
+describe("the scenes that stay", () => {
+  const about = { parts: new Set(["you", "model", "air"]), chunks: 3 };
+
+  it("takes a picture whose steps act on parts that have a place", () => {
+    expect(
+      checkPicture(
+        {
+          kind: "picture",
+          steps: [
+            { show: ["you", "model"] },
+            { send: [{ from: "model", to: "air", what: "book the seat", lost: true }] },
+            { mark: [{ on: "air", as: "ask", text: "booked, or not?" }], look: "all" },
+          ],
+        },
+        about,
+      ),
+    ).toBeNull();
+  });
+
+  it("refuses a picture that names no such part, says too much, or does nothing", () => {
+    const one = (step: object) => checkPicture({ kind: "picture", steps: [step] }, about);
+    expect(one({ show: ["cache"] })).toMatch(/must name parts that have a col and a row/);
+    expect(one({ send: [{ from: "you", to: "you", what: "hi" }] })).toMatch(/and differ/);
+    expect(one({ send: [{ from: "you", to: "air", what: "x".repeat(27) }] })).toMatch(
+      /at most 26 characters/,
+    );
+    expect(one({ mark: [{ on: "air", as: "broken" }] })).toMatch(/ok, bad or ask/);
+    expect(one({})).toBe("Nothing happens in it: show, send, mark or note something.");
+    // More steps than the beat has chunks.
+    expect(checkPicture({ kind: "picture", steps: [{}, {}, {}, {}] }, about)).toMatch(
+      /one step per chunk, 3 here/,
+    );
+  });
+
+  it("takes a phone chat, and refuses what a phone can't show", () => {
+    const screen = (steps: unknown) => checkScreen({ kind: "screen", steps }, about);
+    expect(
+      screen([
+        [{ you: "Book option 2" }],
+        [{ card: { title: "Option 2", rows: ["Live price"] } }, { button: "Book" }],
+        [{ tap: 2 }],
+      ]),
+    ).toBeNull();
+    expect(screen([[{ video: "x" }]])).toMatch(/one of you, agent, card, button, tap, tag/);
+    expect(screen([[{ button: "x".repeat(19) }]])).toMatch(/at most 18 characters/);
+    expect(screen([[], []])).toBe("Nothing happens in it: put something on the screen.");
+  });
+
+  it("places parts on the grid, one to a cell, and counts a deck of cards", () => {
+    clearSceneKinds();
+    registerKinds();
+    const script = (parts: object[], kinds: string[]): unknown => ({
+      version: 1,
+      title: "Booking",
+      understanding: { idea: "i", parts, relations: [], mistaken: "m" },
+      beats: kinds.map((_, i) => ({
+        id: `b${String(i)}`,
+        say: "One two three.",
+        chunks: ["One two three."],
+      })),
+      scenes: Object.fromEntries(
+        kinds.map((k, i) => [
+          `b${String(i)}`,
+          k === "picture"
+            ? { kind: k, steps: [{ show: ["a", "b"] }] }
+            : { kind: "myth", belief: "The model books", truth: "Code books" },
+        ]),
+      ),
+    });
+    const doc = { text: "", seconds: 60 };
+    const you = { id: "a", name: "You", icon: "user", col: 0, row: 1 };
+    const model = { id: "b", name: "Model", icon: "sparkles", col: 1, row: 1 };
+    const placed = [you, model];
+    const good = checkScript(script(placed, ["picture", "myth"]), doc);
+    expect(good.ok).toBe(true);
+    if (good.ok) expect(mostlyCards(good.script)).toBeNull();
+    const cards = checkScript(script(placed, ["picture", "myth", "myth"]), doc);
+    expect(cards.ok && mostlyCards(cards.script)).toMatch(/Only 1 of 3 beats/);
+    // Two parts in one cell, a part off the grid, and a picture of parts with no place.
+    const same = [you, { ...model, col: 0 }];
+    expect(checkScript(script(same, ["picture"]), doc)).toMatchObject({
+      ok: false,
+      problems: expect.arrayContaining([
+        'Part "b" sits where another part is: one part to a cell.',
+      ]) as unknown,
+    });
+    const off = checkScript(script([you, { ...model, col: 5 }], ["myth"]), doc);
+    expect(off).toMatchObject({ ok: false });
+    const bare = checkScript(
+      script(
+        [
+          { id: "a", name: "You" },
+          { id: "b", name: "Model" },
+        ],
+        ["picture"],
+      ),
+      doc,
+    );
+    expect(bare).toMatchObject({ ok: false });
   });
 });

@@ -26,8 +26,8 @@ export type DocProps = {
   script: {
     title: string;
     scenes: Record<string, Scene>;
-    /** The document's subject, drawn once and kept: its parts, and where each sits. */
-    picture?: { nodes: PictureNode[] };
+    /** The document's parts; those with a place are the picture, drawn once and kept. */
+    understanding?: { parts?: Partial<PictureNode>[] };
   };
   timeline: { beats: Beat[]; total: number };
   /** The narration's address, or null for a silent video. */
@@ -864,7 +864,13 @@ const STAYS = new Set(["picture", "screen"]);
 export const Doc: React.FC<DocProps> = ({ script, timeline, audio }) => {
   const { fps, durationInFrames } = useVideoConfig();
   const beats = timeline.beats;
-  const nodes = script.picture?.nodes ?? [];
+  const nodes = (script.understanding?.parts ?? []).filter(
+    (p): p is PictureNode =>
+      typeof p.id === "string" &&
+      typeof p.name === "string" &&
+      Number.isFinite(p.col) &&
+      Number.isFinite(p.row),
+  );
   const plan = planPicture(nodes, beats, script.scenes);
   // Beats next to each other on the same staying scene are one stretch of it.
   const runs: { kind: string; beats: Beat[]; first: number }[] = [];
