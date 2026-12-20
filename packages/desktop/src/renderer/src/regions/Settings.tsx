@@ -989,17 +989,7 @@ function pluginKind(p: MarketPlugin): string | null {
   return null;
 }
 
-function MoreIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-      <circle cx="3" cy="7" r="1.2" />
-      <circle cx="7" cy="7" r="1.2" />
-      <circle cx="11" cy="7" r="1.2" />
-    </svg>
-  );
-}
-
-/** A plugin's ⋯ menu: Settings (opens its card) and Uninstall, which asks first. */
+/** A plugin's actions: Settings (opens its card) and Uninstall, which asks first. */
 function PluginMenu({
   p,
   onOpen,
@@ -1011,69 +1001,28 @@ function PluginMenu({
   onUninstalled: () => void;
   onNote: (note: string | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const close = () => {
-      setOpen(false);
-    };
-    window.addEventListener("pointerdown", close);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-    };
-  }, [open]);
+  // In sight rather than under ⋯: a plugin has only these two (Harshit, 2026-12-20).
   return (
-    <span className="plugin-more">
+    <span className="plugin-actions">
+      {onOpen ? (
+        <button type="button" className="plugin-action" onClick={onOpen}>
+          Settings
+        </button>
+      ) : null}
       <button
         type="button"
-        className="plugin-more-button"
-        aria-label={`More for ${p.name}`}
-        aria-expanded={open}
+        className="plugin-action danger"
         onClick={() => {
-          setOpen((o) => !o);
+          if (!window.confirm(`Uninstall ${p.name}? Its settings for every folder go too.`)) return;
+          onNote(null);
+          void anur.call("market:uninstall", { id: p.id }).then((r) => {
+            if (r.error) onNote(r.error);
+            onUninstalled();
+          });
         }}
       >
-        <MoreIcon />
+        Uninstall…
       </button>
-      {open ? (
-        <div
-          className="plugin-menu"
-          role="menu"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-          }}
-        >
-          {onOpen ? (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onOpen();
-              }}
-            >
-              Settings
-            </button>
-          ) : null}
-          <button
-            type="button"
-            role="menuitem"
-            className="danger"
-            onClick={() => {
-              setOpen(false);
-              if (!window.confirm(`Uninstall ${p.name}? Its settings for every folder go too.`))
-                return;
-              onNote(null);
-              void anur.call("market:uninstall", { id: p.id }).then((r) => {
-                if (r.error) onNote(r.error);
-                onUninstalled();
-              });
-            }}
-          >
-            Uninstall…
-          </button>
-        </div>
-      ) : null}
     </span>
   );
 }
@@ -1347,23 +1296,27 @@ function Market({ folder }: { folder: FolderState | null }) {
                     {p.name}
                     {p.verified ? <VerifiedTick /> : null}
                   </div>
-                  <div className="plugin-card-meta">
-                    {away ? (
-                      <OnlyLine text={away} />
-                    ) : !folder ? (
-                      "Open a folder to switch it on"
-                    ) : on ? (
-                      "On in this folder"
-                    ) : (
-                      "Off in this folder"
-                    )}
-                  </div>
+                  {/* The switch says on or off; only what it can't say is written. */}
+                  {away || !folder ? (
+                    <div className="plugin-card-meta">
+                      {away ? <OnlyLine text={away} /> : "Open a folder to switch it on"}
+                    </div>
+                  ) : null}
                 </div>
+                {/* Top right, as a setting's switch sits at the end of its row. */}
+                <span className="plugin-card-switch" onClick={stop} onKeyDown={stop}>
+                  <PluginSwitch
+                    p={p}
+                    on={on}
+                    folder={folder}
+                    away={away !== null}
+                    onChanged={reload}
+                    onNote={setNote}
+                  />
+                </span>
               </div>
               <div className="plugin-card-what">{p.what}</div>
               <div className="plugin-card-foot" onClick={stop} onKeyDown={stop}>
-                <span className="plugin-spacer" />
-                {away ? null : updateButton(p)}
                 <PluginMenu
                   p={p}
                   onOpen={() => {
@@ -1372,14 +1325,8 @@ function Market({ folder }: { folder: FolderState | null }) {
                   onUninstalled={reload}
                   onNote={setNote}
                 />
-                <PluginSwitch
-                  p={p}
-                  on={on}
-                  folder={folder}
-                  away={away !== null}
-                  onChanged={reload}
-                  onNote={setNote}
-                />
+                <span className="plugin-spacer" />
+                {away ? null : updateButton(p)}
               </div>
             </div>
           ) : (
