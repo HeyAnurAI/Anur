@@ -996,8 +996,7 @@ export const SCENARIOS: readonly Scenario[] = [
         for (let y = r.bottom - 20; y > r.top; y -= 20)
           for (let x = r.left + 20; x < r.right; x += 20) {
             const at = document.elementFromPoint(x, y);
-            if (at?.classList.contains("map") || at?.classList.contains("map-world"))
-              return { x, y };
+            if (at?.classList.contains("map")) return { x, y };
           }
         return null;
       });
@@ -1014,6 +1013,11 @@ export const SCENARIOS: readonly Scenario[] = [
         "A click on empty map takes the numbers away with the selection",
         { empty, letGo },
       );
+      // Picking the same box again brings them back.
+      await s.select("Hire a designer");
+      await s.win.waitForTimeout(300);
+      const again = await numbers();
+      check("back-on-repick", again.length === 4, "Picking the box again numbers its tasks", again);
     },
   },
   {
