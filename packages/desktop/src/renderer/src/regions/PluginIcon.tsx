@@ -81,3 +81,27 @@ export function PluginIcon({ name, large }: { name: string; large?: boolean }) {
     </span>
   );
 }
+
+/** Beside a plugin Anur made and signs (kind "standard"): it's verified, as people know the blue tick. */
+export function VerifiedTick() {
+  return (
+    <svg className="plugin-verified" viewBox="0 0 24 24" role="img" aria-label="Verified by Anur">
+      <title>Verified by Anur</title>
+      <polygon
+        points="12,1 15.52,3.5 19.78,4.22 20.5,8.48 23,12 20.5,15.52 19.78,19.78 15.52,20.5 12,23 8.48,20.5 4.22,19.78 3.5,15.52 1,12 3.5,8.48 4.22,4.22 8.48,3.5"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="m7.6 12.3 3 3 5.8-6.1"
+        fill="none"
+        stroke="var(--sheet)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

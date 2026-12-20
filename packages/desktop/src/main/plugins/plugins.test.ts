@@ -11,7 +11,7 @@ import { Plugins } from "./plugins.ts";
 const temp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
 
 /** A signed feed offering one plugin, "echo", whose status says what its setting is. */
-function feedWithEcho() {
+function feedWithEcho(extra: Record<string, unknown> = {}) {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const dir = temp("anur-feed-echo-");
   const body = `export function activate(ctx) {
@@ -30,6 +30,7 @@ function feedWithEcho() {
           version: "1.0.0",
           apiVersion: 1,
           kind: "standard",
+          ...extra,
           file: "echo-1.0.0.mjs",
           sha256: createHash("sha256").update(body).digest("hex"),
           settings: [
@@ -100,7 +101,10 @@ function feedWithTracker() {
   };
 }
 
-function plugins(feed: { feed: string; key: string }) {
+function plugins(
+  feed: { feed: string; key: string },
+  opts: { platform?: "mac" | "windows" | "web"; dir?: string } = {},
+) {
   const said: string[] = [];
   const statuses: (string | null)[] = [];
   const secrets = new Map<string, string | null>();
@@ -115,7 +119,8 @@ function plugins(feed: { feed: string; key: string }) {
     }),
     openExternal: () => Promise.resolve(),
     trackersChanged: (folder) => trackersChanged.push(folder),
-    dir: temp("anur-plugins-home-"),
+    dir: opts.dir ?? temp("anur-plugins-home-"),
+    ...(opts.platform ? { platform: opts.platform } : {}),
     openFolders: () => [],
     person: () => Promise.resolve({ name: "Sam", handle: "sam" }),
     path: () => Promise.resolve(process.env.PATH ?? ""),
@@ -217,6 +222,36 @@ describe("a folder's plugins live in the folder", () => {
     const other = repo("anur-plug-other-", "https://gitlab.com/team/notes.git");
     await p.startFolder(other);
     expect(() => enabled(other)).toThrow();
+  });
+});
+
+describe("a plugin made for some platforms only", () => {
+  it("never installs, starts or switches on where it isn't made for, and runs where it is", async () => {
+    const feed = feedWithEcho({ platforms: ["mac"] });
+    const dir = temp("anur-plugins-home-");
+    const folder = temp("anur-plug-platforms-");
+    mkdirSync(path.join(folder, ".anur/plugins"), { recursive: true });
+    writeFileSync(path.join(folder, ".anur/plugins/enabled.json"), '{"on":["echo"]}\n');
+
+    const web = plugins(feed, { platform: "web", dir });
+    await expect(web.p.install("echo", null)).rejects.toThrow(/isn't made for here/);
+    // A teammate's folder has it on: on the web it's neither installed nor started, and said nothing of.
+    await web.p.startFolder(folder);
+    expect(Object.keys(await web.p.installed())).toEqual([]);
+    expect(web.p.isRunning(folder, "echo")).toBe(false);
+    expect(web.said).toEqual([]);
+
+    const mac = plugins(feed, { platform: "mac", dir });
+    await mac.p.startFolder(folder);
+    expect(mac.p.isRunning(folder, "echo")).toBe(true);
+    expect(mac.statuses.at(-1)).toBe("speed slow");
+
+    // Installed on this Mac now, still never started or switched on from the web.
+    const web2 = plugins(feed, { platform: "web", dir });
+    await web2.p.startFolder(folder);
+    expect(web2.p.isRunning(folder, "echo")).toBe(false);
+    await expect(web2.p.setOn(folder, "echo", true)).rejects.toThrow(/isn't made for here/);
+    expect(web2.statuses).toEqual([]);
   });
 });
 

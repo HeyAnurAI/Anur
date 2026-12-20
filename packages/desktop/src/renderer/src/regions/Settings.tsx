@@ -7,7 +7,7 @@ import { connectTracker, disconnectTracker, useTrackers } from "./IssueOnMap.tsx
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon, EyeIcon, TrashIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
-import { PluginIcon } from "./PluginIcon.tsx";
+import { PluginIcon, VerifiedTick } from "./PluginIcon.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { saveNewChatPrivacy, useNewChatPrivacy } from "./new-chat-privacy-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
@@ -947,6 +947,39 @@ function Attachment({
 type MarketData = Awaited<ReturnType<typeof anur.call<"market:list">>>;
 type MarketPlugin = MarketData["installed"][number];
 
+type Platform = MarketData["platform"];
+const PLACE: Record<Platform, string> = { mac: "Mac", windows: "Windows", web: "web" };
+
+/**
+ * Where a plugin runs, said where it isn't made for (Mock - Plugin Platforms):
+ * "Only in the Mac app", "Only on the web". Null where it runs.
+ */
+function onlyLine(p: MarketPlugin, here: Platform | undefined): string | null {
+  const ps = p.platforms;
+  if (!ps || !here || ps.includes(here)) return null;
+  const apps = ps.filter((x) => x !== "web").map((x) => PLACE[x]);
+  const inApps = apps.length ? `in the ${apps.join(" and ")} app${apps.length > 1 ? "s" : ""}` : "";
+  return `Only ${[inApps, ps.includes("web") ? "on the web" : ""].filter(Boolean).join(" and ")}`;
+}
+
+function OnlyLine({ text }: { text: string }) {
+  return (
+    <span className="plugin-only">
+      <svg
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        aria-hidden="true"
+      >
+        <rect x="2.5" y="3" width="9" height="6" rx="1" />
+        <path d="M1 11h12" />
+      </svg>
+      {text}
+    </span>
+  );
+}
+
 /** What a plugin is, as its card's tag and Browse's filters say it. */
 function pluginKind(p: MarketPlugin): string | null {
   if (p.panel) return "Panel";
@@ -1058,20 +1091,23 @@ function PluginSwitch({
   p,
   on,
   folder,
+  away,
   onChanged,
   onNote,
 }: {
   p: MarketPlugin;
   on: boolean;
   folder: FolderState | null;
+  /** Not made for here: drawn off and can't be switched, whatever the folder says. */
+  away?: boolean;
   onChanged: () => void;
   onNote: (note: string | null) => void;
 }) {
   return (
     <Switch
-      on={on}
+      on={on && !away}
       label={`${p.name} for this folder`}
-      disabled={!folder}
+      disabled={!folder || away === true}
       onChange={(next) => {
         onNote(null);
         void anur.call("market:set", { id: p.id, on: next }).then((r) => {
@@ -1137,6 +1173,7 @@ function Market({ folder }: { folder: FolderState | null }) {
       </button>
     );
   const noteLine = note ? <p className="settings-row-detail">{note}</p> : null;
+  const only = (p: MarketPlugin) => onlyLine(p, data?.platform);
 
   const list = tab === "installed" ? (data?.installed ?? []) : (data?.feed ?? []);
   const open = opened ? list.find((p) => p.id === opened) : undefined;
@@ -1159,6 +1196,7 @@ function Market({ folder }: { folder: FolderState | null }) {
           plugin={open}
           folder={folder}
           on={data?.on.includes(open.id) ?? false}
+          only={only(open)}
           onChanged={reload}
           onUninstalled={() => {
             setOpened(null);
@@ -1171,15 +1209,18 @@ function Market({ folder }: { folder: FolderState | null }) {
     ) : (
       <>
         {back}
-        <div className="plugin-page-head">
+        <div className={only(open) ? "plugin-page-head away" : "plugin-page-head"}>
           <PluginIcon name={open.icon} large />
           <div className="plugin-page-title">
-            <div className="plugin-page-name">{open.name}</div>
+            <div className="plugin-page-name">
+              {open.name}
+              {open.verified ? <VerifiedTick /> : null}
+            </div>
             <div className="plugin-page-meta">
-              {[pluginKind(open), `v${open.version}`, "signed by Anur"].filter(Boolean).join(" · ")}
+              {[pluginKind(open), `v${open.version}`].filter(Boolean).join(" · ")}
             </div>
           </div>
-          {installButton(open)}
+          {only(open) ? <OnlyLine text={only(open) ?? ""} /> : installButton(open)}
         </div>
         <p className="plugin-page-what">{open.what}</p>
         <PluginAdds p={open} />
@@ -1263,18 +1304,30 @@ function Market({ folder }: { folder: FolderState | null }) {
         {shown.map((p) => {
           const on = data?.on.includes(p.id) ?? false;
           const k = pluginKind(p);
+          const away = only(p);
           return tab === "installed" ? (
-            <div key={p.id} className={on ? "plugin-card" : "plugin-card off"} {...openCard(p)}>
+            <div
+              key={p.id}
+              className={away ? "plugin-card away" : on ? "plugin-card" : "plugin-card off"}
+              {...openCard(p)}
+            >
               <div className="plugin-card-head">
                 <PluginIcon name={p.icon} />
                 <div>
-                  <div className="plugin-card-name">{p.name}</div>
+                  <div className="plugin-card-name">
+                    {p.name}
+                    {p.verified ? <VerifiedTick /> : null}
+                  </div>
                   <div className="plugin-card-meta">
-                    {!folder
-                      ? "Open a folder to switch it on"
-                      : on
-                        ? "On in this folder"
-                        : "Off in this folder"}
+                    {away ? (
+                      <OnlyLine text={away} />
+                    ) : !folder ? (
+                      "Open a folder to switch it on"
+                    ) : on ? (
+                      "On in this folder"
+                    ) : (
+                      "Off in this folder"
+                    )}
                   </div>
                 </div>
               </div>
@@ -1290,24 +1343,32 @@ function Market({ folder }: { folder: FolderState | null }) {
                   onUninstalled={reload}
                   onNote={setNote}
                 />
-                <PluginSwitch p={p} on={on} folder={folder} onChanged={reload} onNote={setNote} />
+                <PluginSwitch
+                  p={p}
+                  on={on}
+                  folder={folder}
+                  away={away !== null}
+                  onChanged={reload}
+                  onNote={setNote}
+                />
               </div>
             </div>
           ) : (
-            <div key={p.id} className="plugin-card" {...openCard(p)}>
+            <div key={p.id} className={away ? "plugin-card away" : "plugin-card"} {...openCard(p)}>
               <div className="plugin-card-head">
                 <PluginIcon name={p.icon} />
                 <div>
-                  <div className="plugin-card-name">{p.name}</div>
-                  <div className="plugin-card-meta">
-                    {k ? `${k} · signed by Anur` : "Signed by Anur"}
+                  <div className="plugin-card-name">
+                    {p.name}
+                    {p.verified ? <VerifiedTick /> : null}
                   </div>
+                  {k ? <div className="plugin-card-meta">{k}</div> : null}
                 </div>
               </div>
               <div className="plugin-card-what">{p.what}</div>
               <div className="plugin-card-foot" onClick={stop} onKeyDown={stop}>
                 <span className="plugin-spacer" />
-                {installButton(p)}
+                {away ? <OnlyLine text={away} /> : installButton(p)}
               </div>
             </div>
           );
@@ -1342,7 +1403,8 @@ function PluginAdds({ p }: { p: MarketPlugin }) {
 function InstalledPlugin({
   plugin: p,
   folder,
-  on,
+  on: onHere,
+  only,
   onChanged,
   onUninstalled,
   onNote,
@@ -1350,6 +1412,8 @@ function InstalledPlugin({
   plugin: MarketPlugin;
   folder: FolderState | null;
   on: boolean;
+  /** Where it runs, when it isn't made for here: then it has nothing to set here. */
+  only: string | null;
   onChanged: () => void;
   onUninstalled: () => void;
   onNote: (note: string | null) => void;
@@ -1358,6 +1422,7 @@ function InstalledPlugin({
   const [onMac, setOnMac] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  const on = onHere && only === null;
   useEffect(() => {
     if (on)
       void anur.call("plugin:settings", { id: p.id }).then((r) => {
@@ -1373,20 +1438,34 @@ function InstalledPlugin({
   const hasSettings = p.settings.length > 0 || p.actions.length > 0 || !p.personal;
   return (
     <>
-      <div className="plugin-page-head">
+      <div className={only ? "plugin-page-head away" : "plugin-page-head"}>
         <PluginIcon name={p.icon} large />
         <div className="plugin-page-title">
-          <div className="plugin-page-name">{p.name}</div>
-          <div className="plugin-page-meta">v{p.version} · updates itself · signed by Anur</div>
+          <div className="plugin-page-name">
+            {p.name}
+            {p.verified ? <VerifiedTick /> : null}
+          </div>
+          <div className="plugin-page-meta">v{p.version} · updates itself</div>
         </div>
-        <span className="plugin-page-on">
-          {!folder
-            ? "Open a folder to switch it on"
-            : on
-              ? "On in this folder"
-              : "Off in this folder"}
-        </span>
-        <PluginSwitch p={p} on={on} folder={folder} onChanged={onChanged} onNote={onNote} />
+        {only ? (
+          <OnlyLine text={only} />
+        ) : (
+          <span className="plugin-page-on">
+            {!folder
+              ? "Open a folder to switch it on"
+              : on
+                ? "On in this folder"
+                : "Off in this folder"}
+          </span>
+        )}
+        <PluginSwitch
+          p={p}
+          on={on}
+          folder={folder}
+          away={only !== null}
+          onChanged={onChanged}
+          onNote={onNote}
+        />
         <PluginMenu p={p} onOpen={null} onUninstalled={onUninstalled} onNote={onNote} />
       </div>
       <p className="plugin-page-what">{p.what}</p>
@@ -1483,7 +1562,7 @@ function InstalledPlugin({
           ) : null}
           {said ? <p className="settings-row-detail">{said}</p> : null}
         </>
-      ) : !on && folder && hasSettings ? (
+      ) : !on && !only && folder && hasSettings ? (
         <p className="settings-row-detail">Switch it on for this folder to change its settings.</p>
       ) : null}
     </>

@@ -586,6 +586,57 @@ button.settings-attachment-path {
   color: var(--slate);
 }
 
+/* The blue tick beside a plugin Anur made and signs. */
+.plugin-card-name,
+.plugin-page-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.plugin-verified {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--blue);
+}
+
+.plugin-page-name .plugin-verified {
+  width: 18px;
+  height: 18px;
+}
+
+/* Not made for here (Mock - Plugin Platforms): greyed, with where it runs. */
+.plugin-card.away {
+  background: var(--paper);
+}
+
+.plugin-card.away .plugin-icon,
+.plugin-page-head.away .plugin-icon {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.plugin-card.away .plugin-card-name,
+.plugin-card.away .plugin-card-what {
+  color: var(--slate);
+}
+
+.plugin-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink2);
+  font-size: 12px;
+}
+
+.plugin-only svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--slate);
+}
+
 .plugin-card-head {
   display: flex;
   align-items: center;

@@ -3833,6 +3833,7 @@ void app.whenReady().then(async () => {
   });
   plugins = new Plugins({
     dir: path.join(app.getPath("userData"), "plugins"),
+    platform: process.platform === "win32" ? "windows" : "mac",
     openFolders: () =>
       [...windows.keys()].flatMap((id) => {
         const f = folders.current(id);
