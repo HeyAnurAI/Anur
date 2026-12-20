@@ -55,6 +55,16 @@ html.glass .left-sidebar:not(.peek) :is(.left-outline, .left-bookmarks, .left-bo
   background: var(--glass);
 }
 
+/* Sliding over the page, the files are frosted: the page under them blurs past reading. */
+html.glass .left-sidebar.peek {
+  background: light-dark(rgb(244 244 243 / 72%), rgb(22 22 22 / 72%));
+  backdrop-filter: blur(28px) saturate(1.6);
+}
+
+html.glass .left-sidebar.peek :is(.left-outline, .left-bookmarks, .left-bookmarks-head) {
+  background: transparent;
+}
+
 body {
   background: var(--paper);
   color: var(--ink);
