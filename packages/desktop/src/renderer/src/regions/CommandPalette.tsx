@@ -13,8 +13,8 @@ import { OPEN_IN_APP, runWhere, whereItems } from "./file-menu.ts";
  * 7. Command palette, from the magnifier or ⌘K. Typing searches the folder:
  * docs by name, then lines that hold the words (2.26), then commands. The
  * arrows move, Enter runs, ⌘Enter opens a doc in a new tab. Right-click on a
- * doc, a file or a line opens that file's menu, as in the file list. Commands
- * that arrive with later groups are listed, dimmed.
+ * doc, a file or a line opens that file's menu, as in the file list. Empty, it
+ * lists the docs opened lately; commands that can't run here are left out.
  */
 
 type Found = Response<"folder:search">;
@@ -30,6 +30,9 @@ type Item =
       length?: number | undefined;
     }
   | { kind: "command"; name: string; hint: string; run: (() => void) | null };
+
+/** Docs listed before anything is typed. */
+const RECENT_SHOWN = 5;
 
 const name = (p: string) => (p.split("/").pop() ?? p).replace(/\.md$/i, "");
 const dir = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
@@ -64,7 +67,7 @@ export function CommandPalette({
   onSwitchView: (() => void) | null;
   /** Think on the cursor's section, ready to type; null with no doc open. */
   onThread: (() => void) | null;
-  /** Ask, the whole-doc thread (4.8); null with no doc open. */
+  /** Ask about the whole space (4.8); null with no folder open. */
   onAsk: (() => void) | null;
   /** Open the system tab, when the Engineering plugin is on. */
   onSystem: (() => void) | null;
@@ -119,7 +122,11 @@ export function CommandPalette({
   const q = query.trim();
   // No cap on either: the list scrolls.
   // Images, PDFs and other files too, by their name with its extension.
-  const docs = folder ? findDocs([...folder.docs, ...folder.files], q, recent) : [];
+  const all = folder ? [...folder.docs, ...folder.files] : [];
+  const docs =
+    q === ""
+      ? recent.filter((d) => all.includes(d)).slice(0, RECENT_SHOWN)
+      : findDocs(all, q, recent);
   const withFiles = docs.some((d) => !/\.md$/i.test(d));
   const lines = found?.matches ?? [];
   const exact = folder?.docs.some((d) => name(d).toLowerCase() === name(q).toLowerCase()) ?? false;
@@ -137,21 +144,22 @@ export function CommandPalette({
     { kind: "command" as const, name: "New drawing", hint: "/draw", run: onNewDrawing },
     { kind: "command" as const, name: "Switch Page and Map", hint: "⇧⌘M", run: onSwitchView },
     { kind: "command" as const, name: "Start a chat on this section", hint: "", run: onThread },
-    { kind: "command" as const, name: "Chat on the whole doc", hint: "", run: onAsk },
+    { kind: "command" as const, name: "Ask the space", hint: "", run: onAsk },
     ...(onSystem
       ? [{ kind: "command" as const, name: "Open the system map", hint: "", run: onSystem }]
       : []),
   ].filter(
     (c) =>
-      q === "" || c.name.startsWith("New doc") || c.name.toLowerCase().includes(q.toLowerCase()),
+      c.run !== null &&
+      (q === "" || c.name.startsWith("New doc") || c.name.toLowerCase().includes(q.toLowerCase())),
   );
   const groups = [
     {
-      title: withFiles ? "Docs and files" : "Docs",
+      title: q === "" ? "Recent" : withFiles ? "Docs and files" : "Docs",
       items: docs.map((path): Item => ({ kind: "doc", path })),
     },
     { title: "In the text", items: lines.map((m): Item => ({ kind: "line", ...m })) },
-    { title: q ? "Commands" : null, items: commands },
+    { title: q || docs.length > 0 ? "Commands" : null, items: commands },
   ].filter((g) => g.items.length > 0);
   const items = groups.flatMap((g) => g.items);
   const isLive = (it: Item | undefined) => !!it && (it.kind !== "command" || it.run !== null);
@@ -250,14 +258,6 @@ export function CommandPalette({
               <ul className="palette-group">
                 {g.items.map((it) => {
                   const i = index++;
-                  if (!isLive(it) && it.kind === "command") {
-                    return (
-                      <li key={keyOf(it)} className="palette-item" aria-disabled="true">
-                        <span>{it.name}</span>
-                        <span className="quiet">{keyLabel(it.hint || "needs a doc")}</span>
-                      </li>
-                    );
-                  }
                   const on = i === shown;
                   return (
                     <li key={keyOf(it)}>
