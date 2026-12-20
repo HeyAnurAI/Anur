@@ -65,30 +65,6 @@ html.glass .left-sidebar.peek :is(.left-outline, .left-bookmarks, .left-bookmark
   background: transparent;
 }
 
-/* Trial: the right panel and its strip glass too, docked over the window's material. */
-html.glass .right-rail,
-html.glass .right-sidebar:not(.peek) {
-  background: var(--glass);
-}
-
-/* Open, the panel runs under the strip: the strip is clear, or the glass is laid on twice. */
-html.glass .shell:not(.rail-floats) .right-rail {
-  background: transparent;
-}
-
-/* The reply box's foot: clear over the glass, messages scrolling under it blurred away. */
-html.glass .right-sidebar .think-foot {
-  background: transparent;
-  backdrop-filter: blur(20px);
-}
-
-/* Over the page (sliding in, or the strip floating while the panel is shut): frosted. */
-html.glass .right-sidebar.peek,
-html.glass .shell.rail-floats .right-rail {
-  background: light-dark(rgb(244 244 243 / 72%), rgb(22 22 22 / 72%));
-  backdrop-filter: blur(28px) saturate(1.6);
-}
-
 body {
   background: var(--paper);
   color: var(--ink);
