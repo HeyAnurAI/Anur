@@ -647,10 +647,43 @@
   right: 12px;
 }
 
-/* Voice mode's button, above the map's tools at the bottom right. */
-.map-tools.map-voice {
-  bottom: 54px;
+/* The map's one toolbar, bottom middle: history | tools | voice, a rule between groups.
+   Centred without a transform, so nothing inside gets it as its containing block. */
+.map-tools.map-toolbar {
+  right: 0;
+  left: 0;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin-inline: auto;
+  gap: 2px;
   padding: 4px 6px;
+}
+
+.map-toolbar .map-history,
+.map-toolbar-voice {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.map-toolbar .map-history {
+  margin-right: 4px;
+  padding-right: 6px;
+  border-right: 1px solid var(--rule);
+}
+
+.map-toolbar .map-zoom {
+  padding: 0 6px;
+}
+
+.map-toolbar-voice {
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--rule);
+}
+
+.map-toolbar-voice:empty {
+  display: none;
 }
 
 .map-voice .map-tool {
@@ -879,15 +912,6 @@
 
 .voice-btn:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
-
-/* Undo and redo, in the middle under the map: the arrows alone, their keys said on hover. */
-.map-tools.map-history {
-  right: auto;
-  left: 50%;
-  transform: translateX(-50%);
-  gap: 2px;
-  padding: 4px 6px;
 }
 
 .map-tool {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { anur } from "../bridge.ts";
 import { camera } from "../layout/map-camera.ts";
 import { AgentMark } from "./AgentMark.tsx";
@@ -29,12 +30,15 @@ export function VoiceBar({
   host,
   where = "map",
   cantHear,
+  slot = null,
 }: {
   host: VoiceHost;
   /** The page has no button of its own: the message box's starts it there. */
   where?: "map" | "page";
   /** Says the microphone couldn't be opened; left out, the map's note says it. */
   cantHear?: (says: string) => void;
+  /** The map's toolbar spot for the button; none yet, no button. */
+  slot?: HTMLElement | null;
 }) {
   const hostNow = useRef(host);
   hostNow.current = host;
@@ -118,28 +122,29 @@ export function VoiceBar({
   // message box's does (Harshit, 2026-12-15); with nowhere to hear from, there's none.
   if (ready === "absent" && !v.on) return null;
   if (!v.on)
-    return where === "page" ? null : (
-      <div className="map-tools map-voice" data-own-keys="">
-        <button
-          type="button"
-          className={`map-tool${ready === "ready" ? "" : " off"}`}
-          aria-label={ready === "ready" ? "Talk to the map" : "Turn on voice mode"}
-          title={
-            ready === "ready"
-              ? "Talk to the map"
-              : ready === "getting"
-                ? "Voice mode is still downloading: see Settings"
-                : "Voice mode is off: turn it on in Settings"
-          }
-          onClick={() => {
-            if (ready !== "ready") openVoiceSettings();
-            else window.dispatchEvent(new CustomEvent("anur:voice-toggle"));
-          }}
-        >
-          <Talk />
-        </button>
-      </div>
-    );
+    return where === "page" || !slot
+      ? null
+      : createPortal(
+          <button
+            type="button"
+            className={`map-tool${ready === "ready" ? "" : " off"}`}
+            aria-label={ready === "ready" ? "Talk to the map" : "Turn on voice mode"}
+            title={
+              ready === "ready"
+                ? "Talk to the map"
+                : ready === "getting"
+                  ? "Voice mode is still downloading: see Settings"
+                  : "Voice mode is off: turn it on in Settings"
+            }
+            onClick={() => {
+              if (ready !== "ready") openVoiceSettings();
+              else window.dispatchEvent(new CustomEvent("anur:voice-toggle"));
+            }}
+          >
+            <Talk />
+          </button>,
+          slot,
+        );
 
   const settled = Math.max(0, Math.min(v.now.length, v.settled));
   return (

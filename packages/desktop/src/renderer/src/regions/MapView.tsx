@@ -414,6 +414,8 @@ export function MapView({
   const host = useRef<HTMLDivElement>(null);
   /** How this map was left, when it's one returned to. */
   const [came] = useState(() => places.get(placeKey) ?? places.get(docPath));
+  // Where VoiceBar puts its button: the end of the map's toolbar.
+  const [voiceSlot, setVoiceSlot] = useState<HTMLSpanElement | null>(null);
   /** The section whose list of links is open (8.6). */
   const [openLinks, setOpenLinks] = useState<string | null>(null);
   /** The box last clicked: a choice shows its Use and Explore while picked (30.32). */
@@ -6610,13 +6612,7 @@ export function MapView({
             on: has("thread") || boxes.some((b) => b.chats?.length),
           },
         ].filter((k) => k.on);
-        // The legend shows only when turned on from ⋯ (30.44); the first hint still shows.
-        if (!has("thread") && !boxes.some((b) => b.chats?.length))
-          return (
-            <div className="map-legend map-hint">
-              Ask about a box and its chat appears here, under it.
-            </div>
-          );
+        // The legend shows only when turned on from ⋯ (30.44).
         if (!legendOn) return null;
         return (
           // Each mark with its name: turned on, the legend is there to be read.
@@ -6747,6 +6743,7 @@ export function MapView({
       {/* Voice mode: a button that starts it, and its bar while it is on (regions/VoiceBar.tsx). */}
       {writable ? (
         <VoiceBar
+          slot={voiceSlot}
           host={{
             ask: (line, thread) => {
               // The session's chat is on the doc itself, not on a section: it is about the whole map.
@@ -6844,42 +6841,42 @@ export function MapView({
           </button>
         </div>
       ) : null}
-      {/* Undo and redo in the middle, as on Living Map: the arrows alone, their keys said on hover. */}
-      {writable ? (
-        <div className="map-tools map-history">
-          <button
-            type="button"
-            className="map-tool"
-            aria-label="Undo"
-            title={`Undo (${MOD}Z)`}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={() => {
-              undo();
-              host.current?.focus();
-            }}
-          >
-            <UndoIcon />
-          </button>
-          <button
-            type="button"
-            className="map-tool"
-            aria-label="Redo"
-            title={`Redo (${MOD === "⌘" ? "⇧⌘Z" : "Ctrl+Shift+Z"})`}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={() => {
-              redo();
-              host.current?.focus();
-            }}
-          >
-            <RedoIcon />
-          </button>
-        </div>
-      ) : null}
-      <div className="map-tools">
+      {/* One toolbar at the bottom middle, as Figma and Miro: history, the map's tools, then voice. */}
+      <div className="map-tools map-toolbar">
+        {writable ? (
+          <span className="map-history">
+            <button
+              type="button"
+              className="map-tool"
+              aria-label="Undo"
+              title={`Undo (${MOD}Z)`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={() => {
+                undo();
+                host.current?.focus();
+              }}
+            >
+              <UndoIcon />
+            </button>
+            <button
+              type="button"
+              className="map-tool"
+              aria-label="Redo"
+              title={`Redo (${MOD === "⌘" ? "⇧⌘Z" : "Ctrl+Shift+Z"})`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={() => {
+                redo();
+                host.current?.focus();
+              }}
+            >
+              <RedoIcon />
+            </button>
+          </span>
+        ) : null}
         <button
           type="button"
           className="map-tool"
@@ -6948,6 +6945,9 @@ export function MapView({
           </button>
         ) : null}
         <span className="map-zoom quiet">{Math.round(v.z * 100)}%</span>
+        {writable ? (
+          <span className="map-voice map-toolbar-voice" data-own-keys="" ref={setVoiceSlot} />
+        ) : null}
       </div>
       {bigPicture ? (
         <PictureFull
