@@ -1252,16 +1252,17 @@ export function MapView({
    */
   const runOrder = useMemo(() => {
     // The box pointed at when it has tasks under it, else the one picked: pointing at a
-    // numbered task keeps its plan's numbers.
+    // numbered task keeps its plan's numbers. A click on empty map picks none.
     const plan = (i: number) => {
       const n = tree.sections[i];
       return n && i !== 0 && tasksUnder(tree.sections, n).length > 0 ? n : undefined;
     };
     const node =
-      (peek?.startsWith("s:") ? plan(Number(peek.slice(2))) : undefined) ?? plan(selected);
+      (peek?.startsWith("s:") ? plan(Number(peek.slice(2))) : undefined) ??
+      (unpicked ? undefined : plan(selected));
     if (!node) return new Map<number, number>();
     return next.order(textNow.current(), tree, node.path);
-  }, [peek, selected, tree]);
+  }, [peek, selected, unpicked, tree]);
   /** The doc's plans running now, and how far on each is, on its box only while it runs (38.23). */
   const allPlans = usePlans();
   const docPlans = useMemo(() => going(allPlans, docPath), [allPlans, docPath]);

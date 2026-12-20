@@ -943,7 +943,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "plan-order",
     about:
-      "Picking a box with tasks under it numbers them in run order, done ones too; at rest the map shows no numbers (38.21)",
+      "Picking a box with tasks under it numbers them in run order, done ones too; at rest, or after a click on empty map, the map shows no numbers (38.21)",
     folder: {
       open: "Q1.md",
       files: {
@@ -988,6 +988,32 @@ export const SCENARIOS: readonly Scenario[] = [
       check("gone", other.length === 0, "Picking a box with no tasks shows none", other);
       await s.select("Hire a designer");
       await s.shot("numbered");
+      // A click on empty map lets go of the box, and its numbers go with it.
+      const empty = await s.win.evaluate(() => {
+        const map = document.querySelector(".map");
+        if (!map) return null;
+        const r = map.getBoundingClientRect();
+        for (let y = r.bottom - 20; y > r.top; y -= 20)
+          for (let x = r.left + 20; x < r.right; x += 20) {
+            const at = document.elementFromPoint(x, y);
+            if (at?.classList.contains("map") || at?.classList.contains("map-world"))
+              return { x, y };
+          }
+        return null;
+      });
+      if (empty) {
+        await s.win.mouse.move(empty.x, empty.y);
+        await s.win.mouse.down();
+        await s.win.mouse.up();
+      }
+      await s.win.waitForTimeout(300);
+      const letGo = await numbers();
+      check(
+        "gone-on-empty-click",
+        !!empty && letGo.length === 0,
+        "A click on empty map takes the numbers away with the selection",
+        { empty, letGo },
+      );
     },
   },
   {
