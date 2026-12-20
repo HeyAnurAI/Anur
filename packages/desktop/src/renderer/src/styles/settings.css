@@ -690,6 +690,23 @@ button.settings-attachment-path {
   min-width: 0;
 }
 
+/* The agent and model picker, as under a message box, at the row's end like a switch.
+   Named with its panel, so it outranks the message box's own row, which fills its line. */
+.plugin-side .plugin-side-picks {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+/* A few lines the person writes: it grows downward only. */
+.plugin-side-lines {
+  display: block;
+  resize: vertical;
+  min-height: 64px;
+  font: inherit;
+  line-height: 1.4;
+}
+
 .plugin-side-buttons {
   display: flex;
   gap: 6px;

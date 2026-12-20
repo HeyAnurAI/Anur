@@ -1899,13 +1899,25 @@ export class Threads {
    * fresh session that may use no tools (each permission ask is refused),
    * closed once it answers. Resolves with the answer's text.
    */
-  async askOnce(text: string, timeoutMs = 180_000, bare = false): Promise<string> {
+  async askOnce(
+    text: string,
+    timeoutMs = 180_000,
+    bare = false,
+    /** Who answers, and on which of its choices (its model, its effort); null for the agent a new chat runs on, as it comes. */
+    as: { agent: AgentId; picks: readonly { id: string; value: string }[] } | null = null,
+  ): Promise<string> {
     const thread = `ask-${randomBytes(6).toString("hex")}`;
     const turn = randomBytes(6).toString("hex");
-    const full = await this.spec(thread, this.d.defaultAgent(), null);
+    const full = await this.spec(thread, as?.agent ?? this.d.defaultAgent(), null);
     // Bare: no tools, no MCP servers, none of the person's settings or CLAUDE.md, and a
     // one-line system prompt, so it answers from the prompt alone at a fraction of the tokens.
     const spec = bare ? { ...full, tools: [], mcp: null, bare: true } : full;
+    // Said before the session opens: the host sets each as the session starts, where the agent
+    // offers it. The model first, since it decides which efforts there are.
+    const picks = [...(as?.picks ?? [])].sort(
+      (a, b) => Number(b.id === "model") - Number(a.id === "model"),
+    );
+    for (const p of picks) this.d.hub.send({ type: "option", thread, id: p.id, value: p.value });
     return new Promise((resolve, reject) => {
       let out = "";
       const finish = () => {

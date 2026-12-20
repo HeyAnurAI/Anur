@@ -13,9 +13,11 @@ import type { TaskTracker } from "./tracker.ts";
  * trackers: `tracker` in the feed and from `activate`, and the context's
  * `secret` and `openExternal`. 3 added a panel on the left: `panel` in the
  * feed, and the context's `panel`, `page` and `onPage`. 4 added the context's
- * `voice` and `ask`, and a panel setting that `needs` voice.
+ * `voice` and `ask`, and a panel setting that `needs` voice. 5 added who
+ * answers `ask` (the panel's `agent` piece and `ask`'s `pick`), and a text
+ * setting of several lines.
  */
-export const RUNTIME_API = 4;
+export const RUNTIME_API = 5;
 
 /**
  * A setting Anur draws for a plugin, per folder. With `panel`, it is set in
@@ -45,6 +47,8 @@ export const PluginSetting = z.discriminatedUnion("type", [
     label: z.string(),
     detail: z.string().optional(),
     panel: z.boolean().optional(),
+    /** Drawn as a box of a few lines, for a sentence or two the person writes. */
+    multiline: z.boolean().optional(),
     default: z.string(),
   }),
 ]);
@@ -70,6 +74,13 @@ export const PanelPiece = z.discriminatedUnion("type", [
     key: z.string().max(60),
     needs: z.literal("voice").optional(),
   }),
+  /**
+   * Who answers `ask`: the agent and its model, effort and the rest, drawn as
+   * a chat's own picker. What's picked is kept under the text setting `key`,
+   * for the plugin to hand to `ask` as `pick`; empty is the agent a new chat
+   * would run on, as it comes.
+   */
+  z.object({ type: z.literal("agent"), key: z.string().max(60) }),
   /** Buttons in a row, each running an action; `primary` is the one to press. */
   z.object({
     type: z.literal("buttons"),
@@ -124,6 +135,24 @@ export const PanelPiece = z.discriminatedUnion("type", [
 export type PanelPiece = z.infer<typeof PanelPiece>;
 /** A whole panel: at most 24 pieces. */
 export const PanelPieces = z.array(PanelPiece).max(24);
+
+/** Who answers a plugin's question, as an `agent` piece keeps it: the agent, and its choices by the agent's own names. */
+export const AgentPick = z.object({
+  agent: z.string().min(1).max(40),
+  picks: z.array(z.object({ id: z.string().max(100), value: z.string().max(200) })).max(8),
+});
+export type AgentPick = z.infer<typeof AgentPick>;
+
+/** An `agent` piece's kept text read back; null when nothing was picked, or it isn't one. */
+export function readAgentPick(text: string | null | undefined): AgentPick | null {
+  if (!text) return null;
+  try {
+    const read = AgentPick.safeParse(JSON.parse(text));
+    return read.success ? read.data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** The page in front in a folder's window: its path in the folder, and its text as saved. */
 export type PluginPage = { path: string; read(): Promise<string> };
@@ -224,9 +253,11 @@ export type PluginContext = {
   /**
    * One question to the person's own agent, outside any chat: it may use no
    * tools and reads nothing but `text`. Its answer's text, or null when no
-   * agent answered in time (three minutes unless `timeoutMs` says).
+   * agent answered in time (three minutes unless `timeoutMs` says). `pick` is
+   * what an `agent` piece kept: that agent answers, on those choices where it
+   * still offers them. With none, the agent a new chat would run on.
    */
-  ask(text: string, opts?: { timeoutMs?: number }): Promise<string | null>;
+  ask(text: string, opts?: { timeoutMs?: number; pick?: string }): Promise<string | null>;
   /** A note to the person, once. */
   notify(text: string, tone?: "info" | "warn"): void;
   /** Runs `fn` every `ms`, at least 2 s, until the plugin stops; returns its own stop. */

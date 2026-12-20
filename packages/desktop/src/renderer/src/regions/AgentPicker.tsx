@@ -83,6 +83,16 @@ export const modelsUnlisted = (options: readonly SessionOption[]): boolean =>
   options.length === 0 || (options.find((o) => o.id === "model")?.choices.length ?? 2) <= 1;
 
 /**
+ * Where a pick made before a session is kept, and the picks newly read choices
+ * open with: a chat's are the person's last for that agent, on this computer.
+ */
+export type PickKeeper = {
+  keep: (agent: AgentId, id: string, value: string) => void;
+  lay: (options: SessionOption[], agent: AgentId) => SessionOption[];
+};
+const CHAT_PICKS: PickKeeper = { keep: keepPick, lay: keptFor };
+
+/**
  * A pick in a menu before any session: kept at once, and for a model, the
  * choices that model brings read after (Kiro offers effort only once a model
  * other than auto is set; a GPT one adds "none"). An answer for a model
@@ -93,15 +103,16 @@ export function pickBeforeSession(
   id: string,
   value: string,
   set: (fn: (now: SessionOption[]) => SessionOption[]) => void,
+  keeper: PickKeeper = CHAT_PICKS,
 ): void {
   set((all) => all.map((x) => (x.id === id ? { ...x, current: value } : x)));
-  keepPick(agent, id, value);
+  keeper.keep(agent, id, value);
   if (id !== "model") return;
   void anur.call("agent:options-with", { agent, picks: [{ id, value }] }).then((r) => {
     if (r.options.length === 0) return;
     set((now) =>
       now.find((x) => x.id === "model")?.current === value
-        ? withPicks(keptFor(r.options, agent), now)
+        ? withPicks(keeper.lay(r.options, agent), now)
         : now,
     );
   });
@@ -123,9 +134,12 @@ export function OptionsPicker({
   disabled,
   onChange,
   onMore = null,
+  up = true,
 }: {
   options: readonly SessionOption[];
   disabled: boolean;
+  /** Its menu opens upward, as under a message box; downward where the room is below. */
+  up?: boolean;
   onChange: (id: string, value: string) => void;
   /** A last item that opens Settings → Agents, when no agent menu is shown. */
   onMore?: (() => void) | null;
@@ -138,7 +152,7 @@ export function OptionsPicker({
       title={label}
       className="think-picks"
       button={<span className="think-pick">{label}</span>}
-      up
+      up={up}
       disabled={disabled}
     >
       {(close) => (

@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { readAgentPick } from "@anur/core";
+import type { AgentId } from "../../../shared/agents.ts";
 import type { PluginPanelPiece, PluginPanelView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
+import { AgentChoices, useAgentChoices, useAgentsReady, type Lay } from "./AgentChoices.tsx";
+import { keptFor, withKept } from "./agent-picks-pref.ts";
 import { openVoiceSettings, useVoiceOffer } from "../layout/voice-offer.ts";
 import { Switch } from "./Switch.tsx";
 
@@ -162,7 +166,21 @@ function Setting({
   return (
     <div>
       <div className="plugin-side-label">{piece.label}</div>
-      {piece.kind === "text" ? (
+      {piece.kind === "text" && piece.multiline ? (
+        <textarea
+          className="settings-input plugin-side-lines"
+          aria-label={piece.label}
+          rows={3}
+          value={typed ?? String(piece.value)}
+          onChange={(e) => {
+            setTyped(e.target.value);
+          }}
+          onBlur={() => {
+            if (typed !== null) set(typed);
+            setTyped(null);
+          }}
+        />
+      ) : piece.kind === "text" ? (
         <input
           autoComplete="off"
           className="settings-input"
@@ -213,6 +231,72 @@ function Setting({
   );
 }
 
+/**
+ * Who answers the plugin's questions: the agent and its model, effort and the
+ * rest, in the picker a new chat uses (`AgentChoices`). What's picked is the
+ * plugin's own, kept as its setting: it never moves the chats' picks.
+ */
+function Agent({
+  plugin,
+  piece,
+}: {
+  plugin: string;
+  piece: Extract<PluginPanelPiece, { type: "agent" }>;
+}) {
+  const { agents, first } = useAgentsReady();
+  const saved = readAgentPick(piece.value);
+  const savedNow = useRef(saved);
+  savedNow.current = saved;
+  // The agent switched to here, until the panel says it kept it.
+  const [mine, setMine] = useState<AgentId | null>(null);
+  const kept = agents.find((a) => a === saved?.agent) ?? null;
+  const agent = mine ?? kept ?? first;
+  // The plugin's picks for this agent where it has some; else as a new chat would start.
+  const lay: Lay = (options, a) =>
+    savedNow.current?.agent === a
+      ? withKept(options, Object.fromEntries(savedNow.current.picks.map((p) => [p.id, p.value])))
+      : keptFor(options, a);
+  const [options, setOptions] = useAgentChoices(agent, lay);
+  // A mode is how a chat asks before it acts: a question with no tools has none to pick.
+  const shown = options.filter((o) => o.id !== "mode");
+  const touched = useRef(false);
+  const value =
+    agent && shown.length > 0
+      ? JSON.stringify({ agent, picks: shown.map((o) => ({ id: o.id, value: o.current })) })
+      : null;
+  useEffect(() => {
+    // Kept once the person picks, never just for having looked.
+    if (!touched.current || value === null || value === piece.value) return;
+    void anur.call("plugin:set-setting", { id: plugin, key: piece.key, value });
+  }, [plugin, piece.key, piece.value, value]);
+  if (!agent) return null;
+  return (
+    <div className="plugin-side-toggle">
+      <span>Model</span>
+      <span className="think-pickers plugin-side-picks">
+        <AgentChoices
+          agent={agent}
+          agents={agents}
+          options={shown}
+          lone
+          up={false}
+          keeper={{
+            keep: () => {
+              touched.current = true;
+            },
+            lay,
+          }}
+          onAgent={(next) => {
+            touched.current = true;
+            setMine(next);
+          }}
+          setOptions={setOptions}
+        />
+      </span>
+    </div>
+  );
+}
+
 /** One plugin's panel, in the files' place. */
 export function PluginPanel({ panel }: { panel: PluginPanelView }) {
   const [busy, setBusy] = useState(false);
@@ -251,6 +335,10 @@ export function PluginPanel({ panel }: { panel: PluginPanelView }) {
             case "setting":
               return (
                 <Setting key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
+              );
+            case "agent":
+              return (
+                <Agent key={`${String(i)}:${piece.key}`} plugin={panel.plugin} piece={piece} />
               );
             case "buttons":
               return (

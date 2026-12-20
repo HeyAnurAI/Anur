@@ -168,9 +168,9 @@ import {
   withPicks,
   modelsUnlisted,
   OptionsPicker,
-  pickBeforeSession,
   SignInCard,
 } from "./AgentPicker.tsx";
+import { AgentChoices, useAgentChoices } from "./AgentChoices.tsx";
 import { keepPick, keptFor } from "./agent-picks-pref.ts";
 import { Working, whoLabel, AgentReply, StepsFold } from "./AgentReply.tsx";
 import { useThreads } from "./useThreads.ts";
@@ -532,7 +532,7 @@ export function Think({
   /** The agent to install, when none is on and none is on this computer to switch on. */
   const [toInstall, setToInstall] = useState<AgentRow | null>(null);
   /** A new thread's mode and model: the agent's choices, as last seen, with the person's picks. */
-  const [newChoices, setNewChoices] = useState<SessionOption[]>([]);
+  const [newChoices, setNewChoices] = useAgentChoices(newAgent);
   /** Each agent's sign-in, as main last reported it (3.16). */
   const [signIns, setSignIns] = useState<Partial<Record<AgentId, AgentSignIn>>>({});
   useEffect(
@@ -566,22 +566,8 @@ export function Think({
     );
   };
   useEffect(() => {
-    let current = true;
-    setNewChoices([]);
-    void anur.call("agent:options", { agent: newAgent }).then((r) => {
-      if (current) setNewChoices(keptFor(r.options, newAgent));
-    });
-    // Back in Anur, maybe signed in meanwhile: asked again while none could be read.
-    const again = () => {
-      void anur.call("agent:options", { agent: newAgent }).then((r) => {
-        if (current) setNewChoices((now) => (now.length > 0 ? now : keptFor(r.options, newAgent)));
-      });
-    };
-    window.addEventListener("focus", again);
-    // Read again in the background: the first time, or with newer choices.
+    // A new chat's own choices follow in `useAgentChoices`.
     const off = anur.on("agent:options", (e) => {
-      if (e.agent === newAgent)
-        setNewChoices((now) => withPicks(keptFor(e.options, newAgent), now));
       // A chat or a draft on that agent still waiting for its models (just moved to it,
       // or opened before it had listed them) takes them as they come.
       const late = <T extends { agent: AgentId; options: SessionOption[] }>(t: T): T =>
@@ -591,12 +577,8 @@ export function Think({
       setThreads((ts) => ts.map(late));
       setDraft((d) => (d ? late(d) : d));
     });
-    return () => {
-      current = false;
-      window.removeEventListener("focus", again);
-      off();
-    };
-  }, [newAgent]);
+    return off;
+  }, []);
   const [error, setError] = useState<string | null>(null);
   /** A chat row right-clicked: its menu, where the pointer was. */
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -2924,23 +2906,14 @@ export function Think({
 
     /** A new chat's agent, mode and model: the same under a box and under an option. */
     const newPickers = (
-      <>
-        <AgentPicker
-          value={newAgent}
-          agents={agentsOn ?? []}
-          disabled={!writable}
-          onChange={setNewAgent}
-        />
-        <OptionsPicker
-          options={newChoices}
-          // One agent on, so no agent menu: this one leads to the others.
-          onMore={(agentsOn ?? []).length <= 1 ? openAgents : null}
-          disabled={!writable}
-          onChange={(id, value) => {
-            pickBeforeSession(newAgent, id, value, setNewChoices);
-          }}
-        />
-      </>
+      <AgentChoices
+        agent={newAgent}
+        agents={agentsOn ?? []}
+        options={newChoices}
+        disabled={!writable}
+        onAgent={setNewAgent}
+        setOptions={setNewChoices}
+      />
     ); /** The Ask box at a panel view's foot, with what stands in for it: the same for a box and an option. */
     const askBox = (o: {
       id: string;

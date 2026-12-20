@@ -615,7 +615,11 @@ const PluginPanelPiece = z.discriminatedUnion("type", [
     value: z.union([z.string(), z.boolean()]),
     /** Drawn off until voice is on; a press opens Settings → Voice. */
     needs: z.literal("voice").optional(),
+    /** A text setting drawn as a box of a few lines. */
+    multiline: z.boolean().optional(),
   }),
+  /** Who answers the plugin's questions: the pick kept so far (core's `AgentPick` as text), empty for none. */
+  z.object({ type: z.literal("agent"), key: z.string(), value: z.string() }),
   z.object({
     type: z.literal("buttons"),
     buttons: z.array(

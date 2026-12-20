@@ -36,6 +36,7 @@ import { threadRequests } from "../main/threads/thread-requests.ts";
 import { folderRequests } from "../main/folder/folder-requests.ts";
 import { Journal } from "../main/folder/journal.ts";
 import { RecoveryStore } from "../main/folder/recovery.ts";
+import { askAs } from "../main/plugins/ask-as.ts";
 import { FolderPlugins, pluginRequests } from "../main/plugins/folder-plugins.ts";
 import { Plugins } from "../main/plugins/plugins.ts";
 import { folderTrackers, newIssueFrom, trackerRequests } from "../main/trackers/folder-trackers.ts";
@@ -373,11 +374,19 @@ export function spaceHost(options: {
       toPage(f, "plugin:panel", { plugin, panel });
     },
     // Voice is Connect's app's, out of this host's sight: plugins here have none.
-    ask: async (f, text, timeoutMs) => {
+    ask: async (f, text, opts) => {
       const client = pageOf(f);
       const folder = client === null ? null : folders.current(client);
       const t = folder ? threadsFor(folder) : null;
-      return t ? t.askOnce(text, timeoutMs, true) : null;
+      // An agent Connect can't run fails to answer, which the plugin hears as no answer.
+      return t
+        ? t.askOnce(
+            text,
+            opts?.timeoutMs,
+            true,
+            askAs(opts?.pick, () => true),
+          )
+        : null;
     },
     notify: (f, text, tone) => {
       toPage(f, "plugin:notify", { plugin: "", text, tone });
