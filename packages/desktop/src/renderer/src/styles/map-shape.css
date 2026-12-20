@@ -84,34 +84,31 @@
   opacity: 1;
 }
 
-/* A task is a pill too, white with its status as its outline: a section is filled, work
-   is outlined, and every node keeps one shape (Harshit, 2026-12-08). The outline is drawn
-   inside the pill, so its name has the room the layout gave it. A task on the first level is
-   one too: it was filled as a section until 2026-12-13. */
+/* A task is a pill too, filled with its branch's light colour (Duy, 2026-12-20): green
+   status outlines on a mostly done map read as a wall of rings, and a status lost itself in
+   a branch of its colour. Its status is the icon on a white disc in the round end, 3px from
+   its edge. With no branch colour it stays white with a thin edge. */
 .map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"] {
-  --status: var(--mark-pending);
   background: var(--sheet);
-  box-shadow: inset 0 0 0 1.5px var(--status);
+  box-shadow: inset 0 0 0 1px var(--map-rule);
 }
 
-.map[data-shape="pills"]
-  .map-box:not(.title, .textual):is(.status-quarter, .status-in_progress, .status-three_quarters) {
-  --status: var(--mark-progress);
+.map[data-shape="pills"] .map-box.tinted:not(.title, .textual)[class*="status-"] {
+  background: var(--tint);
+  box-shadow: none;
 }
 
-.map[data-shape="pills"] .map-box:not(.title, .textual).status-done {
-  --status: var(--mark-done);
+.map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"] .map-mark.status {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: var(--sheet);
+  place-items: center;
 }
 
-.map[data-shape="pills"] .map-box:not(.title, .textual).status-blocked {
-  --status: var(--mark-blocked);
-}
-
-.map[data-shape="pills"] .map-box:not(.title, .textual).status-cancelled {
-  --status: var(--mark-cancelled);
-}
-
-/* Picked, a task takes the picked ring in place of its status. */
+/* Picked, a task takes the picked ring. */
 .map[data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"].selected {
   box-shadow:
     inset 0 0 0 1.5px var(--accent),
@@ -151,11 +148,10 @@
   border-radius: 0;
 }
 
-/* Hand-drawn pills: the sketched stroke is the outline, so the clean one goes, and the
-   stroke takes its color: a task's status, an idea's blue. */
+/* Hand-drawn pills: the sketched stroke is the outline, so the clean one goes: a task's in
+   its branch's color, as a section's is, an idea's blue. */
 .map[data-style="hand"][data-shape="pills"] .map-box:not(.title, .textual)[class*="status-"] {
   box-shadow: none;
-  --sketch: var(--status);
 }
 
 .map[data-style="hand"][data-shape="pills"]
@@ -170,7 +166,7 @@
 }
 
 /* A box with a picture is a card, not a pill: rounded as its thumbnail is, so the picture
-   keeps its corners. A task's keeps its status outline. */
+   keeps its corners. */
 .map[data-shape="pills"] .map-box.has-picture {
   border-radius: 16px;
 }

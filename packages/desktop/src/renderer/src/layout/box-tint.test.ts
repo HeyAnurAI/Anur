@@ -25,7 +25,7 @@ describe("tintsOf (36.3)", () => {
       a1: "blue",
       a2: "red",
       a21: "red",
-      b: "green",
+      b: "purple",
     });
   });
 
@@ -40,13 +40,13 @@ describe("tintsOf (36.3)", () => {
       box("c1", "c", "blue"),
       box("chat", "c", undefined, "thread"),
     ];
-    // The second branch keeps its own red, and still takes its turn, so the third isn't the first's green.
+    // The second branch keeps its own red, and still takes its turn, so the third takes the third color.
     expect(Object.fromEntries(tintsOf(boxes))).toEqual({
       a: "blue",
       a1: "blue",
       b: "red",
       b1: "red",
-      c: "yellow",
+      c: "orange",
       c1: "blue",
     });
   });
