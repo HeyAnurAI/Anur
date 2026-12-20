@@ -1,4 +1,4 @@
-# @anur/voice
+# @heyanurai/voice
 
 Talk to your app, with every model running on your own computer. A conversation listens,
 knows when you've finished a sentence, says the reply while it is still being written, and
@@ -6,9 +6,9 @@ stops when you talk over it. Anur's voice mode is built on it.
 
 Two halves:
 
-- **The page** (`@anur/voice`): `Conversation`, the turn-taking loop. It runs in any
+- **The page** (`@heyanurai/voice`): `Conversation`, the turn-taking loop. It runs in any
   browser, with the microphone and speakers of the page.
-- **Node** (`@anur/voice/node`): `VoiceEngine`, which fetches and runs the models that
+- **Node** (`@heyanurai/voice/node`): `VoiceEngine`, which fetches and runs the models that
   hear, speak and tell a voice from noise.
 
 The page reaches the engine through `remoteEngine(call)`, whatever carries the calls:
@@ -17,7 +17,7 @@ Electron's IPC, a socket, or the engine as a process of its own (`serveStdio`).
 ## A conversation
 
 ```ts
-import { Conversation, remoteEngine } from "@anur/voice";
+import { Conversation, remoteEngine } from "@heyanurai/voice";
 
 const conversation = new Conversation({
   // Each call to the engine, however your app carries it.
@@ -43,18 +43,18 @@ Calls: `start()`, `stop()`, `cancel()` (stop the answer), `send(text)` (a typed 
 
 ### Options
 
-| Option                           | What                                                                                       |
-| -------------------------------- | ------------------------------------------------------------------------------------------ |
-| `engine`                         | Hears and speaks: `remoteEngine(call)`, or your own `Engine`.                              |
-| `agent`                          | Answers a line: `(line, { signal }) => string \| Promise<string> \| AsyncIterable`.        |
-| `shortcut`                       | Lines your app answers itself, at once: what to say back, or `null` to ask the agent.      |
-| `correct`                        | Puts right what was heard, such as names hearing gets wrong (`namesFixed` helps).          |
-| `fillers`                        | What is said while an answer takes a moment. `false` for none; `FILLERS` by default.       |
-| `voice`                          | Which of the engine's voices to speak in.                                                  |
-| `name`                           | What people call the assistant, so "okay Anur, never mind" still works.                    |
-| `muted`                          | Start with replies shown, not said.                                                        |
-| `tapUrl`                         | Where `@anur/voice/tap.worklet.js` is served, for a page that allows only its own scripts. |
-| `onHeard`, `onIdle`, `onMeasure` | A line about to be answered; nothing being worked on; timings for your analytics.          |
+| Option                           | What                                                                                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `engine`                         | Hears and speaks: `remoteEngine(call)`, or your own `Engine`.                                   |
+| `agent`                          | Answers a line: `(line, { signal }) => string \| Promise<string> \| AsyncIterable`.             |
+| `shortcut`                       | Lines your app answers itself, at once: what to say back, or `null` to ask the agent.           |
+| `correct`                        | Puts right what was heard, such as names hearing gets wrong (`namesFixed` helps).               |
+| `fillers`                        | What is said while an answer takes a moment. `false` for none; `FILLERS` by default.            |
+| `voice`                          | Which of the engine's voices to speak in.                                                       |
+| `name`                           | What people call the assistant, so "okay Anur, never mind" still works.                         |
+| `muted`                          | Start with replies shown, not said.                                                             |
+| `tapUrl`                         | Where `@heyanurai/voice/tap.worklet.js` is served, for a page that allows only its own scripts. |
+| `onHeard`, `onIdle`, `onMeasure` | A line about to be answered; nothing being worked on; timings for your analytics.               |
 
 A stream may also give events: `{ kind: "text", text }`, `{ kind: "step", label }` (words
 before it are said at once; the label shows while it works) and `{ kind: "done", text? }`.
@@ -75,7 +75,7 @@ import {
   silero,
   serveStdio,
   MOONSHINE_DIR,
-} from "@anur/voice/node";
+} from "@heyanurai/voice/node";
 
 const onnx = "onnxruntime-node";
 const engine = new VoiceEngine({
@@ -110,7 +110,7 @@ Each model is a part with one shape, so any of them can be swapped for another: 
 
 The models are fetched from their makers at first use, never bundled; Parakeet's licence
 asks that NVIDIA be credited where it is used. `appleSpeech` needs `apple-hear`, built from
-`@anur/voice/apple-hear.swift`.
+`@heyanurai/voice/apple-hear.swift`.
 
 ## Tests
 

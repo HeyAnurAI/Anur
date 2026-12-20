@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { VOICES, type VoiceChoice } from "@anur/voice";
+import { VOICES, type VoiceChoice } from "@heyanurai/voice";
 import { anur } from "../bridge.ts";
 import { Switch } from "./Switch.tsx";
 import { loadVoice, loadVoiceStyle, saveVoice, saveVoiceStyle } from "./voice-pref.ts";

@@ -11,7 +11,7 @@ import {
   preferApple,
   silero,
   VoiceEngine,
-} from "@anur/voice/node";
+} from "@heyanurai/voice/node";
 import { sharedVoiceDir } from "./voice/voice-dir.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
 import { DEFAULT_FLAGS } from "../shared/features.ts";
@@ -3773,7 +3773,7 @@ void app.whenReady().then(async () => {
       (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
     callback(own && (mic || permission === "fullscreen"));
   });
-  // Which model hears and which speaks is said here, and nowhere else (@anur/voice's parts).
+  // Which model hears and which speaks is said here, and nowhere else (@heyanurai/voice's parts).
   voice = new VoiceEngine({
     // One folder for Anur, Anur Dev and Anur Connect, so voice's files are fetched once; a check run's own.
     dir: isCheck

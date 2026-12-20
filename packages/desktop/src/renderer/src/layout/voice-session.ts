@@ -1,5 +1,5 @@
 /**
- * Voice mode on the map: @anur/voice's conversation, given Anur's hearing and speaking
+ * Voice mode on the map: @heyanurai/voice's conversation, given Anur's hearing and speaking
  * (main/index.ts, through the bridge), its chats as the agent, and the map for the rest:
  * actions that run at once, box names put right, the camera, the box being worked on.
  */
@@ -12,8 +12,8 @@ import {
   type EngineCall,
   type Measures,
   type ReplyEvent,
-} from "@anur/voice";
-import tapUrl from "@anur/voice/tap.worklet.js?url&no-inline";
+} from "@heyanurai/voice";
+import tapUrl from "@heyanurai/voice/tap.worklet.js?url&no-inline";
 import { setVoiceChat } from "./voice-chat.ts";
 import { runsAsTask, taskReader } from "./task-told.ts";
 import { readVoicePicks } from "./voice-picks.ts";

@@ -1,7 +1,7 @@
 /**
  * Voice conversations, for a page: the turn-taking loop (`Conversation`), what it is
  * given (an `Engine` that hears and speaks, an `Agent` that answers), and the word
- * rules it runs on. The models themselves run in Node: `@anur/voice/node`.
+ * rules it runs on. The models themselves run in Node: `@heyanurai/voice/node`.
  */
 export {
   Conversation,

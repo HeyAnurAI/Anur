@@ -1,6 +1,6 @@
 import type { Engine } from "./conversation.ts";
 
-/** The engine's calls by name (`engineCalls` in @anur/voice/node), each with its arguments and answer. */
+/** The engine's calls by name (`engineCalls` in @heyanurai/voice/node), each with its arguments and answer. */
 export type EngineCall = <K extends keyof EngineWire>(
   name: K,
   args: EngineWire[K]["args"],

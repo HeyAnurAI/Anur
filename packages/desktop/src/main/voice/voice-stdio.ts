@@ -1,7 +1,7 @@
 /**
  * Voice mode for Anur Connect's web map: the Mac app's own engine and parts, run by
  * Connect's agent host as a script (`BUN_BE_BUN=1 anur-agent-host voice-host.js`), a
- * JSON line in for each call and one out for each answer (@anur/voice's serveStdio). Its
+ * JSON line in for each call and one out for each answer (@heyanurai/voice's serveStdio). Its
  * files are the Mac app's (`sharedVoiceDir`), so a computer with both fetches them once.
  *
  * ANUR_ONNX names the ONNX runtime Connect ships beside it, ANUR_APPLE_HEAR its `anur-hear`
@@ -18,7 +18,7 @@ import {
   serveStdio,
   silero,
   VoiceEngine,
-} from "@anur/voice/node";
+} from "@heyanurai/voice/node";
 import { sharedVoiceDir } from "./voice-dir.ts";
 
 const onnx = process.env.ANUR_ONNX ?? "onnxruntime-node";

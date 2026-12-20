@@ -26,7 +26,7 @@ function silence(): string {
 }
 
 // Conversations in headless Chromium, with a fake microphone and sound that plays unasked.
-// Local only, not in CI: pnpm --filter @anur/voice test:browser.
+// Local only, not in CI: pnpm --filter @heyanurai/voice test:browser.
 export default defineConfig({
   test: {
     include: ["src/**/*.browser.test.ts"],

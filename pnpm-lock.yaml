@@ -270,7 +270,7 @@ importers:
       '@anur/system':
         specifier: workspace:*
         version: link:../system
-      '@anur/voice':
+      '@heyanurai/voice':
         specifier: workspace:*
         version: link:../voice
       '@codemirror/autocomplete':
