@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UpdateState } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { devLabel, type DevVersion } from "./dev-label.ts";
@@ -74,27 +74,64 @@ export function DevVersionItem() {
   );
 }
 
-/** After an update, "What's new" until it's clicked: its notes on hover, gone for this version once seen. */
+/**
+ * After an update, "What's new": a click opens its notes above the status, as Plans running's
+ * list does. Closed (a click outside, Escape or again), it's seen and goes for this version.
+ */
 export function WhatsNewItem() {
   const [notes, setNotes] = useState<{ version: string; notes: string[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     anur
       .call("app:whats-new", { seen: false })
       .then(setNotes)
       .catch(() => undefined);
   }, []);
+  const close = () => {
+    setOpen(false);
+    setNotes(null);
+    void anur.call("app:whats-new", { seen: true });
+  };
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) close();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
   if (!notes) return null;
   return (
-    <button
-      type="button"
-      className="status-item status-plans-button"
-      title={[`Anur ${notes.version}`, ...notes.notes.map((n) => `• ${n}`)].join("\n")}
-      onClick={() => {
-        setNotes(null);
-        void anur.call("app:whats-new", { seen: true });
-      }}
-    >
-      What's new
-    </button>
+    <span className="status-plans" ref={box}>
+      <button
+        type="button"
+        className="status-item status-plans-button"
+        aria-expanded={open}
+        onClick={() => {
+          if (open) close();
+          else setOpen(true);
+        }}
+      >
+        What's new
+      </button>
+      {open ? (
+        <div className="status-plans-list status-whats-new" role="dialog" aria-label="What's new">
+          <div className="status-plans-head">{`What's new in Anur ${notes.version}`}</div>
+          <ul>
+            {notes.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </span>
   );
 }

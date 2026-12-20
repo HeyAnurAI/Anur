@@ -200,6 +200,19 @@ button {
   background: var(--sheet);
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 }
+/* What's new's notes, in the same panel as the plans' list. */
+.status-whats-new ul {
+  margin: 0;
+  padding: 0 8px 6px 24px;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.status-whats-new li {
+  margin: 4px 0;
+}
+
 .status-plans-head {
   padding: 4px 8px 6px;
   color: var(--graphite);
