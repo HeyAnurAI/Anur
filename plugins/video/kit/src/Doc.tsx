@@ -821,7 +821,7 @@ const Caption: React.FC<{ chunks: (Span & { text: string })[]; dark: boolean }> 
         position: "absolute",
         left: 0,
         right: 0,
-        bottom: 54,
+        bottom: 44,
         textAlign: "center",
         opacity: shown,
       }}
@@ -829,12 +829,13 @@ const Caption: React.FC<{ chunks: (Span & { text: string })[]; dark: boolean }> 
       <span
         style={{
           display: "inline-block",
-          fontSize: fit(now.text, 34, 1100),
-          fontWeight: 900,
-          letterSpacing: -0.5,
-          padding: "9px 22px",
-          borderRadius: 14,
+          fontSize: fit(now.text, 24, 1000),
+          fontWeight: 800,
+          letterSpacing: -0.2,
+          padding: "6px 16px",
+          borderRadius: 11,
           background: dark ? "rgb(255 255 255 / .12)" : "#fff",
+          boxShadow: dark ? "none" : "0 4px 14px rgb(0 0 0 / .1)",
           color: dark ? "#fff" : INK,
         }}
       >
