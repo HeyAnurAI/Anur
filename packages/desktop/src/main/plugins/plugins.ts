@@ -25,6 +25,7 @@ import {
 } from "./folder-config.ts";
 import { PluginRuntime, loadModule, runWith } from "./runtime.ts";
 import { inICloud } from "../folder/icloud.ts";
+import type { AgentId } from "../../shared/agents.ts";
 
 /**
  * Downloaded plugins in the app (Plugins and Git mock): the marketplace's
@@ -48,8 +49,24 @@ export type PanelPieceView =
       needs?: "voice";
       multiline?: boolean;
     };
-/** A plugin's panel on the left: its name, its ribbon icon and its pieces. */
-export type PanelView = { plugin: string; name: string; icon: string; pieces: PanelPieceView[] };
+/** While a plugin waits on its agent: who answers, since when, and whether its answer is coming. */
+export type PanelWorking = { agent: AgentId; since: number; writing: boolean };
+
+/** A plugin's panel on the left: its name, its ribbon icon, its pieces, and its agent at work. */
+export type PanelView = {
+  plugin: string;
+  name: string;
+  icon: string;
+  pieces: PanelPieceView[];
+  working?: PanelWorking;
+};
+
+type AskOpts = {
+  timeoutMs?: number;
+  pick?: string;
+  tokens?: (count: number) => void;
+  working?: (w: { agent: AgentId; writing: boolean }) => void;
+};
 
 /** The most a panel's file may weigh to be played in it. */
 export const MEDIA_MAX_BYTES = 64 * 1024 * 1024;
@@ -80,11 +97,7 @@ export type PluginsDeps = {
   /** Anur's voice, in the voice the person picked; absent where the app has none (Connect's host). */
   voice?: { ready: () => Promise<boolean>; speak: (text: string) => Promise<Uint8Array | null> };
   /** One question to the person's agent for a folder, with no tools; absent where none runs. */
-  ask?: (
-    folder: string,
-    text: string,
-    opts?: { timeoutMs?: number; pick?: string; tokens?: (count: number) => void },
-  ) => Promise<string | null>;
+  ask?: (folder: string, text: string, opts?: AskOpts) => Promise<string | null>;
   /** A plugin's panel changed, or went (null); absent where no window draws panels. */
   panel?: (folder: string, plugin: string, panel: PanelView | null) => void;
   notify: (folder: string, text: string, tone: "info" | "warn") => void;
@@ -115,6 +128,8 @@ export class Plugins {
   private readonly panels = new Map<string, Map<string, PanelPiece[]>>();
   /** Each folder's page in front, as its path in the folder. */
   private readonly front = new Map<string, string>();
+  /** Each folder's plugins waiting on their agent now, by "folder\0plugin". */
+  private readonly working = new Map<string, PanelWorking>();
 
   constructor(private readonly d: PluginsDeps) {
     this.store = new PluginStore(d.dir);
@@ -209,7 +224,45 @@ export class Plugins {
         },
       ];
     });
-    return { plugin: p.id, name: p.panel.name, icon: p.panel.icon, pieces };
+    const working = this.working.get(`${folder}\0${p.id}`);
+    return {
+      plugin: p.id,
+      name: p.panel.name,
+      icon: p.panel.icon,
+      pieces,
+      ...(working ? { working } : {}),
+    };
+  }
+
+  /** A plugin's question to its agent, its panel showing the agent at work until it answers. */
+  private async askFor(folder: string, p: FeedPlugin, text: string, opts?: AskOpts) {
+    const ask = this.d.ask;
+    if (!ask) return null;
+    const key = `${folder}\0${p.id}`;
+    const now: { mine: PanelWorking | null } = { mine: null };
+    const redraw = () => {
+      if (p.panel && this.runtime.runningIn(folder).some((x) => x.id === p.id))
+        this.d.panel?.(folder, p.id, this.panelView(folder, p));
+    };
+    try {
+      return await ask(folder, text, {
+        ...opts,
+        working: (w) => {
+          opts?.working?.(w);
+          now.mine = { agent: w.agent, since: now.mine?.since ?? Date.now(), writing: w.writing };
+          this.working.set(key, now.mine);
+          redraw();
+        },
+      });
+    } catch {
+      return null;
+    } finally {
+      // A later question of the same plugin's is left showing.
+      if (now.mine && this.working.get(key) === now.mine) {
+        this.working.delete(key);
+        redraw();
+      }
+    }
   }
 
   /** The panels of the plugins running for a folder. */
@@ -352,7 +405,7 @@ export class Plugins {
       ask: (
         text: string,
         opts?: { timeoutMs?: number; pick?: string; tokens?: (count: number) => void },
-      ) => this.d.ask?.(folder, text, opts).catch(() => null) ?? Promise.resolve(null),
+      ) => this.askFor(folder, p, text, opts),
       notify: (text: string, tone: "info" | "warn" = "info") => {
         this.d.notify(folder, text, tone);
       },
@@ -380,6 +433,7 @@ export class Plugins {
     const panel = this.runtime.runningIn(folder).some((p) => p.id === id && p.panel);
     await this.runtime.stop(folder, id);
     this.panels.get(folder)?.delete(id);
+    this.working.delete(`${folder}\0${id}`);
     if (panel) this.d.panel?.(folder, id, null);
     if (had) this.d.trackersChanged?.(folder);
   }
@@ -395,6 +449,8 @@ export class Plugins {
     await this.runtime.stopFolder(folder);
     this.panels.delete(folder);
     this.front.delete(folder);
+    for (const key of this.working.keys())
+      if (key.startsWith(`${folder}\0`)) this.working.delete(key);
   }
 
   /** Installs from the feed, switches it on for `folder` and starts it, all at once. */

@@ -3867,7 +3867,12 @@ void app.whenReady().then(async () => {
         .find((x) => x?.path === f);
       const t = folder ? threadsFor(folder) : null;
       const as = askAs(opts?.pick, (a) => appSettings.get().agents.includes(a));
-      return t ? t.askOnce(text, opts?.timeoutMs, true, as, opts?.tokens) : null;
+      return t
+        ? t.askOnce(text, opts?.timeoutMs, true, as, {
+            ...(opts?.tokens ? { tokens: opts.tokens } : {}),
+            ...(opts?.working ? { working: opts.working } : {}),
+          })
+        : null;
     },
     notify: (f, text, tone) => {
       for (const [id, win] of windows)

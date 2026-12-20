@@ -114,11 +114,15 @@ async function setup(extra: Partial<ConstructorParameters<typeof Threads>[0]> = 
 const risks = { index: 1, path: ["Plan", "Risks"] };
 
 describe("Threads", () => {
-  it("tells a one-off question's asker what the answer took in tokens, when the agent says", async () => {
+  it("tells a one-off question's asker when it starts writing, and what it took in tokens", async () => {
     const { threads: t, sent, tell } = await setup();
     let heard: number | null = null;
-    const answer = t.askOnce("Say hi.", 5_000, true, null, (n) => {
-      heard = n;
+    const working: boolean[] = [];
+    const answer = t.askOnce("Say hi.", 5_000, true, null, {
+      tokens: (n) => {
+        heard = n;
+      },
+      working: (w) => working.push(w.writing),
     });
     await eventually(async () => {
       expect(sent.some((m) => m.type === "prompt")).toBe(true);
@@ -137,6 +141,8 @@ describe("Threads", () => {
     });
     expect(await answer).toBe("Hi.");
     expect(heard).toBe(25_426);
+    // Asked, then writing once the answer started coming: once each, not per chunk.
+    expect(working).toEqual([false, true]);
   });
 
   it("starts a thread on a section, sending its bundle with the first message", async () => {
