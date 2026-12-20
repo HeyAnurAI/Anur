@@ -1238,6 +1238,13 @@
   height: 13px;
 }
 
+/* A box's chats: a speech bubble and how many, as its links are counted. */
+.map-chatcount {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 .map-linkcount:hover,
 .map-linkcount.open {
   background: var(--hover);

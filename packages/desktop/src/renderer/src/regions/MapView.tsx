@@ -6329,6 +6329,43 @@ export function MapView({
                     ↗ {String(b.outLinks.length)}
                   </button>
                 ) : null}
+                {/* Its chats, counted beside its links in the same grey (Mock - Chat on Its Box, C):
+                    one opens itself, more open the box's list. */}
+                {b.chats?.length ? (
+                  <button
+                    type="button"
+                    className="map-linkcount map-chatcount"
+                    title={
+                      b.chats.length === 1
+                        ? `A chat here: ${b.chats[0]?.title ?? ""}`
+                        : `${String(b.chats.length)} chats here`
+                    }
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelect(b.index);
+                      const only = b.chats?.length === 1 ? b.chats[0] : undefined;
+                      window.dispatchEvent(
+                        only
+                          ? new CustomEvent("anur:open-thread", { detail: { thread: only.id } })
+                          : new CustomEvent("anur:open-panel", { detail: { handled: false } }),
+                      );
+                    }}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+                      <path
+                        d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    {String(b.chats.length)}
+                  </button>
+                ) : null}
               </div>
               {b.visual ? (
                 <BoxPicture

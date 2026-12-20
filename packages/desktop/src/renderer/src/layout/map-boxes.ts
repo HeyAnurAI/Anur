@@ -268,6 +268,9 @@ export const linksRoom = (links: number): number => {
   }
   return Math.ceil(w) + 8 + 8;
 };
+/** Room a box's chat count takes after its name: a 12px bubble, 3px, its digits, padding and gap. */
+export const chatsRoom = (chats: number): number =>
+  chats <= 0 ? 0 : 12 + 3 + String(chats).length * 7 + 8 + 8;
 /** A page's mark in place of the count: its 13px icon, 3px of padding a side, and the 8px gap. */
 const PAGE_ROOM = 13 + 6 + 8;
 /** How much narrower a page's mark is than the "↗ 1" count the box sizes leave room for. */
@@ -829,6 +832,11 @@ export function mapBoxes({
     if (i?.thread && sec) sec.chats = [...(sec.chats ?? []), i.thread];
     nodes.splice(k, 1);
     info.delete(n.id);
+  }
+  // Room for each box's chat count beside its name, as for its links, so the name doesn't wrap.
+  for (const n of nodes) {
+    const count = info.get(n.id)?.chats?.length ?? 0;
+    if (count > 0) n.w += chatsRoom(count);
   }
   const drawn = new Set(nodes.map((n) => n.id));
   const squash = (x: string) => x.replace(/\s+/g, " ").trim().toLowerCase();
