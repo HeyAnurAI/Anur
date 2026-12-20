@@ -696,8 +696,6 @@ button.settings-attachment-path {
   flex: 0 1 auto;
   justify-content: flex-end;
   margin-left: auto;
-  /* Its last pick's own padding would leave it short of the edge the switches end at. */
-  margin-right: -6px;
 }
 
 /* A few lines the person writes: it grows downward only. */
