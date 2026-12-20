@@ -2426,6 +2426,19 @@ button.file-card-name:hover {
   margin-top: 0;
 }
 
+/* Where a run of recent chats lives, said once above them. */
+.think-recent-where {
+  margin: 8px 0 2px;
+  padding: 0 8px;
+  color: var(--graphite);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.think-recent-where:first-child {
+  margin-top: 2px;
+}
+
 /* Messages sent while the agent works: dashed, above the box, with no caption (docs/ux.md).
    Under each on hover, as under a sent message: Send now, edit and remove. */
 .think-queue {

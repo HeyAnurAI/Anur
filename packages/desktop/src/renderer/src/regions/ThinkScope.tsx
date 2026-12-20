@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { FOLDER_DOC, type SectionNode } from "@anur/core";
 import type { Response } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
@@ -58,14 +58,17 @@ export function ScopeChip({
   }, [open]);
   const heading = section.path.at(-1) ?? "This section";
   const file = scope.fileName ?? null;
+  // The kind, not the name: the panel's title and the box's placeholder already say which.
   const label =
     scope.value === "folder"
       ? "The whole space"
       : file
-        ? file
+        ? scope.fileNoun === "page"
+          ? "This page"
+          : "This file"
         : scope.value === "doc" || section.index === 0
-          ? (scope.docName ?? "This doc")
-          : heading;
+          ? "This doc"
+          : "This section";
   // On the title, this section is the whole doc: one choice, not two.
   const onTitle = section.index === 0;
   const items: { value: Scope; name: string; detail: string; off: boolean }[] = file
@@ -439,80 +442,83 @@ export function RecentThreads({
     <section className="think-recent" aria-label="Recent chats">
       <h3 className="think-subhead">Recent</h3>
       <ul className="think-threads">
-        {list.map((t) => (
-          <li key={t.id}>
-            {/* One line, as a box's own chats are (ThreadList): where it lives, then its
-                name; its last reply opens beside the row, never over the rows below. */}
-            {renaming === t.id ? (
-              <div className="think-thread renaming">
-                <input
-                  autoComplete="off"
-                  className="tree-rename"
-                  aria-label={`New name for ${t.title}`}
-                  defaultValue={t.title}
-                  autoFocus
+        {list.map((t, i) => (
+          <Fragment key={t.id}>
+            {/* Chats in a row from one place share its name above them, said once. */}
+            {i === 0 || whereOf(list[i - 1] as Recent) !== whereOf(t) ? (
+              <li className="think-recent-where truncate">{whereOf(t)}</li>
+            ) : null}
+            <li>
+              {/* One line, as a box's own chats are (ThreadList): its name, under where it
+                lives; its last reply opens beside the row, never over the rows below. */}
+              {renaming === t.id ? (
+                <div className="think-thread renaming">
+                  <input
+                    autoComplete="off"
+                    className="tree-rename"
+                    aria-label={`New name for ${t.title}`}
+                    defaultValue={t.title}
+                    autoFocus
+                    onFocus={(e) => {
+                      e.currentTarget.select();
+                    }}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Enter") rename(t, e.currentTarget.value);
+                      if (e.key === "Escape") setRenaming(null);
+                    }}
+                    onBlur={(e) => {
+                      rename(t, e.currentTarget.value);
+                    }}
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="think-thread"
+                  onClick={() => {
+                    openRecent(t, docPath, about);
+                  }}
+                  onContextMenu={(e) => {
+                    // The same menu as a box's own chat rows, acting on the chat where it lives.
+                    if (!menuOf.writable) return;
+                    e.preventDefault();
+                    setError(null);
+                    setMenu({ id: t.id, x: e.clientX, y: e.clientY });
+                  }}
+                  onPointerEnter={(e) => {
+                    placeCard(e.currentTarget);
+                  }}
                   onFocus={(e) => {
-                    e.currentTarget.select();
+                    placeCard(e.currentTarget);
                   }}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Enter") rename(t, e.currentTarget.value);
-                    if (e.key === "Escape") setRenaming(null);
-                  }}
-                  onBlur={(e) => {
-                    rename(t, e.currentTarget.value);
-                  }}
-                />
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="think-thread"
-                onClick={() => {
-                  openRecent(t, docPath, about);
-                }}
-                onContextMenu={(e) => {
-                  // The same menu as a box's own chat rows, acting on the chat where it lives.
-                  if (!menuOf.writable) return;
-                  e.preventDefault();
-                  setError(null);
-                  setMenu({ id: t.id, x: e.clientX, y: e.clientY });
-                }}
-                onPointerEnter={(e) => {
-                  placeCard(e.currentTarget);
-                }}
-                onFocus={(e) => {
-                  placeCard(e.currentTarget);
-                }}
-              >
-                <span className="think-thread-top">
-                  <span className="think-thread-agent" title={AGENT_SHORT[t.agent]}>
-                    <AgentMark agent={t.agent} />
-                  </span>
-                  {t.private ? (
-                    <span className="think-thread-lock" title="Private: only you see it">
-                      <LockIcon label="Private" />
+                >
+                  <span className="think-thread-top">
+                    <span className="think-thread-agent" title={AGENT_SHORT[t.agent]}>
+                      <AgentMark agent={t.agent} />
                     </span>
-                  ) : null}
-                  <span className="think-thread-title">
-                    {whereOf(t)}
-                    <span className="think-thread-cmd"> {t.title}</span>
+                    {t.private ? (
+                      <span className="think-thread-lock" title="Private: only you see it">
+                        <LockIcon label="Private" />
+                      </span>
+                    ) : null}
+                    <span className="think-thread-title">{t.title}</span>
+                    <span className="think-thread-when">{ago(t.at)}</span>
                   </span>
-                  <span className="think-thread-when">{ago(t.at)}</span>
-                </span>
-                <span className="think-thread-more">
-                  <span className="think-thread-last">
-                    {t.last ? replyPreview(t.last) : "No reply yet"}
+                  <span className="think-thread-more">
+                    <span className="think-thread-last">
+                      {t.last ? replyPreview(t.last) : "No reply yet"}
+                    </span>
+                    <span className="think-thread-meta">
+                      {t.by ? <span className="think-thread-by">{t.by}</span> : null}
+                      {t.by ? " · " : ""}
+                      {countOf(t.messages, "message")}
+                    </span>
                   </span>
-                  <span className="think-thread-meta">
-                    {t.by ? <span className="think-thread-by">{t.by}</span> : null}
-                    {t.by ? " · " : ""}
-                    {countOf(t.messages, "message")}
-                  </span>
-                </span>
-              </button>
-            )}
-          </li>
+                </button>
+              )}
+            </li>
+          </Fragment>
         ))}
       </ul>
       {error ? <p className="think-error">{error}</p> : null}
