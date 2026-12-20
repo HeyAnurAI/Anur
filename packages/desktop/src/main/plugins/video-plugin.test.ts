@@ -467,16 +467,18 @@ describe("the video plugin's panel", () => {
   });
 });
 
+const PICK = JSON.stringify({ agent: "claude-code", picks: [{ id: "model", value: "opus" }] });
+
 describe("what the person set for their videos", () => {
   it("goes with the question: their instructions and the model they picked", async () => {
-    const h = host({ style: " Start with the mistake. ", model: "opus" });
+    const h = host({ style: " Start with the mistake. ", model: PICK });
     const n = needs();
     const p = activate(h.ctx, { needs: n, base: temp("anur-movies-") });
     await vi.waitFor(() => {
       expect(h.buttons()).toEqual(["Generate video"]);
     });
     // Both are set in the panel itself.
-    expect(h.last().some((x) => x.type === "model" && x.key === "model")).toBe(true);
+    expect(h.last().some((x) => x.type === "agent" && x.key === "model")).toBe(true);
     expect(h.last().some((x) => x.type === "setting" && x.key === "style")).toBe(true);
     await p.actions?.make?.();
     await vi.waitFor(() => {
@@ -488,7 +490,7 @@ describe("what the person set for their videos", () => {
         text: DOC,
         seconds: 15,
         style: "Start with the mistake.",
-        model: "opus",
+        pick: PICK,
       },
     ]);
   });

@@ -44,8 +44,8 @@ export type ProposeInput = {
   seconds: number;
   /** How the person wants their videos, in their own words. */
   style?: string;
-  /** Which of the agent's models writes it, by the agent's own name; the agent's choice when left out. */
-  model?: string;
+  /** Who writes it, as the panel's picker kept it; the agent a new chat would run on when left out. */
+  pick?: string;
   /** What was wrong with its last script, when it's asked again. */
   problems?: string[];
 };
@@ -83,7 +83,7 @@ export function needsFrom(ctx: PluginContext): Needs {
     propose: async (input) => {
       const answer = await ctx.ask(scriptPrompt(input), {
         timeoutMs: ASK_MS,
-        ...(input.model ? { model: input.model } : {}),
+        ...(input.pick ? { pick: input.pick } : {}),
       });
       if (answer === null)
         throw new Error("your agent didn't answer. Check it's connected, then try again.");
@@ -234,7 +234,7 @@ export function activate(
       ...(page ? [] : [{ type: "text" as const, value: "Open a page to generate a video of it." }]),
       { type: "setting", key: "length" },
       { type: "setting", key: "narration", needs: "voice" },
-      { type: "model", key: "model" },
+      { type: "agent", key: "model" },
       { type: "setting", key: "style" },
       ...cant.map((c): PanelPiece => ({ type: "text", value: c })),
       ...(page && cant.length === 0
@@ -276,13 +276,13 @@ export function activate(
     if (!ask) throw new Said("Anur can't ask your agent for a script here yet.");
     const text = await page.read();
     const style = ctx.setting<string>("style").trim();
-    const model = ctx.setting<string>("model");
+    const pick = ctx.setting<string>("model");
     const input = {
       page: page.path,
       text,
       seconds,
       ...(style ? { style } : {}),
-      ...(model ? { model } : {}),
+      ...(pick ? { pick } : {}),
     };
     let checked = checkScript(await ask(input), { text, seconds });
     if (!checked.ok && !signal.aborted) {
