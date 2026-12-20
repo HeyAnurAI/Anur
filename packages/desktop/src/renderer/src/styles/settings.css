@@ -507,37 +507,299 @@ button.settings-attachment-path {
   box-shadow: 0 1px 2px var(--shadow);
 }
 
-.market-search {
-  width: 100%;
-  margin-bottom: 8px;
-}
-
-/* One installed plugin is one block: its row, its links and its settings, then the divider. */
-.market-plugin {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.market-plugin > .settings-row {
-  padding-bottom: 6px;
-  border-bottom: none;
-}
-
-.market-plugin-links {
+/* The tabs and search on one line above the cards. */
+.market-top {
   display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 14px;
+}
+
+.market-top .market-tabs {
+  margin: 0;
+}
+
+.market-search {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Browse's filters by kind, shown once the feed has more than one. */
+.market-kinds {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 14px;
+}
+
+.market-kinds button {
+  padding: 3px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.market-kinds button.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+}
+
+/* Plugins as cards (Mock - Plugin Cards): three across, each opens to the whole plugin. */
+.plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 12px;
+}
+
+.plugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 150px;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--sheet);
+  cursor: pointer;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+.plugin-card:hover,
+.plugin-card:focus-visible {
+  outline: none;
+  border-color: var(--pencil);
+  box-shadow: 0 2px 8px var(--shadow);
+}
+
+.plugin-card.off .plugin-icon {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.plugin-card.off .plugin-card-name {
+  color: var(--slate);
+}
+
+.plugin-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plugin-card-name {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.plugin-card-meta {
+  margin-top: 2px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.plugin-card-what {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.plugin-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.plugin-spacer {
+  flex: 1;
+}
+
+.plugin-tag {
+  padding: 2px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--slate);
+  font-size: 11px;
+}
+
+.plugin-installed {
+  color: var(--mark-done);
   font-size: 12.5px;
 }
 
-.market-plugin-settings {
-  margin: 10px 0 0 12px;
-  padding-left: 12px;
-  border-left: 2px solid var(--rule);
+/* Its icon: a glyph in its own colour on a tile tinted with it. */
+.plugin-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--hue) 14%, var(--sheet));
+  color: var(--hue);
 }
 
-/* The plugin's own divider closes the block: its last setting draws no second line. */
-.market-plugin-settings > .settings-row:last-child {
-  border-bottom: none;
+.plugin-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.plugin-icon.large {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+}
+
+.plugin-icon.large svg {
+  width: 30px;
+  height: 30px;
+}
+
+/* ⋯ on a card and on an opened card: Settings and Uninstall. */
+.plugin-more {
+  position: relative;
+}
+
+.plugin-more-button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  cursor: pointer;
+}
+
+.plugin-more-button:hover,
+.plugin-more-button[aria-expanded="true"] {
+  background: var(--hover);
+}
+
+.plugin-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--sheet);
+  box-shadow: 0 10px 28px var(--shadow);
+}
+
+.plugin-menu button {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plugin-menu button:hover {
+  background: var(--hover);
+}
+
+.plugin-menu button.danger {
+  color: var(--red);
+}
+
+/* A card opened: the grid gives way to the plugin, with a link back. */
+.plugin-back {
+  margin: 0 0 14px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--slate);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.plugin-back:hover {
+  color: var(--ink);
+}
+
+.plugin-page-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.plugin-page-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-page-name {
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.plugin-page-meta {
+  margin-top: 3px;
+  color: var(--graphite);
+  font-size: 12.5px;
+}
+
+.plugin-page-on {
+  color: var(--slate);
+  font-size: 13px;
+}
+
+.plugin-page-what {
+  margin: 16px 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.plugin-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.plugin-adds span {
+  padding: 5px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink2);
+  font-size: 12.5px;
+}
+
+.plugin-page-section {
+  margin: 18px 0 2px;
+  color: var(--graphite);
+  font-size: 12px;
 }
 
 .market-plugin-actions {

@@ -164,6 +164,8 @@ export const FeedPlugin = z.object({
   what: z.string().min(1).max(300),
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   apiVersion: z.number().int().min(1),
+  /** Its card's icon in Settings, from Anur's own set; else its panel's, its tracker's or its id. */
+  icon: z.string().max(40).optional(),
   /** "standard": made by Anur. Community plugins come later. */
   kind: z.literal("standard"),
   /** The module's file, next to the feed, and its SHA-256 in hex. */

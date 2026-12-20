@@ -199,6 +199,8 @@ export function pluginRequests(h: {
         actions: p.actions,
         openFrom: p.openFrom,
         tracker: p.tracker ? { name: p.tracker.name, place: p.tracker.place } : null,
+        icon: p.icon ?? p.panel?.icon ?? p.tracker?.icon ?? p.id,
+        panel: p.panel !== null,
       });
       const installed = Object.values(await plugins.installed()).map(shown);
       let feed: ReturnType<typeof shown>[] = [];

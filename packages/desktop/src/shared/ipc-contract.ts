@@ -588,6 +588,10 @@ const MarketPlugin = z.object({
   openFrom: z.object({ label: z.string() }).nullable(),
   /** The task tracker it connects, such as Linear: Settings draws its account under it. */
   tracker: z.object({ name: z.string(), place: z.string() }).nullable(),
+  /** Its icon from Anur's own set (PluginIcon); a name Anur doesn't have draws the plain one. */
+  icon: z.string(),
+  /** It has a panel of its own on the left. */
+  panel: z.boolean(),
 });
 export type MarketPlugin = z.infer<typeof MarketPlugin>;
 

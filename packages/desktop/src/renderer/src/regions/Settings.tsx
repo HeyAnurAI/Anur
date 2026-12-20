@@ -7,6 +7,7 @@ import { connectTracker, disconnectTracker, useTrackers } from "./IssueOnMap.tsx
 import { AgentMark } from "./AgentMark.tsx";
 import { CloseIcon, EyeIcon, TrashIcon } from "./Icons.tsx";
 import { Switch } from "./Switch.tsx";
+import { PluginIcon } from "./PluginIcon.tsx";
 import { type ThemePref, applyTheme, loadTheme, saveTheme } from "./theme-pref.ts";
 import { saveNewChatPrivacy, useNewChatPrivacy } from "./new-chat-privacy-pref.ts";
 import { type PageFont, applyPageFont, loadPageFont, savePageFont } from "./font-pref.ts";
@@ -946,15 +947,153 @@ function Attachment({
 type MarketData = Awaited<ReturnType<typeof anur.call<"market:list">>>;
 type MarketPlugin = MarketData["installed"][number];
 
+/** What a plugin is, as its card's tag and Browse's filters say it. */
+function pluginKind(p: MarketPlugin): string | null {
+  if (p.panel) return "Panel";
+  if (p.tracker) return "Tracker";
+  if (p.openFrom) return "Sync";
+  return null;
+}
+
+/** Where a plugin shows up in Anur, for its opened card. */
+function pluginAdds(p: MarketPlugin): string[] {
+  return [
+    ...(p.panel ? ["A panel on the left"] : []),
+    ...(p.tracker ? [`Create ${p.tracker.name} issue in a box's menu`] : []),
+    ...(p.openFrom ? [p.openFrom.label] : []),
+  ];
+}
+
+function MoreIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+      <circle cx="3" cy="7" r="1.2" />
+      <circle cx="7" cy="7" r="1.2" />
+      <circle cx="11" cy="7" r="1.2" />
+    </svg>
+  );
+}
+
+/** A plugin's ⋯ menu: Settings (opens its card) and Uninstall, which asks first. */
+function PluginMenu({
+  p,
+  onOpen,
+  onUninstalled,
+  onNote,
+}: {
+  p: MarketPlugin;
+  onOpen: (() => void) | null;
+  onUninstalled: () => void;
+  onNote: (note: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setOpen(false);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+    };
+  }, [open]);
+  return (
+    <span className="plugin-more">
+      <button
+        type="button"
+        className="plugin-more-button"
+        aria-label={`More for ${p.name}`}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        <MoreIcon />
+      </button>
+      {open ? (
+        <div
+          className="plugin-menu"
+          role="menu"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+          }}
+        >
+          {onOpen ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onOpen();
+              }}
+            >
+              Settings
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              setOpen(false);
+              if (!window.confirm(`Uninstall ${p.name}? Its settings for every folder go too.`))
+                return;
+              onNote(null);
+              void anur.call("market:uninstall", { id: p.id }).then((r) => {
+                if (r.error) onNote(r.error);
+                onUninstalled();
+              });
+            }}
+          >
+            Uninstall…
+          </button>
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+/** Its switch for this folder, on its card and its opened card. */
+function PluginSwitch({
+  p,
+  on,
+  folder,
+  onChanged,
+  onNote,
+}: {
+  p: MarketPlugin;
+  on: boolean;
+  folder: FolderState | null;
+  onChanged: () => void;
+  onNote: (note: string | null) => void;
+}) {
+  return (
+    <Switch
+      on={on}
+      label={`${p.name} for this folder`}
+      disabled={!folder}
+      onChange={(next) => {
+        onNote(null);
+        void anur.call("market:set", { id: p.id, on: next }).then((r) => {
+          if (r.error) onNote(r.error);
+          onChanged();
+        });
+      }}
+    />
+  );
+}
+
 /**
- * Plugins (Plugins and Git mock): the ones installed, switched on per folder,
- * with their settings; and the feed's, to Install, which turns one on at once.
- * They update themselves unless that's switched off.
+ * Plugins (Mock - Plugin Cards): a card each, three across, for those installed
+ * (switched on per folder) and the feed's, to Install, which turns one on at
+ * once. A card opens to the whole plugin: its settings, or Install.
  */
 function Market({ folder }: { folder: FolderState | null }) {
   const [tab, setTab] = useState<"installed" | "browse">("installed");
+  const [opened, setOpened] = useState<string | null>(null);
   const [data, setData] = useState<MarketData | null>(null);
   const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [n, setN] = useState(0);
@@ -964,181 +1103,300 @@ function Market({ folder }: { folder: FolderState | null }) {
   const reload = () => {
     setN((x) => x + 1);
   };
-  const q = query.trim().toLowerCase();
-  const matches = (p: MarketPlugin) =>
-    !q || p.name.toLowerCase().includes(q) || p.what.toLowerCase().includes(q);
   const installedIds = new Set((data?.installed ?? []).map((p) => p.id));
+  const install = (p: MarketPlugin) => {
+    setBusy(p.id);
+    setNote(null);
+    void anur
+      .call("market:install", { id: p.id })
+      .then((r) => {
+        if (r.error) setNote(r.error);
+        else {
+          setTab("installed");
+          setOpened(null);
+        }
+        reload();
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+  const installButton = (p: MarketPlugin) =>
+    installedIds.has(p.id) ? (
+      <span className="plugin-installed">✓ Installed</span>
+    ) : (
+      <button
+        type="button"
+        className="settings-button primary"
+        disabled={busy !== null}
+        onClick={() => {
+          install(p);
+        }}
+      >
+        {busy === p.id ? "Installing…" : "Install"}
+      </button>
+    );
+  const noteLine = note ? <p className="settings-row-detail">{note}</p> : null;
+
+  const list = tab === "installed" ? (data?.installed ?? []) : (data?.feed ?? []);
+  const open = opened ? list.find((p) => p.id === opened) : undefined;
+  if (open) {
+    const back = (
+      <button
+        type="button"
+        className="plugin-back"
+        onClick={() => {
+          setOpened(null);
+        }}
+      >
+        ‹ {tab === "installed" ? "Plugins" : "Browse"}
+      </button>
+    );
+    return tab === "installed" ? (
+      <>
+        {back}
+        <InstalledPlugin
+          plugin={open}
+          folder={folder}
+          on={data?.on.includes(open.id) ?? false}
+          onChanged={reload}
+          onUninstalled={() => {
+            setOpened(null);
+            reload();
+          }}
+          onNote={setNote}
+        />
+        {noteLine}
+      </>
+    ) : (
+      <>
+        {back}
+        <div className="plugin-page-head">
+          <PluginIcon name={open.icon} large />
+          <div className="plugin-page-title">
+            <div className="plugin-page-name">{open.name}</div>
+            <div className="plugin-page-meta">
+              {[pluginKind(open), `v${open.version}`, "signed by Anur"].filter(Boolean).join(" · ")}
+            </div>
+          </div>
+          {installButton(open)}
+        </div>
+        <p className="plugin-page-what">{open.what}</p>
+        <PluginAdds p={open} />
+        {noteLine}
+      </>
+    );
+  }
+
+  const q = query.trim().toLowerCase();
+  const kinds = [...new Set((data?.feed ?? []).map(pluginKind).filter((k) => k !== null))];
+  const shown = list.filter(
+    (p) =>
+      (!q || p.name.toLowerCase().includes(q) || p.what.toLowerCase().includes(q)) &&
+      (tab === "installed" || !kind || pluginKind(p) === kind),
+  );
+  const openCard = (p: MarketPlugin) => ({
+    role: "button",
+    tabIndex: 0,
+    onClick: () => {
+      setOpened(p.id);
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        setOpened(p.id);
+      }
+    },
+  });
+  // The card's own controls act, and don't open it.
+  const stop = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
   return (
     <>
-      <div className="market-tabs" role="tablist">
-        {(["installed", "browse"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            className={tab === t ? "on" : ""}
-            onClick={() => {
-              setTab(t);
-            }}
-          >
-            {t === "installed" ? "Installed" : "Browse"}
-          </button>
-        ))}
-      </div>
-      {tab === "browse" ? (
-        <>
-          <input
-            autoComplete="off"
-            className="settings-input market-search"
-            placeholder="Search plugins…"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-            }}
-          />
-          {data?.error ? <p className="settings-row-detail">{data.error}</p> : null}
-          {(data?.feed ?? []).filter(matches).map((p) => (
-            <Row
-              key={p.id}
-              title={`${p.name} · Standard`}
-              detail={`${p.what} v${p.version}, signed by Anur.`}
+      <div className="market-top">
+        <div className="market-tabs" role="tablist">
+          {(["installed", "browse"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              className={tab === t ? "on" : ""}
+              onClick={() => {
+                setTab(t);
+              }}
             >
-              {installedIds.has(p.id) ? (
-                <span className="settings-row-detail">Installed</span>
-              ) : (
-                <button
-                  type="button"
-                  className="settings-button primary"
-                  disabled={busy !== null}
-                  onClick={() => {
-                    setBusy(p.id);
-                    setNote(null);
-                    void anur
-                      .call("market:install", { id: p.id })
-                      .then((r) => {
-                        if (r.error) setNote(r.error);
-                        else setTab("installed");
-                        reload();
-                      })
-                      .finally(() => {
-                        setBusy(null);
-                      });
+              {t === "installed" ? "Installed" : "Browse"}
+            </button>
+          ))}
+        </div>
+        <input
+          autoComplete="off"
+          className="settings-input market-search"
+          placeholder={tab === "installed" ? "Search installed…" : "Search plugins…"}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+          }}
+        />
+      </div>
+      {tab === "browse" && kinds.length > 1 ? (
+        <div className="market-kinds">
+          {[null, ...kinds].map((k) => (
+            <button
+              key={k ?? "all"}
+              type="button"
+              className={kind === k ? "on" : ""}
+              aria-pressed={kind === k}
+              onClick={() => {
+                setKind(k);
+              }}
+            >
+              {k ?? "All"}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {tab === "browse" && data?.error ? <p className="settings-row-detail">{data.error}</p> : null}
+      <div className="plugin-grid">
+        {shown.map((p) => {
+          const on = data?.on.includes(p.id) ?? false;
+          const k = pluginKind(p);
+          return tab === "installed" ? (
+            <div key={p.id} className={on ? "plugin-card" : "plugin-card off"} {...openCard(p)}>
+              <div className="plugin-card-head">
+                <PluginIcon name={p.icon} />
+                <div>
+                  <div className="plugin-card-name">{p.name}</div>
+                  <div className="plugin-card-meta">
+                    {!folder
+                      ? "Open a folder to switch it on"
+                      : on
+                        ? "On in this folder"
+                        : "Off in this folder"}
+                  </div>
+                </div>
+              </div>
+              <div className="plugin-card-what">{p.what}</div>
+              <div className="plugin-card-foot" onClick={stop} onKeyDown={stop}>
+                {k ? <span className="plugin-tag">{k}</span> : null}
+                <span className="plugin-spacer" />
+                <PluginMenu
+                  p={p}
+                  onOpen={() => {
+                    setOpened(p.id);
                   }}
-                >
-                  {busy === p.id ? "Installing…" : "Install"}
-                </button>
-              )}
-            </Row>
-          ))}
-          {data && !data.error && data.feed.filter(matches).length === 0 ? (
-            <div className="settings-empty">No plugins match.</div>
-          ) : null}
-        </>
-      ) : (
-        <>
-          {(data?.installed ?? []).map((p) => (
-            <InstalledPlugin
-              key={p.id}
-              plugin={p}
-              folder={folder}
-              on={data?.on.includes(p.id) ?? false}
-              onChanged={reload}
-              onNote={setNote}
-            />
-          ))}
-        </>
-      )}
-      {note ? <p className="settings-row-detail">{note}</p> : null}
+                  onUninstalled={reload}
+                  onNote={setNote}
+                />
+                <PluginSwitch p={p} on={on} folder={folder} onChanged={reload} onNote={setNote} />
+              </div>
+            </div>
+          ) : (
+            <div key={p.id} className="plugin-card" {...openCard(p)}>
+              <div className="plugin-card-head">
+                <PluginIcon name={p.icon} />
+                <div>
+                  <div className="plugin-card-name">{p.name}</div>
+                  <div className="plugin-card-meta">
+                    {k ? `${k} · signed by Anur` : "Signed by Anur"}
+                  </div>
+                </div>
+              </div>
+              <div className="plugin-card-what">{p.what}</div>
+              <div className="plugin-card-foot" onClick={stop} onKeyDown={stop}>
+                <span className="plugin-spacer" />
+                {installButton(p)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {data && shown.length === 0 && !(tab === "browse" && data.error) ? (
+        <div className="settings-empty">
+          {q || kind
+            ? "No plugins match."
+            : tab === "installed"
+              ? "No plugins installed yet."
+              : "No plugins yet."}
+        </div>
+      ) : null}
+      {noteLine}
     </>
   );
 }
 
+function PluginAdds({ p }: { p: MarketPlugin }) {
+  const adds = pluginAdds(p);
+  return adds.length ? (
+    <div className="plugin-adds">
+      {adds.map((a) => (
+        <span key={a}>{a}</span>
+      ))}
+    </div>
+  ) : null;
+}
+
+/** An installed plugin opened from its card: what it is and does, then its settings for this folder. */
 function InstalledPlugin({
   plugin: p,
   folder,
   on,
   onChanged,
+  onUninstalled,
   onNote,
 }: {
   plugin: MarketPlugin;
   folder: FolderState | null;
   on: boolean;
   onChanged: () => void;
+  onUninstalled: () => void;
   onNote: (note: string | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [onMac, setOnMac] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   useEffect(() => {
-    if (open && on)
+    if (on)
       void anur.call("plugin:settings", { id: p.id }).then((r) => {
         setValues(r.values);
         setOnMac(r.onMac);
       });
-  }, [open, on, p.id, folder?.path]);
+  }, [on, p.id, folder?.path]);
   const set = (key: string, value: string | boolean) => {
     setValues((v) => ({ ...v, [key]: value }));
     void anur.call("plugin:set-setting", { id: p.id, key, value });
   };
-  // Nothing to open for a plugin set wholly in its own panel, with settings that are the person's own.
+  // Nothing to set here for a plugin set wholly in its own panel, with settings that are the person's own.
   const hasSettings = p.settings.length > 0 || p.actions.length > 0 || !p.personal;
   return (
-    <div className="market-plugin">
-      <Row
-        title={p.name}
-        detail={`${p.what} v${p.version}, updates itself.${folder ? "" : " Open a folder to switch it on."}`}
-      >
-        <Switch
-          on={on}
-          label={`${p.name} for this folder`}
-          disabled={!folder}
-          onChange={(next) => {
-            onNote(null);
-            void anur.call("market:set", { id: p.id, on: next }).then((r) => {
-              if (r.error) onNote(r.error);
-              onChanged();
-            });
-          }}
-        />
-      </Row>
-      <div className="market-plugin-links">
-        {on && hasSettings ? (
-          <button
-            type="button"
-            className="think-more"
-            aria-expanded={open}
-            onClick={() => {
-              setOpen((o) => !o);
-            }}
-          >
-            {open ? "Hide settings" : "Settings"}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="think-more danger"
-          onClick={() => {
-            if (!window.confirm(`Uninstall ${p.name}? Its settings for every folder go too.`))
-              return;
-            void anur.call("market:uninstall", { id: p.id }).then((r) => {
-              if (r.error) onNote(r.error);
-              onChanged();
-            });
-          }}
-        >
-          Uninstall
-        </button>
-      </div>
-      {on && p.tracker ? (
-        <div className="market-plugin-settings">
-          <TrackerRows plugin={p.id} name={p.tracker.name} place={p.tracker.place} />
+    <>
+      <div className="plugin-page-head">
+        <PluginIcon name={p.icon} large />
+        <div className="plugin-page-title">
+          <div className="plugin-page-name">{p.name}</div>
+          <div className="plugin-page-meta">v{p.version} · updates itself · signed by Anur</div>
         </div>
+        <span className="plugin-page-on">
+          {!folder
+            ? "Open a folder to switch it on"
+            : on
+              ? "On in this folder"
+              : "Off in this folder"}
+        </span>
+        <PluginSwitch p={p} on={on} folder={folder} onChanged={onChanged} onNote={onNote} />
+        <PluginMenu p={p} onOpen={null} onUninstalled={onUninstalled} onNote={onNote} />
+      </div>
+      <p className="plugin-page-what">{p.what}</p>
+      <PluginAdds p={p} />
+      {on && p.tracker ? (
+        <TrackerRows plugin={p.id} name={p.tracker.name} place={p.tracker.place} />
       ) : null}
-      {open && on ? (
-        <div className="market-plugin-settings">
+      {on && hasSettings ? (
+        <>
+          <div className="plugin-page-section">Settings</div>
           {p.settings.map((x) =>
             x.type === "toggle" ? (
               <Row key={x.key} title={x.label} detail={x.detail ?? ""}>
@@ -1197,34 +1455,38 @@ function InstalledPlugin({
               />
             </Row>
           )}
-          <div className="market-plugin-actions">
-            {p.actions.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className="settings-button"
-                disabled={acting !== null}
-                onClick={() => {
-                  setActing(a.id);
-                  setSaid(null);
-                  void anur
-                    .call("plugin:action", { id: p.id, action: a.id })
-                    .then((r) => {
-                      setSaid(r.message);
-                    })
-                    .finally(() => {
-                      setActing(null);
-                    });
-                }}
-              >
-                {acting === a.id ? "Working…" : a.label}
-              </button>
-            ))}
-          </div>
+          {p.actions.length ? (
+            <div className="market-plugin-actions">
+              {p.actions.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  className="settings-button"
+                  disabled={acting !== null}
+                  onClick={() => {
+                    setActing(a.id);
+                    setSaid(null);
+                    void anur
+                      .call("plugin:action", { id: p.id, action: a.id })
+                      .then((r) => {
+                        setSaid(r.message);
+                      })
+                      .finally(() => {
+                        setActing(null);
+                      });
+                  }}
+                >
+                  {acting === a.id ? "Working…" : a.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {said ? <p className="settings-row-detail">{said}</p> : null}
-        </div>
+        </>
+      ) : !on && folder && hasSettings ? (
+        <p className="settings-row-detail">Switch it on for this folder to change its settings.</p>
       ) : null}
-    </div>
+    </>
   );
 }
 
