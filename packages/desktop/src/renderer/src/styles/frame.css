@@ -102,11 +102,14 @@
   background: var(--rule);
 }
 
+/* One width for both, so switching never moves the other or what sits beside them. */
 .view-switch .segment {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 3px 12px;
+  width: 80px;
+  padding: 3px 8px;
   color: var(--slate);
   font-weight: 500;
 }

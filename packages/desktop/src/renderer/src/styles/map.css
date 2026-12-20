@@ -621,12 +621,10 @@
   outline: none;
 }
 
+/* A row above the toolbar, which sits in the bottom middle. */
 .map-legend {
+  bottom: 54px;
   left: 12px;
-}
-
-.map-legend.map-hint {
-  color: var(--slate);
 }
 
 .map-history .map-tool {
@@ -1809,11 +1807,11 @@
   white-space: nowrap;
 }
 
-.map-legend:not(.map-hint) {
+.map-legend {
   gap: 12px;
 }
 
-.map-legend:not(.map-hint) > span {
+.map-legend > span {
   gap: 0;
 }
 
