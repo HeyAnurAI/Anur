@@ -41,7 +41,7 @@ const SECTIONS: Section[] = [
   { id: "storage", label: "Storage", web: true },
   // Anur's own tabs and their sign-ins: the Mac app's, never the web map's.
   { id: "browser", label: "Browser", beta: true },
-  { id: "agent", label: "Agents", group: "Plugins", web: true },
+  { id: "agent", label: "Agents", group: "Extend", web: true },
   { id: "core", label: "Core plugins", web: true },
   { id: "community", label: "Plugins", web: true },
 ];
@@ -564,7 +564,7 @@ function AgentRows({
             <button type="button" className="settings-button" onClick={openConnect}>
               Connect
             </button>
-          ) : (
+          ) : !r.ready && !r.on ? null : (
             <Switch
               on={r.on}
               label={r.name}
@@ -1125,9 +1125,19 @@ function Market({ folder }: { folder: FolderState | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [n, setN] = useState(0);
+  // Why the list couldn't be read, such as no Anur Connect on the web.
+  const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
     // Read fresh each time it opens, so an update shows now, not at the next six-hourly check.
-    void anur.call("market:list", { fresh: true }).then(setData);
+    anur
+      .call("market:list", { fresh: true })
+      .then((d) => {
+        setData(d);
+        setFailed(null);
+      })
+      .catch((e: unknown) => {
+        setFailed(e instanceof Error ? e.message : String(e));
+      });
   }, [folder?.path, n, tab]);
   const reload = () => {
     setN((x) => x + 1);
@@ -1392,6 +1402,11 @@ function Market({ folder }: { folder: FolderState | null }) {
           );
         })}
       </div>
+      {!data ? (
+        <div className="settings-empty">
+          {failed ? `Couldn't read the plugins: ${failed}` : "Loading plugins…"}
+        </div>
+      ) : null}
       {data && shown.length === 0 && !(tab === "browse" && data.error) ? (
         <div className="settings-empty">
           {q || kind
