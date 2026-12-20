@@ -9,3 +9,7 @@ evals/ui/fixture/
 
 # Claude Code worktrees: whole copies of the repo, checked in their own
 .claude/
+
+# The Video plugin's built scenes page
+plugins/*/kit/build/
+plugins/*/kit/out/

@@ -25,6 +25,8 @@ export default defineConfig(
       "**/coverage/**",
       "**/.build/**",
       ".claude/**",
+      // The Video plugin's scenes: their own project, built apart from the app.
+      "plugins/*/kit/**",
     ],
   },
   js.configs.recommended,
