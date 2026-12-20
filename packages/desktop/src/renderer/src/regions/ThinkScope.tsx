@@ -58,17 +58,15 @@ export function ScopeChip({
   }, [open]);
   const heading = section.path.at(-1) ?? "This section";
   const file = scope.fileName ?? null;
-  // The kind, not the name: the panel's title and the box's placeholder already say which.
+  // By name, what a new chat is about (Harshit, 2026-12-20).
   const label =
     scope.value === "folder"
       ? "The whole space"
       : file
-        ? scope.fileNoun === "page"
-          ? "This page"
-          : "This file"
+        ? file
         : scope.value === "doc" || section.index === 0
-          ? "This doc"
-          : "This section";
+          ? (scope.docName ?? "This doc")
+          : heading;
   // On the title, this section is the whole doc: one choice, not two.
   const onTitle = section.index === 0;
   const items: { value: Scope; name: string; detail: string; off: boolean }[] = file
