@@ -128,6 +128,19 @@ describe("editing on the map", () => {
     expect(m.names()).toContain("Ship");
   });
 
+  it("undoes again and again, though what was picked is gone", () => {
+    const m = open();
+    m.map.select(4);
+    m.press("Tab");
+    m.type("Delay");
+    m.press("Tab");
+    m.type("Hire late");
+    m.press("Enter");
+    for (let i = 0; i < 4; i++) m.press("z", { metaKey: true });
+    expect(m.text()).toBe(NOTE);
+    expect(m.picked()).toBe("Risks");
+  });
+
   it("edits the note as it is now, not as the map last drew it", () => {
     const m = open();
     m.map.select(5);
@@ -201,6 +214,13 @@ describe("editing on the map", () => {
 });
 
 describe("reading on the map", () => {
+  it("shows its keys only when it can be edited", () => {
+    expect(open().el.querySelector(".anur-map-keys")?.textContent).toContain("Tab add under");
+    const el = document.createElement("div");
+    drawMap(el, NOTE);
+    expect(el.querySelector(".anur-map-keys")).toBeNull();
+  });
+
   it("moves between boxes with the arrows", () => {
     const m = open();
     m.map.select(0);

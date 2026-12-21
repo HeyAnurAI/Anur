@@ -88,6 +88,14 @@ const LEAVE_MS = 200;
 /** How far a press moves before it is a drag. */
 const DRAG_PX = 4;
 
+/** The keys shown along the bottom of an editable map. */
+const KEYS = [
+  ["Tab", "add under"],
+  ["Enter", "add below"],
+  ["Double-click", "rename"],
+  ["Delete", "remove"],
+] as const;
+
 /** A box's marks as shown after its name; its color is the box's own. */
 const shownMarks = (m: SectionMarks) => ({
   signs: marksText({
@@ -187,6 +195,19 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
   });
   crumb.append(inside, whole);
   root.append(crumb);
+
+  if (edit) {
+    const strip = document.createElement("div");
+    strip.className = "anur-map-keys";
+    for (const [key, what] of KEYS) {
+      const one = document.createElement("span");
+      const k = document.createElement("kbd");
+      k.textContent = key;
+      one.append(k, ` ${what}`);
+      strip.append(one);
+    }
+    root.append(strip);
+  }
 
   const render = () => {
     // The keyboard stays with the map when its boxes are drawn again.
@@ -359,7 +380,6 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     const dx = near(b.x * view.scale + view.x, (b.w * view.scale) / 2, root.clientWidth);
     const dy = near(b.y * view.scale + view.y, (b.h * view.scale) / 2, root.clientHeight);
     if (!dx && !dy) return;
-    moved = true;
     view.x += dx;
     view.y += dy;
     place();
@@ -386,9 +406,10 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
   // Editing.
 
   const took = (c: Change) => {
+    const before = tree;
     text = c.text;
     tree = treeOf(text);
-    follow(c.was);
+    follow(c.was, before);
     picked = c.pick;
   };
   /** The note as it is now, and `id` in it: the map can be a moment behind. */
@@ -397,11 +418,12 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     if (live === null) return null;
     if (live !== text) {
       const next = treeOf(live);
-      const was = matchSections(tree, next);
+      const before = tree;
+      const was = matchSections(before, next);
       const at = was.indexOf(id);
       text = live;
       tree = next;
-      follow(was);
+      follow(was, before);
       if (at < 0) {
         render();
         return null;
@@ -421,7 +443,7 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     select(picked);
   };
   /** What's folded, picked and shown alone stays with its own section. */
-  const follow = (was: readonly (number | null)[]) => {
+  const follow = (was: readonly (number | null)[], before: typeof tree) => {
     const now = (id: number | null) => {
       const at = id === null ? -1 : was.indexOf(id);
       return at < 0 ? null : at;
@@ -429,7 +451,13 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     const kept = [...folded].map(now);
     folded.clear();
     for (const k of kept) if (k !== null) folded.add(k);
-    picked = now(picked);
+    // Gone (its adding undone, say): the nearest one above it, so the keyboard stays on the map.
+    let up = picked;
+    picked = now(up);
+    while (picked === null && up !== null) {
+      up = before.sections[up]?.parent ?? null;
+      picked = now(up);
+    }
     branch = now(branch);
     if (naming) {
       const id = now(naming.id);
@@ -852,7 +880,7 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     const before = tree;
     text = next;
     tree = treeOf(next);
-    if (!other) follow(matchSections(before, tree));
+    if (!other) follow(matchSections(before, tree), before);
     render();
   };
 

@@ -296,3 +296,38 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* The map's keys, along the bottom; the map moves under it. */
+.anur-map-keys {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  justify-content: center;
+  padding: 6px 8px;
+  background: var(--sheet);
+  color: var(--slate);
+  font: 400 11px/16px var(--font-ui);
+  pointer-events: none;
+}
+
+.anur-map-keys span {
+  white-space: nowrap;
+}
+
+.anur-map-keys kbd {
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.anur-map.dragging .anur-map-acts {
+  display: none;
+}
