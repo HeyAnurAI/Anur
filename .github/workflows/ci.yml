@@ -6,15 +6,15 @@ on:
     branches: [main]
 
 # One run per PR, and one for main: a newer push replaces a PR's older run, and main's queue keeps
-# only its newest push (each was checked as a PR already), so the two runners aren't held up.
+# only its newest push (each was checked as a PR already).
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
-    # The team's Google Cloud server runs CI: HiAnur has no paid GitHub Actions minutes.
-    runs-on: [self-hosted, Linux, X64]
+    # GitHub's own runners: free for a public repo, and a fork's PR never runs on our machines.
+    runs-on: ubuntu-latest
     # Reading the code, and the PR's description for its check.
     permissions:
       contents: read
@@ -28,8 +28,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      # The helper's tests build Connect's agent host with Bun. GitHub's Ubuntu
-      # computers came with it; the team's server doesn't.
+          cache: pnpm
+      # The helper's tests build Connect's agent host with Bun.
       - uses: oven-sh/setup-bun@v2
       # The PR's description fills the template: its sections and a release note.
       # Read live, not from the event: a re-run after editing the description
@@ -42,9 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-      # The server keeps downloaded packages here between runs. pnpm's own place
-      # is inside the folder pnpm/action-setup clears on every run.
-      - run: pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
+      - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       # Type-aware lint of the whole repo sits near Node's default heap: give it room.
       - run: pnpm lint
