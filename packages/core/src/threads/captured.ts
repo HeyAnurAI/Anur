@@ -108,6 +108,27 @@ const GIT_READS = new Set([
 ]);
 const GH_READS = new Set(["view", "list", "diff", "status", "checks", "api"]);
 
+/** A command with each quoted text as `Q`, read once; from a quote never closed on, as it is. */
+function withoutQuoted(command: string): string {
+  let out = "";
+  let i = 0;
+  while (i < command.length) {
+    const quote = command.charAt(i);
+    if (quote !== '"' && quote !== "'") {
+      out += quote;
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (end < command.length && command.charAt(end) !== quote)
+      end += quote === '"' && command.charAt(end) === "\\" ? 2 : 1;
+    if (end >= command.length) return out + command.slice(i);
+    out += "Q";
+    i = end + 1;
+  }
+  return out;
+}
+
 /**
  * Whether a shell command only reads, so its output is something brought
  * in: every step is a reading program, nothing is written to a file, and no
@@ -116,10 +137,7 @@ const GH_READS = new Set(["view", "list", "diff", "status", "checks", "api"]);
  */
 export function readsOnly(command: string): boolean {
   // Quoted text is an argument, never a pipe, a redirect or a step.
-  // One never closed is read to the end once and left as it is.
-  const bare = command.replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*("|\\?$)/g, (q, end?: string) =>
-    end === undefined || end === '"' ? "Q" : q,
-  );
+  const bare = withoutQuoted(command);
   if (/<<|\$\(|`/.test(bare)) return false;
   // Any redirect into a file, other than throwing output away or merging streams.
   const redirects = bare.match(/\d*>>?\s*&?\S*/g) ?? [];
