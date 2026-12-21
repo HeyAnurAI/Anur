@@ -25,10 +25,10 @@ function runtimeApi() {
   return Number(m[1]);
 }
 
-/** The package's code and types in `dir`, to tell whether they changed. */
+/** The package's code, types and guide in `dir`, to tell whether they changed. */
 const contents = (dir) =>
   readdirSync(dir)
-    .filter((f) => f.endsWith(".js") || f.endsWith(".d.ts"))
+    .filter((f) => f.endsWith(".js") || f.endsWith(".d.ts") || f === "README.md")
     .sort()
     .map((f) => readFileSync(path.join(dir, f), "utf8"))
     .join("");
@@ -82,18 +82,8 @@ function packageJson(version) {
   )}\n`;
 }
 
-const README = `# @anur/plugin-api
-
-The types an Anur plugin builds against (its context, what it returns, its feed entry), and the
-schemas Anur checks it with, such as \`PanelPieces\`, for its tests.
-Generated from Anur's core by \`pnpm plugin-api:publish\` in HeyAnurAI/Anur; never edit by hand.
-
-\`\`\`json
-"devDependencies": { "@anur/plugin-api": "github:HeyAnurAI/plugin-api#v<version>" }
-\`\`\`
-
-The major version is Anur's runtime API: a plugin's manifest \`apiVersion\` names the one it needs.
-`;
+/** The package's README: the guide to writing a plugin, kept beside the API it describes. */
+const README = readFileSync(path.join(core, "src/plugins/plugin-api.md"), "utf8");
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === "build") {
@@ -117,6 +107,7 @@ if (cmd === "build") {
   for (const f of readdirSync(dir))
     if (f.endsWith(".js") || f.endsWith(".d.ts")) rmSync(path.join(dir, f));
   buildApi(dir);
+  writeFileSync(path.join(dir, "README.md"), README);
   const after = contents(dir);
   const api = runtimeApi();
   const [major, minor] = was.version.split(".").map(Number);
