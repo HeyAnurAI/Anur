@@ -64,7 +64,16 @@ export function estimateSize(name: string, kind: BoxKind): { w: number; h: numbe
 
 /** Lays a Markdown note out as Anur's mind map. Pure: no DOM. */
 export function mapLayout(markdown: string, options: LayoutOptions = {}): MapLayout {
-  const { sections } = buildSectionTree(markdown, { fileName: options.fileName ?? "Untitled.md" });
+  return layoutSections(sectionsOf(markdown, options.fileName), options);
+}
+
+export type Sections = ReturnType<typeof buildSectionTree>["sections"];
+
+export const sectionsOf = (markdown: string, fileName = "Untitled.md"): Sections =>
+  buildSectionTree(markdown, { fileName }).sections;
+
+/** `mapLayout` for a note already read into sections. */
+export function layoutSections(sections: Sections, options: LayoutOptions = {}): MapLayout {
   const folded = options.folded ?? new Set<number>();
   const under = new Map<number, number>();
   for (let i = sections.length - 1; i >= 0; i--) {

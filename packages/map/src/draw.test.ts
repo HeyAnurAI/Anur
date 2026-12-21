@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { drawMap } from "./draw.ts";
 import type { MapBox } from "./layout.ts";
 
@@ -116,6 +116,90 @@ describe("drawMap", () => {
     boxNamed(el, "Goals").querySelector<HTMLButtonElement>(".anur-map-fold")?.click();
     map.update(`${NOTE}\n## Team\n`, "Plan.md");
     expect(names(el)).toEqual(["Plan", "Goals", "Risks", "Budget", "Team"]);
+  });
+
+  it("keeps the same section folded when one is added above it", () => {
+    const el = host();
+    const map = drawMap(el, NOTE, { fileName: "Plan.md" });
+    boxNamed(el, "Goals").querySelector<HTMLButtonElement>(".anur-map-fold")?.click();
+    map.update(NOTE.replace("## Goals", "## Why\n\n### Now\n\n## Goals"), "Plan.md");
+    expect(names(el)).toEqual(["Plan", "Why", "Now", "Goals", "Risks", "Budget"]);
+  });
+
+  it("keeps a section folded while its heading is typed", () => {
+    const el = host();
+    const map = drawMap(el, NOTE, { fileName: "Plan.md" });
+    boxNamed(el, "Goals").querySelector<HTMLButtonElement>(".anur-map-fold")?.click();
+    map.update(NOTE.replace("## Goals", "## Goals for May"), "Plan.md");
+    expect(names(el)).toEqual(["Plan", "Goals for May", "Risks", "Budget"]);
+  });
+
+  describe("in a host with a size", () => {
+    let resized: () => void = () => undefined;
+    let width = 0;
+    beforeEach(() => {
+      width = 0;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(cb: () => void) {
+            resized = cb;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      const proto = HTMLElement.prototype;
+      vi.spyOn(proto, "clientWidth", "get").mockImplementation(() => width);
+      vi.spyOn(proto, "clientHeight", "get").mockImplementation(() => width);
+      vi.spyOn(proto, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, 0, width && 200, width && 30),
+      );
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+    const resize = (to: number) => {
+      width = to;
+      resized();
+    };
+    const view = (el: HTMLElement) =>
+      el.querySelector<HTMLElement>(".anur-map-plane")?.style.transform ?? "";
+
+    it("guesses sizes while hidden, and measures once it's shown", () => {
+      const el = host();
+      const map = drawMap(el, NOTE);
+      expect(map.layout().boxes[1]?.w).toBeGreaterThan(20);
+      expect(view(el)).toBe("");
+      resize(400);
+      expect(map.layout().boxes[1]?.w).toBe(201);
+      expect(view(el)).toContain("scale(");
+    });
+
+    it("keeps to the smallest fit it's given, centred on the title", () => {
+      const el = host();
+      drawMap(el, NOTE, { minFitScale: 0.7 });
+      resize(300);
+      expect(view(el)).toBe("translate(150px, 150px) scale(0.7)");
+    });
+
+    it("fits again when the host is resized, until the view is moved", () => {
+      const el = host();
+      const map = drawMap(el, NOTE);
+      resize(300);
+      const small = view(el);
+      resize(600);
+      const large = view(el);
+      expect(large).not.toBe(small);
+      el.querySelector(".anur-map")?.dispatchEvent(new WheelEvent("wheel", { deltaX: 5 }));
+      const panned = view(el);
+      expect(panned).not.toBe(large);
+      resize(300);
+      expect(view(el)).toBe(panned);
+      map.fit();
+      expect(view(el)).toBe(small);
+    });
   });
 
   it("forgets what's folded when another note is drawn", () => {

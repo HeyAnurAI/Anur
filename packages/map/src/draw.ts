@@ -1,4 +1,12 @@
-import { estimateSize, mapLayout, type BoxKind, type MapBox, type MapLayout } from "./layout.ts";
+import {
+  estimateSize,
+  layoutSections,
+  sectionsOf,
+  type BoxKind,
+  type MapBox,
+  type MapLayout,
+  type Sections,
+} from "./layout.ts";
 
 export type DrawOptions = {
   /** The note's file name, which names a title with no heading. */
@@ -7,12 +15,14 @@ export type DrawOptions = {
   onBox?: (box: MapBox) => void;
   /** Builds extra buttons on a box's hover, such as "Ask on this in Anur". */
   boxActions?: (box: MapBox) => { label: string; run: () => void }[];
+  /** The smallest scale `fit` picks, 0.2 unless set. A map too big for it is centred on its title. */
+  minFitScale?: number;
 };
 
 export type MapHandle = {
   /** Redraws from new Markdown, keeping what's folded and where the view is. */
   update: (markdown: string, fileName?: string) => void;
-  /** Centres the map in its host at a scale that fits, up to 100%. */
+  /** Centres the map in its host at a scale that fits, up to 100%. It fits again as the host's size changes, until it's panned or zoomed. */
   fit: () => void;
   /** Removes the map and its listeners. */
   destroy: () => void;
@@ -26,6 +36,17 @@ const ZOOM_MAX = 2;
 /** Room round the map when it's fitted to its host. */
 const FIT_PAD = 24;
 
+/** What tells a section from the others when they move: its headings below the title, and its turn among namesakes. */
+const keysOf = (sections: Sections) => {
+  const seen = new Map<string, number>();
+  return sections.map((s) => {
+    const path = JSON.stringify(s.path.slice(1));
+    const n = seen.get(path) ?? 0;
+    seen.set(path, n + 1);
+    return `${path}#${String(n)}`;
+  });
+};
+
 /** Draws `markdown` as Anur's mind map in `host`, read-only. Needs `map.css`. */
 export function drawMap(host: HTMLElement, markdown: string, options: DrawOptions = {}): MapHandle {
   const root = document.createElement("div");
@@ -35,12 +56,16 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
   root.append(plane);
   host.append(root);
 
-  let text = markdown;
   let fileName = options.fileName;
+  let sections = sectionsOf(markdown, fileName);
   let drawn: MapLayout = { boxes: [], lines: [] };
   const folded = new Set<number>();
   const view = { x: 0, y: 0, scale: 1 };
   let fitted = false;
+  // Panned or zoomed by hand: the view is the person's now.
+  let moved = false;
+  // Drawn with a guessed size, because the host had none: drawn again once it does.
+  let guessed = false;
 
   const place = () => {
     plane.style.transform = `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})`;
@@ -60,16 +85,20 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     probe.classList.toggle("pill", kind === "pill");
     probe.textContent = name;
     const rect = probe.getBoundingClientRect();
+    // A host not laid out (a closed sidebar) measures nothing: estimate, and don't keep it.
+    if (rect.width === 0) {
+      guessed = true;
+      return estimateSize(name, kind);
+    }
     // Rounded up, or a name exactly as wide as its box wraps its last letter.
     const r = { w: Math.ceil(rect.width) + 1, h: Math.ceil(rect.height) };
-    // A host not laid out yet (a closed sidebar) measures nothing: estimate, and don't keep it.
-    if (r.w === 0) return estimateSize(name, kind);
     sizes.set(key, r);
     return r;
   };
 
   const render = () => {
-    drawn = mapLayout(text, { ...(fileName ? { fileName } : {}), folded, size });
+    guessed = false;
+    drawn = layoutSections(sections, { folded, size });
     plane.replaceChildren();
     const { boxes, lines } = drawn;
     if (boxes.length === 0) return;
@@ -159,6 +188,7 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
     const height = root.clientHeight;
     if (boxes.length === 0 || width === 0 || height === 0) return;
     fitted = true;
+    moved = false;
     const minX = Math.min(...boxes.map((b) => b.x - b.w / 2));
     const maxX = Math.max(...boxes.map((b) => b.x + b.w / 2));
     const minY = Math.min(...boxes.map((b) => b.y - b.h / 2));
@@ -168,9 +198,13 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
       (width - FIT_PAD * 2) / (maxX - minX),
       (height - FIT_PAD * 2) / (maxY - minY),
     );
-    view.scale = Math.max(ZOOM_MIN, scale);
-    view.x = width / 2 - ((minX + maxX) / 2) * view.scale;
-    view.y = height / 2 - ((minY + maxY) / 2) * view.scale;
+    const least = Math.max(ZOOM_MIN, options.minFitScale ?? ZOOM_MIN);
+    view.scale = Math.max(least, scale);
+    const title = boxes[0];
+    const [cx, cy] =
+      scale < least && title ? [title.x, title.y] : [(minX + maxX) / 2, (minY + maxY) / 2];
+    view.x = width / 2 - cx * view.scale;
+    view.y = height / 2 - cy * view.scale;
     place();
   };
 
@@ -184,6 +218,7 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
   };
   const move = (e: PointerEvent) => {
     if (!drag) return;
+    moved = true;
     view.x = e.clientX - drag.x;
     view.y = e.clientY - drag.y;
     place();
@@ -194,6 +229,7 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
   };
   const wheel = (e: WheelEvent) => {
     e.preventDefault();
+    moved = true;
     if (!e.ctrlKey && !e.metaKey) {
       view.x -= e.deltaX;
       view.y -= e.deltaY;
@@ -215,18 +251,31 @@ export function drawMap(host: HTMLElement, markdown: string, options: DrawOption
   root.addEventListener("wheel", wheel, { passive: false });
   // A host that was hidden when drawn (a closed sidebar) fits once it has a size.
   const sized = new ResizeObserver(() => {
-    if (!fitted) fit();
+    if (root.clientWidth === 0) return;
+    if (guessed) render();
+    if (!fitted || !moved) fit();
   });
   sized.observe(root);
 
   render();
   return {
     update: (next, name) => {
-      text = next;
-      if (name !== undefined && name !== fileName) {
-        fileName = name;
+      const other = name !== undefined && name !== fileName;
+      if (other) fileName = name;
+      const before = sections;
+      sections = sectionsOf(next, fileName);
+      if (other) {
         folded.clear();
         fitted = false;
+      } else if (sections.length !== before.length && folded.size > 0) {
+        // Sections came or went, so a folded one may have moved: find it by its headings.
+        // With as many as before, its place holds, even while its own heading is typed.
+        const was = keysOf(before);
+        const kept = new Set([...folded].map((i) => was[i]));
+        folded.clear();
+        keysOf(sections).forEach((k, i) => {
+          if (kept.has(k)) folded.add(i);
+        });
       }
       render();
     },

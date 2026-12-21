@@ -30,6 +30,14 @@ await build({
   },
 });
 
+// `import { z }` keeps all of zod, every language's messages too, in a plugin's bundle;
+// a namespace lets its bundler drop what the map doesn't use.
+const js = path.join(dist, "index.js");
+const built = readFileSync(js, "utf8");
+const lean = built.replace('import { z } from "zod";', 'import * as z from "zod";');
+if (lean === built) throw new Error("the build no longer imports zod as { z }: update this step");
+writeFileSync(js, lean);
+
 execFileSync(
   path.join(pkg, "../../node_modules/.bin/tsc"),
   ["-p", path.join(pkg, "tsconfig.build.json")],

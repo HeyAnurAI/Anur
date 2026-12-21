@@ -23,7 +23,7 @@ map.destroy();
 ```
 
 - **Read it:** `mapLayout(markdown, { fileName, folded })` returns the boxes, with their place, size, colour and where their heading starts, and the lines as SVG paths. It's pure, with no DOM.
-- **Use it:** drag to pan, and pinch or hold ⌘/Ctrl while scrolling to zoom. A box's fold circle hides and shows what's under it. Click a box, or press Enter on it, to call `onBox`.
+- **Use it:** drag to pan, and pinch or hold ⌘/Ctrl while scrolling to zoom. A box's fold circle hides and shows what's under it. Click a box, or press Enter on it, to call `onBox`. The map fits its host, and fits again when the host is resized, until it's panned or zoomed; in a narrow host, `minFitScale` keeps it readable by centring on the title instead.
 - **Theme:** `map.css` carries Anur's colours and type, light and dark, scoped to `.anur-map`. It follows the system theme. Set `data-theme="light"` or `"dark"` on `.anur-map` to fix one, or override any variable (`--sheet`, `--ink`, `--canvas`, `--map-line`, `--tint-blue`…) on `.anur-map`.
 
 ## Where it comes from
