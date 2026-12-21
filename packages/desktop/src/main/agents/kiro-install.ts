@@ -155,9 +155,17 @@ export class KiroInstall implements AgentInstall {
     return fixed;
   }
 
+  /** The re-registration under way, if any: a second call joins it rather than racing it. */
+  private refreshing: Promise<void> | null = null;
+
   /** Re-register the MCP server, as the app moved or updated; failures wait for the next launch. */
-  async refreshMcp(): Promise<void> {
-    if (await this.mcpLeft()) return;
-    await this.register().catch(() => undefined);
+  refreshMcp(): Promise<void> {
+    this.refreshing ??= (async () => {
+      if (await this.mcpLeft()) return;
+      await this.register().catch(() => undefined);
+    })().finally(() => {
+      this.refreshing = null;
+    });
+    return this.refreshing;
   }
 }

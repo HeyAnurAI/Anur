@@ -95,6 +95,34 @@ describe("Kiro switched on and off, at kiro-cli's edge (2026-12-11)", () => {
   });
 });
 
+describe("a launch re-registers Anur's server in Kiro once", () => {
+  it("a second refresh joins the launch's, so two kiro-cli runs never write mcp.json at once", async () => {
+    // Logs each run; the sleep holds the launch's run open while the second call comes.
+    const dir = mkdtempSync(path.join(tmpdir(), "anur-kiro-slow-"));
+    const log = path.join(dir, "runs");
+    const cli = path.join(dir, "kiro-cli");
+    writeFileSync(cli, `#!/bin/sh\necho "$2" >> "${log}"\nsleep 0.3\n`);
+    chmodSync(cli, 0o755);
+    const install = new KiroInstall({
+      dir: mkdtempSync(path.join(tmpdir(), "anur-kiro-data-")),
+      node: "/Applications/Anur.app/Contents/MacOS/Anur",
+      hook: "/Applications/Anur.app/Contents/Resources/hook.js",
+      kiro: () => Promise.resolve(cli),
+      mcp: {
+        type: "stdio",
+        command: "/Applications/Anur.app/Contents/MacOS/Anur",
+        args: [],
+        env: {},
+      },
+      skillFiles: { "SKILL.md": "# anur\n" },
+      release: true,
+    });
+    await install.check();
+    await install.refreshMcp();
+    expect(readFileSync(log, "utf8")).toBe("add\n");
+  });
+});
+
 describe("any agent's switch-on that fails undoes itself (2026-12-11)", () => {
   it("takes back what it put in, then says why", async () => {
     const done: string[] = [];
