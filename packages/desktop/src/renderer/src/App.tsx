@@ -2117,6 +2117,9 @@ export function App() {
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
+  const scopeBox = doc
+    ? (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
+    : null;
   // A file with no map (a page, a picture, a drawing): its chats hang on the space's doc, each
   // recording the file it was started about, and the panel lists only that file's.
   const mapless = fileShown ?? (selected && isWebLink(selected) ? selected : null);
@@ -2910,7 +2913,7 @@ export function App() {
                     ? (folderTree?.sections[0] ?? null)
                     : scope === "doc"
                       ? (sections?.sections[0] ?? null)
-                      : (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
+                      : scopeBox
                 }
                 writable={folder?.mode === "writable" && (wholeFolder || doc?.mode === "editable")}
                 request={threadRequest}
@@ -2934,6 +2937,7 @@ export function App() {
                             : (mapless.split("/").pop() ?? mapless)
                           : null,
                         fileNoun: mapless && isWebLink(mapless) ? "page" : "file",
+                        box: scopeBox,
                         onChange: setScope,
                       }
                     : null

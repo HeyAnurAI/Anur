@@ -23,6 +23,8 @@ export type ScopeChoice = {
   fileName?: string | null;
   /** What the file is called in the menu: "This file", or "This page" for a website. */
   fileNoun?: "file" | "page";
+  /** The box picked on the map, whatever the chat is about now; null with no doc open. */
+  box: SectionNode | null;
   onChange: (scope: Scope) => void;
 };
 
@@ -67,8 +69,49 @@ export function ScopeChip({
         : scope.value === "doc" || section.index === 0
           ? (scope.docName ?? "This doc")
           : heading;
+  return (
+    <span className="think-scope-pick" ref={host}>
+      <button
+        type="button"
+        className={`think-scope-chip${open ? " open" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="What a new chat is about"
+        disabled={disabled}
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        <span className="truncate">{label}</span>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+        </svg>
+      </button>
+      {open ? (
+        <ScopeMenu
+          scope={scope}
+          onPick={(value) => {
+            setOpen(false);
+            scope.onChange(value);
+          }}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+/** The chip's menu, built from the picked box, not from what the chat is about now. */
+export function ScopeMenu({
+  scope,
+  onPick,
+}: {
+  scope: ScopeChoice;
+  onPick: (value: Scope) => void;
+}) {
+  const heading = scope.box?.path.at(-1) ?? "This section";
+  const file = scope.fileName ?? null;
   // On the title, this section is the whole doc: one choice, not two.
-  const onTitle = section.index === 0;
+  const onTitle = !scope.box || scope.box.index === 0;
   const items: { value: Scope; name: string; detail: string; off: boolean }[] = file
     ? [
         {
@@ -95,44 +138,23 @@ export function ScopeChip({
       ];
   const picked = (onTitle || file) && scope.value === "section" ? "doc" : scope.value;
   return (
-    <span className="think-scope-pick" ref={host}>
-      <button
-        type="button"
-        className={`think-scope-chip${open ? " open" : ""}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="What a new chat is about"
-        disabled={disabled}
-        onClick={() => {
-          setOpen((o) => !o);
-        }}
-      >
-        <span className="truncate">{label}</span>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-      </button>
-      {open ? (
-        <span className="think-scope-menu" role="menu">
-          {items.map((it) => (
-            <button
-              key={it.value}
-              type="button"
-              role="menuitemradio"
-              aria-checked={picked === it.value}
-              className={`think-scope-item${picked === it.value ? " on" : ""}`}
-              disabled={it.off}
-              onClick={() => {
-                setOpen(false);
-                scope.onChange(it.value);
-              }}
-            >
-              <span>{it.name}</span>
-              {it.detail ? <span className="think-scope-detail truncate">{it.detail}</span> : null}
-            </button>
-          ))}
-        </span>
-      ) : null}
+    <span className="think-scope-menu" role="menu">
+      {items.map((it) => (
+        <button
+          key={it.value}
+          type="button"
+          role="menuitemradio"
+          aria-checked={picked === it.value}
+          className={`think-scope-item${picked === it.value ? " on" : ""}`}
+          disabled={it.off}
+          onClick={() => {
+            onPick(it.value);
+          }}
+        >
+          <span>{it.name}</span>
+          {it.detail ? <span className="think-scope-detail truncate">{it.detail}</span> : null}
+        </button>
+      ))}
     </span>
   );
 }
