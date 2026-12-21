@@ -119,8 +119,11 @@ export function mapLayout(markdown: string, options: LayoutOptions = {}): MapLay
     });
   }
   // Each of the title's branches in Anur's colors, in turn, or its own from its heading.
+  // In the order the layout placed them, as Anur hands out its colors.
+  const byId = new Map(boxes.map((b) => [String(b.id), b]));
+  const inPlace = [...placed.keys()].flatMap((id) => byId.get(id) ?? []);
   const tints = tintsOf(
-    boxes.map((b) => ({
+    inPlace.map((b) => ({
       id: String(b.id),
       kind: "section",
       side: b.side,

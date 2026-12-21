@@ -32,6 +32,22 @@ describe("mapLayout", () => {
     expect(lines.every((l) => l.d.startsWith("M "))).toBe(true);
   });
 
+  it("colors the title's branches in turn as Anur does, and their sections with them", () => {
+    // What Anur's own map gave this note (checked in the built app, 2026-12-21).
+    const note =
+      "# Launch plan\n\n## Goals\n\n### Faster installs\n\n## Risks\n\n## Open questions\n\n## Team\n";
+    const { boxes } = mapLayout(note);
+    const tint = (name: string) => boxes.find((b) => b.name === name)?.tint?.["--tint-line"];
+    expect(tint("Launch plan")).toBeUndefined();
+    expect(tint("Goals")).toBe("var(--tint-blue-line)");
+    expect(tint("Faster installs")).toBe("var(--tint-blue-line)");
+    expect(tint("Risks")).toBe("var(--tint-purple-line)");
+    expect(tint("Team")).toBe("var(--tint-orange-line)");
+    expect(tint("Open questions")).toBe(
+      "light-dark(#3bc9db, color-mix(in oklab, #3bc9db 85%, #1b1916))",
+    );
+  });
+
   it("names a title with no heading after its file", () => {
     const { boxes } = mapLayout("## Only a section\n", { fileName: "notes/Weekly review.md" });
     expect(boxes[0]?.name).toBe("Weekly review");
