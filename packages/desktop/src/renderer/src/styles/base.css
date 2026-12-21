@@ -350,29 +350,6 @@ button {
   }
 }
 
-/* A box's color (36.3), as Excalidraw colors a shape: its lightest backgrounds as
-   fills, and a stronger shade of each for the branch's lines and the box's border.
-   In dark mode each fill is its line's shade mixed into the dark sheet, so the
-   hue stays clear rather than turning muddy as a plain inversion does. */
-:root {
-  --tint-red: light-dark(#ffe3e3, color-mix(in oklab, #ff8787 28%, #1b1916));
-  --tint-red-line: light-dark(#ff8787, color-mix(in oklab, #ff8787 85%, #1b1916));
-  --tint-orange: light-dark(#ffe8cc, color-mix(in oklab, #ffa94d 28%, #1b1916));
-  --tint-orange-line: light-dark(#ffa94d, color-mix(in oklab, #ffa94d 85%, #1b1916));
-  --tint-yellow: light-dark(#fff3bf, color-mix(in oklab, #fcc419 28%, #1b1916));
-  --tint-yellow-line: light-dark(#fcc419, color-mix(in oklab, #fcc419 85%, #1b1916));
-  --tint-green: light-dark(#d3f9d8, color-mix(in oklab, #69db7c 28%, #1b1916));
-  --tint-green-line: light-dark(#69db7c, color-mix(in oklab, #69db7c 85%, #1b1916));
-  --tint-blue: light-dark(#d0ebff, color-mix(in oklab, #4dabf7 28%, #1b1916));
-  --tint-blue-line: light-dark(#4dabf7, color-mix(in oklab, #4dabf7 85%, #1b1916));
-  --tint-purple: light-dark(#e5dbff, color-mix(in oklab, #9775fa 28%, #1b1916));
-  --tint-purple-line: light-dark(#9775fa, color-mix(in oklab, #9775fa 85%, #1b1916));
-  --tint-brown: light-dark(#f1e4d9, color-mix(in oklab, #b08968 28%, #1b1916));
-  --tint-brown-line: light-dark(#b08968, color-mix(in oklab, #b08968 85%, #1b1916));
-  --tint-gray: light-dark(#e9ecef, color-mix(in oklab, #868e96 28%, #1b1916));
-  --tint-gray-line: light-dark(#868e96, color-mix(in oklab, #868e96 85%, #1b1916));
-}
-
 /* The map's canvas (36.3), as Excalidraw's canvas backgrounds; paper is Anur's own.
    Dark mode, each as Excalidraw's dark theme turns it. */
 :root[data-map-canvas="white"] {

@@ -7,6 +7,8 @@ export {
   type MapNode,
   type Placed,
 } from "./layout.ts";
+export { BRANCH_COLORS, tintsOf, tintStyle } from "./tints.ts";
+export { FOLD_AT, FOLD_OUT, LINE_W, curveY, lineAt, sideways, type Shape } from "./lines.ts";
 export {
   MapMarksFile,
   SECTION_STATUSES,

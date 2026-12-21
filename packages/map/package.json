@@ -1,0 +1,54 @@
+{
+  "name": "@heyanurai/map",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Draw a Markdown note as Anur's mind map: the title in the middle, its headings branching out both sides. Read-only, no framework, for plugins in other apps.",
+  "keywords": [
+    "mind-map",
+    "markdown",
+    "map",
+    "outline",
+    "anur",
+    "obsidian"
+  ],
+  "homepage": "https://heyanur.ai",
+  "bugs": {
+    "url": "https://github.com/HeyAnurAI/Anur/issues"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HeyAnurAI/Anur.git",
+    "directory": "packages/map"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/types/map/src/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./map.css": "./dist/map.css"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "dependencies": {
+    "@lezer/common": "1.5.7",
+    "@lezer/highlight": "1.2.5",
+    "@lezer/markdown": "1.8.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "vite": "8.4.4"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

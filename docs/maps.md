@@ -17,6 +17,10 @@ Thread    italic text on a line, or 💬 N on a box
 - Colour carries state only on work (needs you, running, done, failed). A section is just its name.
 - Anything else stays off the map, in the thread panel or the page. The map is read at a glance; every extra mark costs that.
 
+## The read-only map other apps draw (`packages/map`)
+
+`@heyanurai/map` draws a note as the doc map's sections only: the title, its sections as boxes and deeper ones as pills, each branch in its colour, and fold circles. It has no choices, work, threads or marks; those are Anur's. Its layout, lines and colours come from core (`map/layout.ts`, `map/lines.ts`, `map/tints.ts`), the same code as the doc map's, so a change there changes both.
+
 ## The doc map (`renderer/src/regions/MapView.tsx`; its boxes from `layout/map-boxes.ts`)
 
 | Piece                     | What it is                                                                                                                                                                   | Click                                                                               |

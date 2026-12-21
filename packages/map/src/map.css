@@ -1,0 +1,162 @@
+/*
+ * Anur's mind map, read-only. Its colours and type are Anur's (brand/tokens.css,
+ * which the build puts above this, scoped to .anur-map). A host can override
+ * any of them on .anur-map: Obsidian's plugin maps them to its theme.
+ * data-theme="light" or "dark" on .anur-map pins the theme; else it follows the system.
+ */
+.anur-map {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--canvas);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.anur-map.panning {
+  cursor: grabbing;
+}
+
+.anur-map-plane {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  transform-origin: 0 0;
+}
+
+.anur-map-lines {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.anur-map-line {
+  fill: none;
+  stroke: var(--tint-line, var(--map-line));
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.anur-map-box {
+  position: absolute;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.anur-map-box:hover,
+.anur-map-box:focus-visible {
+  border-color: var(--slate);
+  outline: none;
+}
+
+/* The title: the one dark shape, where every branch starts. */
+.anur-map-box.title {
+  border-color: var(--ink);
+  background: var(--ink);
+  padding: 8px 16px;
+  color: var(--sheet);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* Filled with its branch's color, a shade stronger than its light fill, and no outline. */
+.anur-map-box.tinted {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--tint-line) 28%, var(--tint));
+  box-shadow: none;
+}
+
+.anur-map-box.tinted:hover,
+.anur-map-box.tinted:focus-visible {
+  border-color: var(--tint-line);
+}
+
+/* A deeper section: one line, its name with room at each round end. */
+.anur-map-box.pill {
+  height: 26px;
+  padding: 0 11px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+/* The fold control sits on the box's line, just out from its side, as in Anur. */
+.anur-map-fold {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + var(--side) * (50% + 14px));
+  transform: translate(-50%, -50%);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--map-line);
+  border-radius: 9px;
+  background: var(--sheet);
+  color: var(--slate);
+  font: 600 10px/16px var(--font-ui);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+/* It keeps out of the way until it's wanted: while folded, or its box is pointed at. */
+.anur-map-fold.shut,
+.anur-map-box:hover .anur-map-fold,
+.anur-map-box:focus-within .anur-map-fold {
+  opacity: 1;
+}
+
+.anur-map-acts {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  display: none;
+  gap: 4px;
+  padding-bottom: 6px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.anur-map-box:hover .anur-map-acts,
+.anur-map-box:focus-within .anur-map-acts {
+  display: flex;
+}
+
+.anur-map-acts button {
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 500 12px/16px var(--font-ui);
+  box-shadow: 0 1px 2px var(--shadow);
+  cursor: pointer;
+}
+
+/* Measures a box's size before layout: the box's own rules, out of sight. */
+.anur-map-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: 280px;
+  transform: none;
+  visibility: hidden;
+  pointer-events: none;
+}
