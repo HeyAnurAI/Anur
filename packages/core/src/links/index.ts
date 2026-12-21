@@ -13,8 +13,10 @@ export {
   ANUR_LINK_PAGE,
   ANUR_SCHEME,
   anurAppLink,
+  anurPathLink,
   anurLink,
   githubRepoOf,
   readAnurLink,
+  readAnurPathLink,
   type AnurLink,
 } from "./anur-link.ts";

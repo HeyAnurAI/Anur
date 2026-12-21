@@ -310,9 +310,11 @@ export {
   ANUR_LINK_PAGE,
   ANUR_SCHEME,
   anurAppLink,
+  anurPathLink,
   anurLink,
   githubRepoOf,
   readAnurLink,
+  readAnurPathLink,
   type AnurLink,
 } from "./links/index.ts";
 export { SETTLE_AT, isQuestion, quotedFrom, settleRule, type Settle } from "./decisions/settle.ts";

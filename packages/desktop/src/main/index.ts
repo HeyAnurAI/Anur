@@ -36,7 +36,13 @@ import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { FORMAT_VERSION, isWorkRule, readAnurLink, teamEntries } from "@anur/core";
+import {
+  FORMAT_VERSION,
+  isWorkRule,
+  readAnurLink,
+  readAnurPathLink,
+  teamEntries,
+} from "@anur/core";
 import { AGENTS, runsThreads, type AgentId } from "../shared/agents.ts";
 import type { SessionOption } from "../agent/protocol.ts";
 import { PlanFiles } from "./plans.ts";
@@ -3311,6 +3317,8 @@ async function openMarkdownFile(
  * it from GitHub or point at the folder.
  */
 async function openAnurLink(url: string): Promise<void> {
+  const fullPath = readAnurPathLink(url);
+  if (fullPath) return openPathLink(fullPath);
   const link = readAnurLink(url);
   if (!link) return;
   const open = [...windows.keys()].flatMap((id) => folders.current(id)?.path ?? []);
@@ -3364,6 +3372,24 @@ async function openAnurLink(url: string): Promise<void> {
     message: `${doc} isn't in that folder`,
     detail: "Choose the copy of the folder the link was made in.",
   });
+}
+
+/**
+ * A folder or file named by its full path (anur://open?path=), as a Logseq
+ * plugin sends. Any page can send one, so Anur asks before it opens anything.
+ */
+async function openPathLink(fullPath: string): Promise<void> {
+  if (!existsSync(fullPath)) return;
+  const win = focusedOrNew();
+  await whenLoaded(win);
+  const { response } = await dialog.showMessageBox(win, {
+    message: `Open “${path.basename(fullPath)}” in Anur?`,
+    detail: `Another app asked Anur to open ${fullPath}.`,
+    buttons: ["Open", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) await openMarkdownFile(fullPath);
 }
 
 /** Open `rel` on the window's page; a file made a moment ago is listed first, so it opens. */

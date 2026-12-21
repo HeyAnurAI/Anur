@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { anurAppLink, anurLink, githubRepoOf, readAnurLink } from "./anur-link.ts";
+import {
+  anurAppLink,
+  anurLink,
+  anurPathLink,
+  githubRepoOf,
+  readAnurLink,
+  readAnurPathLink,
+} from "./anur-link.ts";
 
 const space = "0123456789abcdef0123456789abcdef";
 
@@ -45,5 +52,27 @@ describe("Anur links", () => {
     expect(githubRepoOf("git@github.com:HiAnur/AnurObsidian.git")).toBe("HiAnur/AnurObsidian");
     expect(githubRepoOf("https://github.com/HiAnur/AnurObsidian")).toBe("HiAnur/AnurObsidian");
     expect(githubRepoOf("https://gitlab.com/a/b.git")).toBeNull();
+  });
+});
+
+describe("Anur path links", () => {
+  it("reads back a full path, on a Mac or Windows", () => {
+    const mac = "/Users/sam/Notes/My Graph";
+    expect(anurPathLink(mac)).toBe("anur://open?path=%2FUsers%2Fsam%2FNotes%2FMy%20Graph");
+    expect(readAnurPathLink(anurPathLink(mac))).toBe(mac);
+    expect(readAnurPathLink(anurPathLink("C:\\Users\\sam\\Plan.md"))).toBe(
+      "C:\\Users\\sam\\Plan.md",
+    );
+  });
+
+  it("takes no relative path, no path that climbs, and nothing but anur://open", () => {
+    expect(readAnurPathLink("anur://open?path=Notes")).toBeNull();
+    expect(readAnurPathLink(anurPathLink("/Users/sam/../root"))).toBeNull();
+    expect(readAnurPathLink("https://spaces.heyanur.ai/open.html?path=%2Ftmp")).toBeNull();
+    expect(readAnurPathLink("anur://open?space=x&file=a.md")).toBeNull();
+  });
+
+  it("isn't taken for a space link, nor a space link for it", () => {
+    expect(readAnurLink(anurPathLink("/Users/sam/Notes"))).toBeNull();
   });
 });

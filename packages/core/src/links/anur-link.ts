@@ -88,3 +88,30 @@ export function githubRepoOf(remote: string): string | null {
   const m = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
   return m?.[1] ?? null;
 }
+
+/**
+ * A folder or file on this computer named by its full path, for another app on
+ * the same computer to hand Anur, as a Logseq plugin does: anur://open?path=…
+ * Any page can send one, so Anur asks before it opens what it names.
+ */
+export function anurPathLink(fullPath: string): string {
+  return `${ANUR_SCHEME}://open?path=${enc(fullPath)}`;
+}
+
+/** The full path in an anur://open?path= link; null for anything else, a relative path, or one with `..`. */
+export function readAnurPathLink(raw: string): string | null {
+  const text = raw.trim();
+  const start = [`${ANUR_SCHEME}://open?`, `${ANUR_SCHEME}://open/?`].find((s) =>
+    text.startsWith(s),
+  );
+  if (!start) return null;
+  const pair = text
+    .slice(start.length)
+    .split("#")[0]
+    ?.split("&")
+    .find((p) => p.startsWith("path="));
+  const p = pair ? dec(pair.slice("path=".length)) : null;
+  if (!p || !(p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p))) return null;
+  if (p.split(/[\\/]/).some((part) => part === "..")) return null;
+  return p;
+}
