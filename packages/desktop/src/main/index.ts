@@ -189,7 +189,7 @@ import {
   updateState,
 } from "./updater.ts";
 import { findLinked, linkTo } from "./folder/anur-links.ts";
-import { folderFor } from "./open-file.ts";
+import { argsToOpen, folderFor } from "./open-file.ts";
 import { anurHomeOf, docsIn } from "./folder/carry-doc.ts";
 import { offerMoveToApplications } from "./move-to-applications.ts";
 import { AgentHub, hookEntry, hostEntry } from "./threads/hub.ts";
@@ -3507,6 +3507,17 @@ app.on("open-file", (event, file) => {
   if (readyForFiles) void openMarkdownFile(file);
   else filesToOpen.push(file);
 });
+/** Windows hands what to open on the command line: at launch, and to the first copy on a second. */
+async function openArgs(argv: readonly string[], cwd: string) {
+  const { files, links } = await argsToOpen(argv, process.platform, process.defaultApp, cwd);
+  for (const file of files)
+    if (readyForFiles) void openMarkdownFile(file);
+    else filesToOpen.push(file);
+  for (const url of links)
+    if (readyForFiles) void openAnurLink(url);
+    else linksToOpen.push(url);
+}
+const launchArgs = isCheck ? Promise.resolve() : openArgs(process.argv, process.cwd());
 
 /** For checks: ANUR_SCREENSHOT=<file.png> saves the first window once drawn, then quits. */
 function screenshotThenQuit(win: BrowserWindow, file: string) {
@@ -3964,6 +3975,7 @@ void app.whenReady().then(async () => {
   // space at the last quit, else the last one opened; a file double-clicked in
   // Finder opens its own folder instead.
   const userData = app.getPath("userData");
+  await launchArgs;
   const stillThere = (restoresWindows ? await readOpenWindows(userData) : []).filter((w) =>
     existsSync(w.folder),
   );
@@ -4008,12 +4020,13 @@ void app.whenReady().then(async () => {
   });
 });
 
-app.on("second-instance", () => {
+app.on("second-instance", (_event, argv, cwd) => {
   const win = BrowserWindow.getAllWindows()[0];
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
   }
+  void openArgs(argv, cwd);
 });
 
 // Quitting ends every typing session first, so its versions are written (2.24).

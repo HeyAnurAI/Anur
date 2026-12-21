@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { folderFor } from "./open-file.ts";
+import { argsToOpen, folderFor } from "./open-file.ts";
 
 /** home/Notes (used by Anur, with Ideas inside), home/Downloads, and a file in each. */
 function home() {
@@ -30,6 +30,16 @@ describe("folderFor", () => {
     );
   });
 
+  it("or the Obsidian vault it is in, as a note sent from Obsidian", async () => {
+    const h = home();
+    mkdirSync(path.join(h, "Vault", ".obsidian"), { recursive: true });
+    mkdirSync(path.join(h, "Vault", "Daily"));
+    writeFileSync(path.join(h, "Vault", "Daily", "Today.md"), "# Today\n");
+    expect(await folderFor(path.join(h, "Vault", "Daily", "Today.md"), [], [], h)).toBe(
+      path.join(h, "Vault"),
+    );
+  });
+
   it("else a recent folder that holds it, else the file's own folder", async () => {
     const h = home();
     const file = path.join(h, "Downloads", "readme.md");
@@ -54,5 +64,31 @@ describe("folderFor", () => {
     expect(await folderFor(path.join(h, "Downloads", "readme.md"), [], [], h)).toBe(
       path.join(h, "Downloads"),
     );
+  });
+});
+
+describe("argsToOpen", () => {
+  it("on Windows, takes Anur links and paths that exist, from after Anur itself", async () => {
+    const h = home();
+    const argv = [
+      "C:\\Anur\\Anur.exe",
+      "--allow-file-access-from-files",
+      "Notes",
+      "anur://open?space=x&file=a.md",
+      "missing.md",
+    ];
+    expect(await argsToOpen(argv, "win32", false, h)).toEqual({
+      files: [path.join(h, "Notes")],
+      links: ["anur://open?space=x&file=a.md"],
+    });
+  });
+
+  it("skips the app's own folder in development, and takes nothing on a Mac", async () => {
+    const h = home();
+    expect(await argsToOpen(["electron", h], "win32", true, h)).toEqual({ files: [], links: [] });
+    expect(await argsToOpen(["Anur", "Notes"], "darwin", false, h)).toEqual({
+      files: [],
+      links: [],
+    });
   });
 });
