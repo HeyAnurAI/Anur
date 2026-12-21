@@ -11,7 +11,9 @@ export function chatTitle(message: string): string {
       .split("\n")
       .map((l) => l.trim())
       .find((l) => l !== "" && !/^(`{3,}|~{3,})/.test(l)) ?? "";
+  // A name is short: what it's made from is too, however long the line.
   return line
+    .slice(0, 2000)
     .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_, page: string, alias?: string) =>

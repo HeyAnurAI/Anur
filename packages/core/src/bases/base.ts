@@ -193,7 +193,7 @@ const fileTitle = (path: string) => (path.split("/").pop() ?? path).replace(/\.m
 
 /** A view as a Markdown table, for an agent's context or a copy. */
 export function baseAsMarkdown(view: BaseView): string {
-  const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  const cell = (s: string) => s.replace(/[\\|]/g, "\\$&").replace(/\n/g, " ");
   const head = `| ${view.columns.map((c) => cell(c.label)).join(" | ")} |`;
   const rule = `| ${view.columns.map(() => "---").join(" | ")} |`;
   const body = view.rows.map(

@@ -246,6 +246,15 @@ function addedText(repo: string, from: string | null, to: string): string {
     .join("\n");
 }
 
+/** Whether a line of code brings in something for signing in. */
+function importsAuth(line: string): boolean {
+  const brings = /^\s*(?:import|from|const .*?require\()/i.exec(line);
+  if (!brings) return false;
+  const auth = /\b(?:auth|session|token|jwt|oauth|passport)\b/gi;
+  auth.lastIndex = brings[0].length;
+  return auth.test(line);
+}
+
 /**
  * A file's category by rule (21.3a). A file matching several takes the
  * first of data, auth, calls, UI; anything else is "other", ranked last.
@@ -265,7 +274,7 @@ export function categoryOf(file: string, added: string): Category {
     /(^|[/_.-])(auth|session|sessions|token|tokens|login|oauth|jwt|passport|permissions?)([/_.-]|$)/.test(
       p,
     ) ||
-    /^\s*(import|from|const .*require\().*\b(auth|session|token|jwt|oauth|passport)\b/im.test(added)
+    added.split("\n").some(importsAuth)
   )
     return "auth";
   if (

@@ -25,7 +25,12 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 /** An MCP tool's call as "Linear save_issue: Build pilot user list", from its first words of input. */
 function mcpLabel(name: string, input: unknown): string {
-  const [, server = "", tool = ""] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  // "mcp__server__tool"
+  const full = name.slice("mcp__".length);
+  const cut = full.indexOf("__", 1);
+  const named = cut > 0 && cut + 2 < full.length;
+  const server = named ? full.slice(0, cut) : "";
+  const tool = named ? full.slice(cut + 2) : "";
   const who = server.replace(/^claude_ai_/, "").replace(/^anur$/, "Anur");
   const first =
     input && typeof input === "object"

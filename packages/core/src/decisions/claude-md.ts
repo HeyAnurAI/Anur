@@ -1,3 +1,4 @@
+import { trimChars } from "../text/trim.ts";
 import { isWorkRule, type CommittedEntry } from "./committed.ts";
 import { untilPassed } from "./until.ts";
 
@@ -246,7 +247,7 @@ export function withBlock(
   }
   if (!block) return file;
   if (!text.trim()) return `${block}\n`;
-  return `${text.replace(/\n*$/, "")}\n\n${block}\n`;
+  return `${trimChars(text, "", "\n")}\n\n${block}\n`;
 }
 
 /**

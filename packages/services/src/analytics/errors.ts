@@ -8,7 +8,7 @@ type ErrorEvent = UsageEvents["$exception"];
  */
 export function scrub(text: string): string {
   return text
-    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "<email>")
+    .replace(/(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.+-]+/g, "<email>")
     .replace(/file:\/\/\/[^\s)'"]+?(?=:\d+:\d+|[\s)'"]|$)/g, (m) => appPath(m))
     .replace(
       /(?:\/(?:Users|home|private|var|Volumes)\/|[A-Za-z]:\\)[^\s)'"]*?(?=:\d+:\d+|[\s)'"]|$)/g,
@@ -51,15 +51,22 @@ export function framesOf(stack: string | undefined) {
   if (!stack) return [];
   const frames = [];
   for (const line of stack.split("\n").slice(1)) {
-    const m = /^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/.exec(line);
-    if (!m) continue;
+    // "at name (file:line:column)", or "at file:line:column".
+    const at = /^\s*at /.exec(line);
+    const place = /:(\d+):(\d+)\)?$/.exec(line);
+    if (!at || !place) continue;
+    const said = line.slice(at[0].length, place.index);
+    const cut = said.indexOf(" (", 1);
+    const named = cut > 0 && cut + 2 < said.length;
+    const file = named ? said.slice(cut + 2) : said;
+    if (!file) continue;
     frames.push({
       platform: "web:javascript",
-      function: m[1] ?? "?",
-      filename: m[2] ?? "?",
-      lineno: Number(m[3]),
-      colno: Number(m[4]),
-      in_app: !(m[2] ?? "").includes("node_modules"),
+      function: named ? said.slice(0, cut) : "?",
+      filename: file,
+      lineno: Number(place[1]),
+      colno: Number(place[2]),
+      in_app: !file.includes("node_modules"),
     });
   }
   return frames.reverse();

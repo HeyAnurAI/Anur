@@ -1,3 +1,4 @@
+import { trimChars } from "../text/trim.ts";
 import { z } from "zod";
 import { FORMAT_VERSION } from "../format.ts";
 
@@ -184,7 +185,7 @@ export function gitignoreWithDeviceOnly(current: string | null): string | null {
 /** `.anur/` committed or kept out: the "*" line added or taken away, every other line kept. */
 export function gitignoreCommitting(current: string | null, commit: boolean): string {
   const rows = (current ?? "").split("\n").filter((r) => r.trim() !== "*");
-  const kept = rows.join("\n").replace(/^\n+|\n+$/g, "");
+  const kept = trimChars(rows.join("\n"), "\n", "\n");
   const text = commit ? kept : ["*", kept].filter(Boolean).join("\n");
   return text ? `${text}\n` : "";
 }

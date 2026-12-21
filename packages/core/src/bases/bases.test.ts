@@ -117,6 +117,15 @@ describe("an Obsidian base", () => {
       "| [[Initial Ideas/Visual Model\\|Visual Model]] | 7.1 |",
     ]);
   });
+
+  it("keeps a cell whole when a backslash comes before its |", () => {
+    const view = {
+      name: "V",
+      columns: [{ id: "a", label: "A" }],
+      rows: [{ path: "a.md", cells: [{ text: "x\\|y", link: null }] }],
+    };
+    expect(baseAsMarkdown(view).split("\n")[2]).toBe("| x\\\\\\|y |");
+  });
 });
 
 describe("reading notes and expressions", () => {

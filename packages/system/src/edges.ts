@@ -86,10 +86,12 @@ function grep(repo: string, pattern: string): { file: string; line: number; text
 /** "/user/{id}/x?y=1" and "/user/:id/x" both become "/user/*\/x"; "" for nothing usable. */
 export function normalise(p: string): string {
   let s = p.split("?")[0]?.split("#")[0] ?? "";
-  s = s
-    .replace(/\$\{[^}]*\}/g, "*")
-    .replace(/\{[^}]*\}/g, "*")
-    .replace(/(^|\/):[A-Za-z_]\w*/g, "$1*");
+  // Past the last "}" no part closes, so none is looked for there.
+  for (const part of [/\$\{[^}]*\}/g, /\{[^}]*\}/g]) {
+    const end = s.lastIndexOf("}") + 1;
+    s = s.slice(0, end).replace(part, "*") + s.slice(end);
+  }
+  s = s.replace(/(^|\/):[A-Za-z_]\w*/g, "$1*");
   s = s.replace(/\/+/g, "/").replace(/\/$/, "");
   if (!s.startsWith("/")) s = "/" + s;
   return s === "/" || s === "/*" ? "" : s;
