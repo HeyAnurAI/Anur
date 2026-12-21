@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/demo.gif" alt="Anur, the real app, sped up. On a map of a doc called Pricing for next year, the person asks on the Model box what pricing models fit; the agent answers in the chat beside it and puts four options on the map as dashed boxes. On the Rollout box they ask for two actions, a Gmail draft and a Linear issue; both land under Rollout, they press Run, the email draft gets a done mark on the map, and the page shows the result written into the Markdown: the announcement email is a Gmail draft, not sent, with a link to open it." width="880" />
+  <img src="docs/images/readme/demo.gif" alt="Anur, today's app, sped up. On a map of a doc called Launch the new pricing, the person asks on the Annual discount? box whether to offer an annual discount. Claude Code puts four options on the map as dashed boxes and says they all keep the doc's decision of monthly billing only at launch. The person keeps one, which becomes a box. Plan on the Launch box puts seven tasks under it; Execute on Write the pricing FAQ writes five questions and answers under the task, and the task gets its done mark. The page shows the FAQ written into the Markdown." width="880" />
 </p>
 
 <p align="center">
