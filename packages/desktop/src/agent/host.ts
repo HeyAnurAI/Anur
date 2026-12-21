@@ -1,5 +1,5 @@
 import { DRAFTED, draftCall, draftWrite } from "./draft-write.ts";
-import { latestModels, modelName, newestOfIds } from "./latest-models.ts";
+import { hideOlder, modelName, newestOfIds } from "./latest-models.ts";
 import { kiroContext } from "./kiro-context.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -1375,11 +1375,11 @@ export function optionsOf(raw: unknown): SessionOption[] {
             id: o.id,
             name: typeof o.name === "string" ? o.name : o.id,
             current: o.currentValue,
-            // Only the newest model of each family; the current one always stays. Then a
-            // model named only by its id (Kiro's) reads as a name.
+            // Every model but those with a newer version; the current one always stays. Then
+            // a model named only by its id (Kiro's) reads as a name.
             choices:
               o.category === "model"
-                ? newestOfIds(latestModels(choices, o.currentValue), o.currentValue).map((c) => ({
+                ? newestOfIds(hideOlder(choices, o.currentValue), o.currentValue).map((c) => ({
                     ...c,
                     name: modelName(c.value, c.name),
                   }))

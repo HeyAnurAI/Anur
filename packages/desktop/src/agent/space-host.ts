@@ -53,7 +53,12 @@ import { wireEverywhereInto } from "../main/agents/decisions.ts";
 import { personName } from "../main/folder/people.ts";
 import { createdBy } from "../main/folder/created-by.ts";
 import { baseTables } from "../main/folder/bases.ts";
-import { AgentChoices, replacesKnown } from "../main/threads/agent-choices.ts";
+import {
+  AgentChoices,
+  ChoicesDue,
+  modelsChanged,
+  replacesKnown,
+} from "../main/threads/agent-choices.ts";
 import { namesOf, noteHere } from "../main/folder/storage.ts";
 import { voiceTold } from "../shared/voice-ask.ts";
 import { actionAsker } from "../main/threads/ask-action.ts";
@@ -189,6 +194,22 @@ export function spaceHost(options: {
   const actions = actionAsker();
   /** Each agent's mode, model and effort as its last session left them: a new chat starts on them, as on the Mac. */
   const choices = new AgentChoices(dataDir);
+  const choicesDue = new ChoicesDue();
+  /** Ask an agent for its choices again, as the Mac app does, and tell the pages what's new. */
+  async function readChoices(agent: AgentId, cwd: string): Promise<void> {
+    const next = (await options.chats?.hub.choicesWith(agent, cwd, [])) ?? [];
+    if (next.length === 0) {
+      choicesDue.failed(agent);
+      return;
+    }
+    const known = choices.get(agent);
+    if (!replacesKnown(known, next)) return;
+    void choices.set(agent, next);
+    // The asking page too: its folder may have no chat yet.
+    for (const at of new Set([cwd, ...threads.keys()]))
+      toPage(at, "agent:options", { agent, options: next });
+    if (modelsChanged(known, next)) for (const t of threads.values()) t.renewSpare(agent);
+  }
   // Each agent's tools as last read in a folder (38.26), as the Mac app keeps them.
   const toolsRead = toolsReader((agent: AgentId, cwd: string) =>
     options.chats ? options.chats.hub.tools(agent, cwd) : Promise.resolve([]),
@@ -594,7 +615,14 @@ export function spaceHost(options: {
       return {};
     },
     // A new chat's choices, as the Mac app answers them: those its agent's last session left.
-    "agent:options": ({ agent }) => ({ options: choices.get(agent) }),
+    "agent:options": ({ agent }, { webContentsId }) => {
+      const known = choices.get(agent);
+      const folder = folders.current(webContentsId);
+      // None known yet: the page reads the first ones itself (web/src/bridge.ts).
+      if (folder && options.chats && known.length > 0 && runsThreads(agent))
+        if (choicesDue.take(agent, known)) void readChoices(agent, folder.path);
+      return { options: known };
+    },
     // The agent's tools for a plan's check before start (38.26), read in the page's folder.
     "agent:tools": async ({ agent, fresh }, { webContentsId }) => {
       const folder = folders.current(webContentsId);

@@ -1426,6 +1426,24 @@ describe("Threads", () => {
     expect(sent.filter((m) => m.type === "warm")).toHaveLength(1);
   });
 
+  it("reopens the spare when its agent's models change, and leaves another agent's alone", async () => {
+    const { threads: t, sent } = await setup();
+    const warms = () => sent.flatMap((m) => (m.type === "warm" ? [m.spec.thread] : []));
+    t.warm();
+    await eventually(() => {
+      if (warms().length !== 1) throw new Error("no spare session was opened");
+      return Promise.resolve();
+    });
+    t.renewSpare("kiro");
+    expect(sent.some((m) => m.type === "close")).toBe(false);
+    t.renewSpare("claude-code");
+    await eventually(() => {
+      if (warms().length !== 2) throw new Error("the spare wasn't reopened");
+      return Promise.resolve();
+    });
+    expect(sent.find((m) => m.type === "close")).toMatchObject({ thread: warms()[0] });
+  });
+
   it("says in the thread when its edit lands in another doc", async () => {
     const { folder, support, threads: t, reply } = await setup();
     const other = "# Pricing\n\n## Plans\n\nPaid: £4.\n";

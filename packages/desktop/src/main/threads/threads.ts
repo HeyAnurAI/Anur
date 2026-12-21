@@ -818,6 +818,14 @@ export class Threads {
       .catch(() => undefined);
   }
 
+  /** The agent's models changed, as after its update: the spare opened before runs the old ones. */
+  renewSpare(agent: AgentId): void {
+    if (this.spare?.agent !== agent) return;
+    this.d.hub.send({ type: "close", thread: this.spare.thread });
+    this.spare = null;
+    void this.ensureSpare().catch(() => undefined);
+  }
+
   private isClosed(): boolean {
     return this.closed;
   }

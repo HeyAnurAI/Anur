@@ -179,6 +179,56 @@ describe("an agent's tools for a plan's check (38.26)", () => {
   });
 });
 
+describe("an agent's models on the web", () => {
+  it("are asked for again, so a model its update brought shows with no chat started", async () => {
+    await host.stopAll();
+    const models = (...names: string[]) => [
+      {
+        id: "model",
+        name: "Model",
+        current: "opus",
+        choices: names.map((name) => ({ value: name, name, description: null })),
+      },
+    ];
+    const dataDir = path.join(root, "connect-models");
+    mkdirSync(path.join(dataDir, "agent"), { recursive: true });
+    const old = models("Opus 5.5", "Sonnet 5.5");
+    writeFileSync(
+      path.join(dataDir, "agent", "choices.json"),
+      JSON.stringify({ "claude-code": old }),
+    );
+    const now = models("Opus 5.6", "Sonnet 5.6");
+    const choicesWith = vi.fn(() => Promise.resolve(now));
+    host = spaceHost({
+      dataDir,
+      lockDir: locks,
+      home: root,
+      out: (m) => got.push(m),
+      chats: {
+        hub: { choicesWith } as unknown as AgentHub,
+        hookScript: "/C/hook.js",
+        node: "/C/host",
+        asNode: {},
+        mcp: null,
+      },
+    });
+    await choose(trip);
+    const ask = async () => (await call("agent:options", { agent: "claude-code" })).response;
+    // What's known at once; the newer list follows.
+    expect(await ask()).toEqual({ options: old });
+    await vi.waitFor(() => {
+      expect(
+        got.find((m) => m.type === "space-event" && m.event === "agent:options"),
+      ).toMatchObject({
+        client: 1,
+        payload: { agent: "claude-code", options: now },
+      });
+    });
+    expect(await ask()).toEqual({ options: now });
+    expect(choicesWith).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
   /** The agent host, played by the test: what it is sent, and the thread's way back. */
   const opened: string[] = [];

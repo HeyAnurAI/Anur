@@ -227,7 +227,7 @@ import {
   type AgainstFound,
   type InScope,
 } from "@anur/system";
-import { AgentChoices, lone, replacesKnown } from "./threads/agent-choices.ts";
+import { AgentChoices, ChoicesDue, modelsChanged, replacesKnown } from "./threads/agent-choices.ts";
 import { AnurSocket } from "./threads/anur-socket.ts";
 import { Threads } from "./threads/threads.ts";
 import { systemName } from "../shared/system-name.ts";
@@ -580,7 +580,9 @@ const hub = new AgentHub(
     for (const win of windows.values()) send(win, "agent:status", status);
   },
   (agent, options) => {
+    const changed = modelsChanged(choices.get(agent), options);
     rememberChoices(agent, options);
+    if (changed) for (const t of threads.values()) t.renewSpare(agent);
   },
   (e) => {
     for (const win of windows.values()) send(win, "agent:auth", e);
@@ -590,7 +592,7 @@ const hub = new AgentHub(
 function rememberChoices(agent: AgentId, options: SessionOption[]) {
   // None read, as from an agent not signed in yet: the next ask reads them again.
   if (options.length === 0) {
-    probed.delete(agent);
+    choicesDue.failed(agent);
     return;
   }
   // A lone model from a session that opened early never replaces the list already known.
@@ -904,10 +906,7 @@ async function rewireDecisions(on: readonly AgentId[]): Promise<void> {
   }
 }
 
-/** Agents whose choices were read this run, or are being read; once per run is enough. */
-const probed = new Set<AgentId>();
-/** When each was last asked, so a lone model known is asked about again, not at every call. */
-const probedAt = new Map<AgentId, number>();
+const choicesDue = new ChoicesDue();
 const probeFolder = () => {
   const dir = path.join(app.getPath("userData"), "agent", "empty");
   mkdirSync(dir, { recursive: true });
@@ -2557,15 +2556,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     return { tools: await toolsRead(agent, cwd, !!fresh) };
   },
   "agent:options": ({ agent }, { webContentsId }) => {
-    // Read once a launch; and again while only a lone model is known, as the "Auto" kept
-    // from a Kiro session that opened before its models were listed, at most every 20 s.
-    const stale =
-      lone(choices.get(agent)) &&
-      choices.get(agent).length > 0 &&
-      Date.now() - (probedAt.get(agent) ?? 0) > 20_000;
-    if ((!probed.has(agent) || stale) && runsThreads(agent)) {
-      probedAt.set(agent, Date.now());
-      probed.add(agent);
+    if (runsThreads(agent) && choicesDue.take(agent, choices.get(agent))) {
       hub.send({
         type: "probe",
         agent,
