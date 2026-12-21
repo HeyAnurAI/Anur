@@ -1,0 +1,70 @@
+#!/bin/sh
+# Starts Anur's MCP server from the installed app: the same server Anur's
+# Settings register in Claude Code. Without Anur, or when Anur's own copy is
+# already registered, it answers as a server with no tools whose
+# instructions say why, so Claude can tell the person.
+
+HOME_DIR="${HOME:-$USERPROFILE}"
+
+find_app() {
+  case "$(uname -s)" in
+    Darwin)
+      for app in /Applications/Anur.app "$HOME_DIR/Applications/Anur.app" \
+        "$(mdfind 'kMDItemCFBundleIdentifier == "ai.heyanur.anur-desktop"' 2>/dev/null | head -n 1)"; do
+        if [ -n "$app" ] && [ -x "$app/Contents/MacOS/Anur" ]; then
+          BIN="$app/Contents/MacOS/Anur"
+          SERVER="$app/Contents/Resources/app.asar/out/main/mcp-server.js"
+          TERMINAL="$HOME_DIR/Library/Application Support/Anur Desktop/agent/terminal.json"
+          return 0
+        fi
+      done
+      ;;
+    MINGW* | MSYS* | CYGWIN*)
+      local_app="${LOCALAPPDATA:-$HOME_DIR/AppData/Local}"
+      for dir in "$local_app/Programs/Anur" "$local_app/Programs/anur-desktop"; do
+        if [ -f "$dir/Anur.exe" ]; then
+          BIN="$dir/Anur.exe"
+          SERVER="$dir/resources/app.asar/out/main/mcp-server.js"
+          TERMINAL="${APPDATA:-$HOME_DIR/AppData/Roaming}/Anur Desktop/agent/terminal.json"
+          return 0
+        fi
+      done
+      ;;
+  esac
+  return 1
+}
+
+# A server with no tools: it answers initialize with instructions, and nothing else.
+stub() {
+  text=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  while IFS= read -r line; do
+    id=$(printf '%s' "$line" | sed -nE 's/.*"id"[[:space:]]*:[[:space:]]*("[^"]*"|[0-9]+).*/\1/p')
+    [ -n "$id" ] || continue
+    case "$line" in
+      *'"method"'*'"initialize"'*)
+        version=$(printf '%s' "$line" | sed -n 's/.*"protocolVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+        printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"%s","capabilities":{"tools":{}},"serverInfo":{"name":"anur","version":"1.0.0"},"instructions":"%s"}}\n' \
+          "$id" "${version:-2025-06-18}" "$text"
+        ;;
+      *'"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[]}}\n' "$id" ;;
+      *'"ping"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
+      *) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"This server has no tools."}}\n' "$id" ;;
+    esac
+  done
+  exit 0
+}
+
+if ! find_app; then
+  stub "Anur isn't installed on this computer, so its tools (anur_*) aren't here. If the person asks for Anur or /anur, tell them how to install it, then to restart Claude Code: on a Mac, brew install heyanurai/tap/anur, or curl -fsSL https://apps.heyanur.ai/install.sh | sh; on Windows, the installer at https://apps.heyanur.ai/windows/AnurSetup.exe. More at https://heyanur.ai."
+fi
+
+# Anur's Settings already registered its server in Claude Code: two copies would list every tool twice.
+config="${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/.claude.json}"
+config="${config:-$HOME_DIR/.claude.json}"
+if [ -f "$config" ] && grep -q '"ANUR_TERMINAL"' "$config" 2>/dev/null; then
+  stub "Anur's own MCP server is already set up in Claude Code from Anur's Settings, so this plugin's copy has no tools: use the anur_* tools from the server named anur."
+fi
+
+export ELECTRON_RUN_AS_NODE=1
+export ANUR_TERMINAL="$TERMINAL"
+exec "$BIN" "$SERVER"

@@ -49,6 +49,14 @@ Or [download `Anur.dmg`](https://apps.heyanur.ai/mac/Anur.dmg) and drag Anur int
 
 Both update themselves. Anur runs your own agent, so you'll want one of the [agents below](#agents) installed and signed in.
 
+**In Claude Code**, add Anur's plugin: `/anur map` turns a chat into a map in Anur, `/anur open` opens a file there, and the decisions you make are kept for your team's agents. It needs the app above.
+
+```
+/plugin install anur --marketplace HeyAnurAI/Anur
+```
+
+What it does and sends: [`plugins/anur`](plugins/anur/README.md).
+
 ## How it works
 
 ```mermaid
