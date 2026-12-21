@@ -295,8 +295,8 @@ importers:
         specifier: 5.3.2
         version: 5.3.2
       '@heyanurai/voice':
-        specifier: 0.4.0
-        version: 0.4.0(onnxruntime-node@1.31.1)
+        specifier: 1.2.1
+        version: 1.2.1(onnxruntime-node@1.31.1)
       '@huggingface/tokenizers':
         specifier: 0.2.0
         version: 0.2.0
@@ -913,8 +913,8 @@ packages:
   '@fontsource-variable/source-serif-4@5.3.2':
     resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
 
-  '@heyanurai/voice@0.4.0':
-    resolution: {integrity: sha512-mPN2B7gNINCKTQtIuO+tZWRX+oCpKNxXcZdVT2icbTdP7DiCQR4vJOBfPpD7G026hGGW4rnR7JxJalQmGOaFkQ==}
+  '@heyanurai/voice@1.2.1':
+    resolution: {integrity: sha512-ArWawqe/Nr78jkX5QpdvRbBT2IpmFQy7s4+K/e+ntZ4lj0qjIOdrekqybeo2NpQ+RVZHGNmMyzIvs6hShPR8DQ==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -5076,7 +5076,7 @@ snapshots:
 
   '@fontsource-variable/source-serif-4@5.3.2': {}
 
-  '@heyanurai/voice@0.4.0(onnxruntime-node@1.31.1)':
+  '@heyanurai/voice@1.2.1(onnxruntime-node@1.31.1)':
     dependencies:
       '@huggingface/tokenizers': 0.2.0
     optionalDependencies:
