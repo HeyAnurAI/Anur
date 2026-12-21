@@ -1,0 +1,16 @@
+{
+  "name": "heyanurai-anur",
+  "description": "Claude Code plugins for Anur, the mind map you think on and get work done on with your own coding agent.",
+  "owner": {
+    "name": "HeyAnurAI",
+    "url": "https://github.com/HeyAnurAI"
+  },
+  "plugins": [
+    {
+      "name": "anur",
+      "source": "./plugins/anur",
+      "description": "Turn a Claude Code chat into a map in Anur, open files in Anur, and keep the decisions you make so your team's agents follow them.",
+      "category": "productivity"
+    }
+  ]
+}

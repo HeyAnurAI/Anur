@@ -1,0 +1,20 @@
+{
+  "name": "anur",
+  "displayName": "Anur",
+  "version": "1.0.0",
+  "description": "Turn a Claude Code chat into a map in Anur, open files in Anur, and keep the decisions you make so your team's agents follow them.",
+  "icon": ".claude-plugin/icon.png",
+  "author": {
+    "name": "HeyAnurAI",
+    "url": "https://github.com/HeyAnurAI"
+  },
+  "homepage": "https://heyanur.ai",
+  "repository": "https://github.com/HeyAnurAI/Anur",
+  "privacyPolicyUrl": "https://github.com/HeyAnurAI/Anur/blob/main/plugins/anur/README.md#what-it-sends-and-where",
+  "supportUrl": "https://github.com/HeyAnurAI/Anur/issues",
+  "license": "Apache-2.0",
+  "keywords": ["anur", "mind-map", "markdown", "decisions", "planning", "mcp"],
+  "network": {
+    "hosts": []
+  }
+}
