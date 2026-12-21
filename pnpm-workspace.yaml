@@ -14,3 +14,18 @@ patchedDependencies:
   "@agentclientprotocol/claude-agent-acp@0.117.1": patches/@agentclientprotocol__claude-agent-acp@0.117.1.patch
 minimumReleaseAgeExclude:
   - "@heyanurai/voice"
+# Fixed releases, for packages whose own dependencies still pin one with a known
+# vulnerability. Drop a line once the package on its left asks for a fixed one.
+overrides:
+  # Excalidraw 0.18.1 (its newest) and the Mermaid import it brings.
+  "@excalidraw/excalidraw>nanoid": ^3.3.20
+  "@excalidraw/mermaid-to-excalidraw>nanoid": ^5.1.16
+  "lodash-es@4.17.21": ^4.18.1
+  "mermaid@11>katex": ^0.18.10
+  # electron-builder 26 and electron-updater 6. node-gyp 13 is the first that reads tar 8.
+  "app-builder-lib>tar": ^8.0.2
+  "@electron/rebuild>node-gyp": ^13.2.0
+  "app-builder-lib>minimatch": ^11.0.13
+  "@electron/universal>minimatch": ^11.0.13
+  "app-builder-lib>semver": ^7.8.6
+  "electron-updater>semver": ^7.8.6
