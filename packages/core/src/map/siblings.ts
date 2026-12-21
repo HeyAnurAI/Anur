@@ -1,5 +1,15 @@
-import type { SectionTree } from "@anur/core";
-import { keysOf } from "./map-boxes.ts";
+import type { SectionTree } from "../sections/tree.ts";
+
+/** One key per section: its heading path, and which of its namesakes it is. */
+export function keysOf(tree: SectionTree): string[] {
+  const seen = new Map<string, number>();
+  return tree.sections.map((s) => {
+    const path = s.path.join("\u0000");
+    const n = seen.get(path) ?? 0;
+    seen.set(path, n + 1);
+    return `${path}\u0001${String(n)}`;
+  });
+}
 
 /**
  * A section moved among its siblings, as reordering it on the map does: its

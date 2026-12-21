@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { landingAt } from "./map-landing.ts";
+import { landingAt } from "./landing.ts";
 
 const box = (
   id: string,

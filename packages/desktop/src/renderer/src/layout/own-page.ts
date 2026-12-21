@@ -1,5 +1,4 @@
-import { isBullet, renderBranch, type SectionTree } from "@anur/core";
-import type { Edit, Refused } from "./section-branch.ts";
+import { isBullet, renderBranch, type Edit, type Refused, type SectionTree } from "@anur/core";
 
 /**
  * A branch moved to its own page: what goes under the new doc's title, and the

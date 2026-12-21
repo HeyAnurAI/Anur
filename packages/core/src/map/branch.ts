@@ -1,16 +1,18 @@
 import {
-  DEEPEST_HEADING,
-  buildSectionTree,
   bulletBlock,
   bulletInsertEdit,
   bulletRemoveEdit,
   bulletText,
-  isBullet,
   onlyBullets,
   renderBranch,
+} from "../sections/bullets.ts";
+import {
+  DEEPEST_HEADING,
+  buildSectionTree,
+  isBullet,
   type SectionNode,
   type SectionTree,
-} from "@anur/core";
+} from "../sections/tree.ts";
 
 /**
  * A section with everything under it, as the map moves, copies and pastes
