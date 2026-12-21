@@ -13,6 +13,7 @@
     "release:mac": "node scripts/release.mjs mac",
     "release:win": "node scripts/release.mjs win",
     "release:brew": "node scripts/release.mjs brew",
+    "release:winget": "node scripts/release.mjs winget",
     "release:web": "node scripts/release.mjs web",
     "release:connect": "node scripts/release.mjs connect",
     "release:curl": "pnpm --filter @anur/desktop release:curl",

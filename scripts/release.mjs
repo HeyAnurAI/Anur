@@ -5,6 +5,7 @@
  *   pnpm release:mac [0.2.0]   the Mac app only
  *   pnpm release:win 0.2.0     the Windows app only, at a version the Mac app has
  *   pnpm release:brew 0.2.0    the Homebrew cask only, pointed at a version the Mac app has
+ *   pnpm release:winget 0.2.0  the winget pull request and Scoop nudge only, for a version Windows has
  *   pnpm release:web           the web map only
  *   pnpm release:connect [0.4.2]  Anur Connect only, the web map's helper on the Mac
  *
@@ -17,7 +18,9 @@
  * the Homebrew cask (HeyAnurAI/homebrew-tap) at it; like Windows, a failure there
  * leaves the rest going and names the line to run again. The Windows app is packages/desktop/scripts/release-win.mjs,
  * built here on the Mac from the same commit and given the Mac's version; if it
- * fails, the Mac release stands, the web map still goes out, and this exits 1. The web map is deployed by moving `web-live` to origin/main
+ * fails, the Mac release stands, the web map still goes out, and this exits 1.
+ * After Windows, packages/desktop/scripts/release-winget.mjs opens winget's pull request
+ * for the version and nudges the Scoop bucket; a failure there is named like the cask's. The web map is deployed by moving `web-live` to origin/main
  * (Amplify builds that branch; see packages/web/README.md). The push is
  * fast-forward only, so it never rewinds what's live. Anur Connect is
  * packages/helper/scripts/release.mjs, which also stops unless HEAD is origin/main.
@@ -29,8 +32,8 @@ const [what, version] = process.argv.slice(2);
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
 
-if (!["all", "mac", "win", "brew", "web", "connect"].includes(what)) {
-  console.error("Usage: node scripts/release.mjs all|mac|win|brew|web|connect [version]");
+if (!["all", "mac", "win", "brew", "winget", "web", "connect"].includes(what)) {
+  console.error("Usage: node scripts/release.mjs all|mac|win|brew|winget|web|connect [version]");
   process.exit(1);
 }
 
@@ -67,9 +70,10 @@ async function confirm(question) {
 
 let windowsFailed = false;
 let brewFailed = false;
+let wingetFailed = false;
 let v = version;
 try {
-  if ((what === "win" || what === "brew") && !v) {
+  if ((what === "win" || what === "brew" || what === "winget") && !v) {
     console.error(`Say the version the Mac app has: pnpm release:${what} 0.2.0`);
     process.exit(1);
   }
@@ -97,6 +101,14 @@ try {
       windowsFailed = true;
     }
   }
+  if (what === "winget" || (what === "all" && !windowsFailed)) {
+    try {
+      run("pnpm", ["--filter", "@anur/desktop", "release:winget", v]);
+    } catch (e) {
+      if (what === "winget") throw e;
+      wingetFailed = true;
+    }
+  }
   if (what === "connect") {
     if (!v) {
       v = await nextConnectVersion();
@@ -120,5 +132,9 @@ if (brewFailed)
     `\n✗ The Homebrew cask wasn't updated. The rest is out; run: pnpm release:brew ${v}`,
   );
 if (windowsFailed)
-  console.error(`\n✗ Windows wasn't released. The rest is out; run: pnpm release:win ${v}`);
-if (brewFailed || windowsFailed) process.exit(1);
+  console.error(
+    `\n✗ Windows wasn't released. The rest is out; run: pnpm release:win ${v}, then pnpm release:winget ${v}`,
+  );
+if (wingetFailed)
+  console.error(`\n✗ winget wasn't updated. The rest is out; run: pnpm release:winget ${v}`);
+if (brewFailed || windowsFailed || wingetFailed) process.exit(1);
