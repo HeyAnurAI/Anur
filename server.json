@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.HeyAnurAI/anur",
+  "title": "Anur",
+  "description": "Read and write a mind map of your Markdown docs, its tasks and kept decisions. Needs the Anur app.",
+  "version": "0.1.156",
+  "websiteUrl": "https://github.com/HeyAnurAI/Anur#mcp-server",
+  "repository": {
+    "url": "https://github.com/HeyAnurAI/Anur",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/HeyAnurAI/Anur/main/brand/app-icon-1024.png",
+      "mimeType": "image/png",
+      "sizes": ["1024x1024"]
+    }
+  ]
+}

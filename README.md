@@ -149,6 +149,29 @@ Anur drives the coding agent you already use, signed in with your own plan. It a
 
 Using another agent? [Ask for it](https://github.com/HeyAnurAI/Anur/issues), or add it: each agent is one entry in [`packages/desktop/src/shared/agents.ts`](packages/desktop/src/shared/agents.ts), and [the agent layer](docs/patterns.md#the-agent-layer) lists the steps.
 
+## MCP server
+
+Anur gives your agent an MCP server, `anur`, so it can work on your maps from its own terminal: read and search the docs in the folder you're in, change a section, mark a task's status, open a doc as a map in Anur, and keep what you decided so every later run is told.
+
+**It needs Anur installed** ([Install](#install) above). The server ships inside the app, not as an npm or Python package: it runs on Anur's own binary.
+
+**Setting it up:** switch your agent on in Anur's Settings → Agents. Anur adds its MCP server and the `/anur` skill to that agent's own config (for Claude Code, `claude mcp add-json anur … --scope user`) and puts them back after an update moves the app. Removing the agent there removes both.
+
+| Tool                                                        | What it does                                                                              |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `anur_search_sections`, `anur_read_section`, `anur_outline` | Find and read sections of the folder's Markdown docs, by heading                          |
+| `anur_section_bundle`                                       | What a chat on a section starts with: the section, the text above it, the rest of the doc |
+| `anur_links`                                                | Where a section's links go, and which sections link to it                                 |
+| `anur_propose_preview`, `anur_create_doc`                   | Replace a section's text (you can undo it in Anur), or write a new doc                    |
+| `anur_set_mark`                                             | Set a task's status on its box                                                            |
+| `anur_open`, `anur_shown`, `anur_run_action`                | Open a doc as a map in Anur, see what it shows, run an action on it                       |
+| `anur_note_decision`, `anur_drop_decision`                  | Keep a decision you made, or drop one, so later runs follow it                            |
+| `anur_propose_finding`                                      | Keep a fact the agent checked, once you agree                                             |
+| `anur_list_threads`                                         | Which sections have chats in Anur, and whether one is running                             |
+| `anur_web_open`, `anur_web_read`, `anur_web_act`            | Use Anur's browser, only with Settings → Browser → Let agents use Anur's browser on       |
+
+**What leaves your computer:** nothing, from the server itself. It talks to Anur over a local socket that only your account can open; with Anur closed, its tools read and write the folder from disk. The browser tools are there only while you allow them, and then fetch the pages your agent asks for.
+
 ## Anur and Obsidian
 
 Obsidian is a great place to write notes. Anur is a place to think them through and act on them.
