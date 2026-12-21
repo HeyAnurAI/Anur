@@ -11,6 +11,7 @@ import {
 import { sharedVoiceDir } from "./voice/voice-dir.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
 import { DEFAULT_FLAGS } from "../shared/features.ts";
+import { installedByScoop } from "../shared/windows-packages.ts";
 import "./threadpool.ts";
 import { logLine, startLog } from "./log.ts";
 import { execFile } from "node:child_process";
@@ -3945,7 +3946,8 @@ void app.whenReady().then(async () => {
   setInterval(updatePlugins, 6 * 60 * 60 * 1000);
   void startClaudeSkill();
   if (isRelease) await offerMoveToApplications();
-  if (isRelease)
+  // Scoop updates its own copy (`scoop update anur`); Anur's updater would install a second one.
+  if (isRelease && !installedByScoop(process.execPath))
     startUpdates({
       tell: (state) => {
         for (const win of windows.values()) send(win, "app:update-state", state);
