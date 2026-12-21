@@ -195,10 +195,10 @@ export const next: RunNext = {
     // A line under a bullet would end its list item and move the bullets below it: none yet.
     if (!s.headingRange || isBullet(s)) return null;
     const own = text.slice(s.ownRange.from, s.ownRange.to);
-    const end = s.ownRange.from + own.replace(/\s+$/, "").length;
+    const end = s.ownRange.from + own.trimEnd().length;
     const from = s.headingRange.to;
     // The last result line goes, and a bare [[note]] the new line names (Anur links a note a run makes).
-    const links = new Set(line.match(/\[\[[^\]]+\]\]/g) ?? []);
+    const links = new Set(line.match(/\[\[[^[\]]+\]\]/g) ?? []);
     const kept = text
       .slice(from, end)
       .split("\n")

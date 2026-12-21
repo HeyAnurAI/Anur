@@ -103,3 +103,12 @@ describe("a push by hand", () => {
     ).toBe(false);
   });
 });
+
+describe("a command made to be slow to read", () => {
+  it("is checked at once, and settings before git still count", () => {
+    const from = performance.now();
+    expect(pushesByHand(`a==${"!==\t".repeat(50_000)}x`)).toBe(false);
+    expect(performance.now() - from).toBeLessThan(1000);
+    expect(pushesByHand("A=1 B=x=y git -C /a push")).toBe(true);
+  });
+});

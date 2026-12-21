@@ -65,7 +65,7 @@ export function pushesByHand(command: string): boolean {
   return command.split(/&&|\|\||[;|\n]/).some((part) => {
     const p = part.trim();
     return (
-      /^(?:\S+=\S*\s+)*git(?:\s+-C\s+\S+|\s+-c\s+\S+)*\s+push\b/.test(p) ||
+      /^(?:[^\s=]+=\S*\s+)*git(?:\s+-C\s+\S+|\s+-c\s+\S+)*\s+push\b/.test(p) ||
       /^gh\s+repo\s+create\b.*--push\b/.test(p)
     );
   });

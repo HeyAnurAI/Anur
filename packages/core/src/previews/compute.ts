@@ -34,8 +34,11 @@ function owner(sections: readonly SectionSpan[], from: number, to: number): numb
 
 /** A heading line keyed by its level and words, without its marks; any other line as it is. */
 function lineKey(line: string): string {
-  const m = /^(#{1,6})[ \t]+(.*?)(\r?\n)?$/.exec(line);
-  return m ? `${m[1] ?? ""} ${splitMarks(m[2] ?? "").words}${m[3] ?? ""}` : line;
+  const end = /\r?\n$/.exec(line)?.[0] ?? "";
+  const body = line.slice(0, line.length - end.length);
+  const signs = /^#{1,6}(?=[ \t])/.exec(body)?.[0];
+  if (!signs || /[\r\n\u2028\u2029]/.test(body)) return line;
+  return `${signs} ${splitMarks(body.slice(signs.length).replace(/^[ \t]+/, "")).words}${end}`;
 }
 
 /** The line diff, with a heading whose marks alone changed paired with itself, not the box above. */

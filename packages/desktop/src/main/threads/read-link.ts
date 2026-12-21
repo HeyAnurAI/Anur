@@ -1,3 +1,5 @@
+import { replaceTags, withoutElements } from "../folder/html-strip.ts";
+
 /**
  * A link a person added, read when a thread asks for it (10.3): fetched with
  * no cookies, HTML reduced to its text, and capped, so a page reaches the
@@ -6,20 +8,28 @@
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_CHARS = 60_000;
 
+const ENTITY: Record<string, string> = {
+  "&nbsp;": " ",
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+};
+
 export function pageText(html: string): string {
-  return html
-    .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n\s*\n+/g, "\n\n")
-    .trim();
+  const said = withoutElements(html, ["script", "style", "noscript", "svg"]).replace(
+    /<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)>/gi,
+    "\n",
+  );
+  return (
+    replaceTags(said, /<[^>]+>/g, " ")
+      // All at once: "&amp;lt;" is a page writing "&lt;", not "<".
+      .replace(/&(?:nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITY[e] ?? e)
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n\s*\n+/g, "\n\n")
+      .trim()
+  );
 }
 
 export async function readLink(

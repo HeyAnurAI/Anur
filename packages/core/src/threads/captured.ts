@@ -1,3 +1,5 @@
+import { trimChars } from "../text/trim.ts";
+
 /**
  * What the agent picked up with its own tools, as Anur keeps it (4.3;
  * Context, "Inputs"), the same on the Mac and the web. A finished tool call
@@ -114,7 +116,10 @@ const GH_READS = new Set(["view", "list", "diff", "status", "checks", "api"]);
  */
 export function readsOnly(command: string): boolean {
   // Quoted text is an argument, never a pipe, a redirect or a step.
-  const bare = command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "Q");
+  // One never closed is read to the end once and left as it is.
+  const bare = command.replace(/'[^']*'|"(?:[^"\\]|\\[\s\S])*("|\\?$)/g, (q, end?: string) =>
+    end === undefined || end === '"' ? "Q" : q,
+  );
   if (/<<|\$\(|`/.test(bare)) return false;
   // Any redirect into a file, other than throwing output away or merging streams.
   const redirects = bare.match(/\d*>>?\s*&?\S*/g) ?? [];
@@ -223,7 +228,7 @@ export function captureCall(
 /** The web addresses in what a person wrote, without trailing punctuation. */
 export function linksIn(text: string): string[] {
   const found = text.match(/https?:\/\/[^\s<>()"'`]+/gi) ?? [];
-  return [...new Set(found.map((u) => u.replace(/[.,;:!?)\]]+$/, "")))];
+  return [...new Set(found.map((u) => trimChars(u, "", ".,;:!?)]")))];
 }
 
 /** The part of a thread's context that lists what earlier threads picked up (4.4). */

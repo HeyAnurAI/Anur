@@ -1,3 +1,5 @@
+import { trimChars } from "../text/trim.ts";
+
 /**
  * Links to outside addresses written in a section's text, as Markdown
  * `[label](url)`: a box on the map shows them, and ⌘K writes one.
@@ -30,10 +32,10 @@ const maskCode = (text: string) =>
  * `<claude://a><claude://a>` is `claude://a`.
  */
 export function cleanAddress(typed: string): string {
-  const t = typed.trim().replace(/^["'“‘]+|["'”’]+$/g, "");
+  const t = trimChars(typed.trim(), `"'“‘`, `"'”’`);
   const wrapped = /<([a-z][a-z0-9+.-]*:[^<>\s]*)>/i.exec(t);
   if (wrapped?.[1]) return wrapped[1];
-  return t.replace(/^<+|>+$/g, "").trim();
+  return trimChars(t, "<", ">").trim();
 }
 
 /** The links in `text` that point outside, in order; never an image, nor one in code. */

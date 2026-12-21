@@ -100,7 +100,7 @@ const OWNER_AT_END = /(^|\s)@([\p{L}\p{N}][\p{L}\p{N}._-]*)$/u;
  */
 export function splitMarks(words: string): { words: string; end: number; marks: SectionMarks } {
   const marks: SectionMarks = {};
-  let rest = words.replace(/\s+$/, "");
+  let rest = words.trimEnd();
   for (;;) {
     const bare = rest.replace(/️$/, "");
     const sign = SIGNS.find((s) => bare.endsWith(s));
@@ -117,37 +117,37 @@ export function splitMarks(words: string): { words: string; end: number; marks: 
       else if (priority && !marks.priority) marks.priority = priority;
       else if (color && !marks.color) marks.color = color;
       else break;
-      rest = bare.slice(0, -sign.length).replace(/\s+$/, "");
+      rest = bare.slice(0, -sign.length).trimEnd();
       continue;
     }
     const hex = HEX_AT_END.exec(rest);
     if (hex?.[2] && !marks.color) {
       marks.color = hex[2].toLowerCase() as HexColor;
-      rest = rest.slice(0, hex.index).replace(/\s+$/, "");
+      rest = rest.slice(0, hex.index).trimEnd();
       continue;
     }
     const due = DUE_AT_END.exec(rest);
     if (due?.[2] && !marks.due) {
       marks.due = due[2];
-      rest = rest.slice(0, due.index).replace(/\s+$/, "");
+      rest = rest.slice(0, due.index).trimEnd();
       continue;
     }
     const issue = ISSUE_AT_END.exec(rest);
     if (issue?.[3] && !marks.issue && issueKey(issue[3]) === issue[2]) {
       marks.issue = issue[3];
-      rest = rest.slice(0, issue.index).replace(/\s+$/, "");
+      rest = rest.slice(0, issue.index).trimEnd();
       continue;
     }
     const owner = OWNER_AT_END.exec(rest);
     if (owner?.[2] && !marks.owner) {
       marks.owner = owner[2].replace(/_/g, " ");
-      rest = rest.slice(0, owner.index).replace(/\s+$/, "");
+      rest = rest.slice(0, owner.index).trimEnd();
       continue;
     }
     break;
   }
   if (!/\S/.test(rest)) {
-    const all = words.replace(/\s+$/, "");
+    const all = words.trimEnd();
     return { words: all, end: all.length, marks: {} };
   }
   return { words: rest, end: rest.length, marks };
@@ -211,7 +211,7 @@ export function headingParts(
       // A setext heading: its words are its first line.
       const lead = line.length - line.trimStart().length;
       at = lead;
-      content = line.slice(lead).replace(/\s+$/, "");
+      content = line.slice(lead).trimEnd();
     }
   }
   const split = splitMarks(content);
@@ -219,7 +219,7 @@ export function headingParts(
   return {
     from,
     to: from + split.end,
-    marksTo: from + content.replace(/\s+$/, "").length,
+    marksTo: from + content.trimEnd().length,
     marks: split.marks,
   };
 }

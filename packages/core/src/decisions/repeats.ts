@@ -1,3 +1,5 @@
+import { trimChars } from "../text/trim.ts";
+
 /**
  * A finding that only says again what a decision or finding in its chat
  * already says (2026-12-11: in an hour's chat, two of twelve findings restated
@@ -21,7 +23,7 @@ export function meaningWords(text: string): Set<string> {
     text
       .toLowerCase()
       .split(/[^a-z0-9.@]+/)
-      .map((w) => w.replace(/^\.+|\.+$/g, ""))
+      .map((w) => trimChars(w, ".", "."))
       .filter((w) => w && !FILLER.has(w))
       .map(stem),
   );

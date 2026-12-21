@@ -66,14 +66,17 @@ export function lastReply(transcriptPath: string): string {
 export function choicesIn(reply: string): string[] {
   const lines = reply.split("\n");
   const at = lines.findLastIndex((l) =>
-    /^\s*(#+\s*)?(\*\*)?\s*(Claude's )?choices( I made)?\s*:?\s*(\*\*)?\s*:?\s*$/i.test(l),
+    // Runs of spaces are one first: several "\s*" in a row try every way to share a long one.
+    /^(#+ ?)?(\*\*)? ?(Claude's )?choices( I made)? ?:? ?(\*\*)? ?:?$/i.test(
+      l.trim().replace(/\s+/g, " "),
+    ),
   );
   if (at < 0) return [];
   const out: string[] = [];
   for (const l of lines.slice(at + 1)) {
-    const m = /^\s*[-*•]\s+(.+?)\s*$/.exec(l);
-    if (m?.[1]) out.push(m[1].replace(/\*\*/g, "").slice(0, 200));
-    else if (l.trim() && out.length) break;
+    const said = l.trim();
+    if (/^[-*•]\s/.test(said)) out.push(said.slice(1).trim().replace(/\*\*/g, "").slice(0, 200));
+    else if (said && out.length) break;
   }
   return out.slice(0, 12);
 }

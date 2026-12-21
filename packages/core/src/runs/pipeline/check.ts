@@ -118,7 +118,24 @@ export function runState(f: RunFacts): RunState {
 /** A fact a run established, as it ended its reply with it. */
 export type ReplyFinding = { claim: string; source: string | null };
 
-const FINDING = /^\s*(?:[-*]\s*)?\**Finding:\**\s*(.+?)\s*(?:\((?:source|from):\s*([^)]+)\)\s*)?$/i;
+const FINDING = /^\s*(?:[-*]\s*)?\**Finding:\**/i;
+
+/** "Finding: … (source: …)" in its two parts, or null for any other line. */
+function findingIn(line: string): ReplyFinding | null {
+  const head = FINDING.exec(line)?.[0];
+  const said = head === undefined ? "" : line.slice(head.length).trim();
+  if (!said) return null;
+  // The source is the last thing in brackets, with none closed inside it.
+  if (said.endsWith(")")) {
+    const from = said.lastIndexOf(")", said.length - 2) + 1;
+    const m = /\((?:source|from):/i.exec(said.slice(from));
+    const at = m ? from + m.index : 0;
+    const source = m ? said.slice(at + m[0].length, -1).trim() : "";
+    if (at > 0 && source)
+      return { claim: said.slice(0, at).trim().slice(0, 600), source: source.slice(0, 300) };
+  }
+  return { claim: said.slice(0, 600), source: null };
+}
 
 /**
  * The findings a reply ends with, one per line as `Finding: … (source: …)`,
@@ -130,10 +147,8 @@ export function findingsInReply(reply: string): { text: string; findings: ReplyF
   const findings: ReplyFinding[] = [];
   const kept: string[] = [];
   for (const line of reply.split("\n")) {
-    const m = FINDING.exec(line);
-    const claim = m?.[1]?.trim();
-    if (m && claim)
-      findings.push({ claim: claim.slice(0, 600), source: m[2]?.trim().slice(0, 300) ?? null });
+    const finding = findingIn(line);
+    if (finding) findings.push(finding);
     else kept.push(line);
   }
   return { text: kept.join("\n").trimEnd(), findings };

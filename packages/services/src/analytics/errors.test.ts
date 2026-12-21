@@ -67,3 +67,16 @@ describe("framesOf", () => {
     ]);
   });
 });
+
+describe("text made to be slow to read", () => {
+  it("is scrubbed and split at once", () => {
+    const from = performance.now();
+    scrub("+".repeat(200_000));
+    framesOf(`E\n at ${"a (a".repeat(50_000)}`);
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
+  it("leaves no part of an address behind, however two are joined", () => {
+    expect(scrub("to a.b+c@d.com, or a@b.co+d@e.fr")).toBe("to <email>, or <email>@e.fr");
+  });
+});
