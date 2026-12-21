@@ -163,7 +163,7 @@ Anur gives your agent an MCP server, `anur`, so it can work on your maps from it
 
 **It needs Anur installed** ([Install](#install) above). The server ships inside the app, not as an npm or Python package: it runs on Anur's own binary.
 
-**Setting it up:** switch your agent on in Anur's Settings → Agents. Anur adds its MCP server and the `/anur` skill to that agent's own config (for Claude Code, `claude mcp add-json anur … --scope user`) and puts them back after an update moves the app. Removing the agent there removes both.
+**Setting it up:** switch your agent on in Anur's Settings → Agents. Anur adds its MCP server and the `/anur` skill to that agent's own config (for Claude Code, `claude mcp add-json anur … --scope user`) and puts them back after an update moves the app. Removing the agent there removes both. In Claude Code you can add it without opening Anur first: [Anur's plugin](plugins/anur/README.md) brings the same server and skill.
 
 | Tool                                                        | What it does                                                                              |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
