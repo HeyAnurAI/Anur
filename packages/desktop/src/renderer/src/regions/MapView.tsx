@@ -56,7 +56,14 @@ import type {
   PreviewView,
   ThreadView,
 } from "../../../shared/ipc-contract.ts";
-import { issueKey, type HexColor, type SectionStatus } from "@anur/core";
+import {
+  issueKey,
+  keysOf,
+  landingAt,
+  type HexColor,
+  type Landing,
+  type SectionStatus,
+} from "@anur/core";
 import { anur } from "../bridge.ts";
 import { useFeatures } from "../features.ts";
 import { onCanvas } from "../layout/map-canvas.ts";
@@ -121,7 +128,6 @@ import {
 import { useTweened } from "../layout/use-tweened.ts";
 import { mapPlaces, titleAt, viewAgain } from "../layout/map-place.ts";
 import { branches, pickAfter, shiftClicked, tops, touched } from "../layout/map-group.ts";
-import { landingAt, type Landing } from "../layout/map-landing.ts";
 import { provideSeen, type Seen } from "../layout/action-match.ts";
 import { camera, provideCamera, SHOWN_MS, type CameraTone } from "../layout/map-camera.ts";
 import { flight, focusView, zoomedView, ZOOM_STEP } from "../layout/map-focus.ts";
@@ -141,7 +147,6 @@ import {
   HAND_FONT,
   closedChip,
   isClosed,
-  keysOf,
   mapBoxes,
   runMark,
   type ActionState,

@@ -2,6 +2,7 @@
 import { boxSize, mindLayout, type MapNode } from "../../core/src/map/layout.ts";
 import { sideways } from "../../core/src/map/lines.ts";
 import { tintsOf, tintStyle } from "../../core/src/map/tints.ts";
+import type { SectionMarks } from "../../core/src/map/marks.ts";
 import { buildSectionTree } from "../../core/src/sections/tree.ts";
 
 /** A box on the map: one section of the note, placed by Anur's mind-map layout. */
@@ -30,6 +31,8 @@ export type MapBox = {
   pill: boolean;
   /** Its branch's color, as CSS properties for the box and its line; null for the title. */
   tint: Record<"--tint" | "--tint-line", string> | null;
+  /** The marks at the end of its heading: status, owner, priority, due date, color. */
+  marks: SectionMarks;
 };
 
 /** A line from a box to one of its children, as an SVG path. */
@@ -43,7 +46,9 @@ export type LayoutOptions = {
   /** Sections whose children aren't drawn, by id. */
   folded?: ReadonlySet<number>;
   /** A box's real size, as drawn; without it, sizes are estimated from the name. */
-  size?: (name: string, kind: BoxKind) => { w: number; h: number };
+  size?: (name: string, kind: BoxKind, marks: SectionMarks) => { w: number; h: number };
+  /** Lays out only this section and what's under it, with it in the middle. */
+  root?: number | null;
 };
 
 /** How a box is drawn: the title, a box for a top-level section, or a pill for a deeper one. */
@@ -74,6 +79,18 @@ export const sectionsOf = (markdown: string, fileName = "Untitled.md"): Sections
 
 /** `mapLayout` for a note already read into sections. */
 export function layoutSections(sections: Sections, options: LayoutOptions = {}): MapLayout {
+  const root = options.root ?? 0;
+  if (root === 0 || !sections[root]) return layoutFrom(sections, options, 0);
+  // One branch: each box keeps the color it has on the whole map.
+  const whole = layoutFrom(sections, { ...options, size: estimateSize }, 0);
+  const tints = new Map(whole.boxes.map((b) => [b.id, b.tint]));
+  const branch = layoutFrom(sections, options, root);
+  const own = tints.get(root) ?? null;
+  for (const b of branch.boxes) b.tint = tints.get(b.id) ?? own;
+  return branch;
+}
+
+function layoutFrom(sections: Sections, options: LayoutOptions, root: number): MapLayout {
   const folded = options.folded ?? new Set<number>();
   const under = new Map<number, number>();
   for (let i = sections.length - 1; i >= 0; i--) {
@@ -86,9 +103,12 @@ export function layoutSections(sections: Sections, options: LayoutOptions = {}):
   }
   const shown: number[] = [];
   const hiddenBelow = (i: number): boolean => {
-    for (let p = sections[i]?.parent ?? null; p !== null; p = sections[p]?.parent ?? null)
-      if (folded.has(p)) return true;
-    return false;
+    if (i === root) return false;
+    for (let p = sections[i]?.parent ?? null; p !== null; p = sections[p]?.parent ?? null) {
+      if (folded.has(p) && p !== root) return true;
+      if (p === root) return false;
+    }
+    return true;
   };
   for (let i = 0; i < sections.length; i++) if (!hiddenBelow(i)) shown.push(i);
 
@@ -97,11 +117,11 @@ export function layoutSections(sections: Sections, options: LayoutOptions = {}):
     i === 0 ? "title" : (sections[i]?.path.length ?? 1) - 1 < 2 ? "box" : "pill";
   const sizeOf = options.size ?? estimateSize;
   const nodes: MapNode[] = shown.map((i) => {
-    const parent = sections[i]?.parent ?? null;
+    const parent = i === root ? null : (sections[i]?.parent ?? null);
     return {
       id: String(i),
       parent: parent === null ? null : String(parent),
-      ...sizeOf(nameOf(i), kindOf(i)),
+      ...sizeOf(nameOf(i), kindOf(i), sections[i]?.marks ?? {}),
     };
   });
   const placed = mindLayout(nodes);
@@ -112,7 +132,7 @@ export function layoutSections(sections: Sections, options: LayoutOptions = {}):
     if (!s || !p) continue;
     boxes.push({
       id: i,
-      parent: s.parent,
+      parent: i === root ? null : s.parent,
       name: nameOf(i),
       level: i === 0 ? 0 : s.level,
       from: s.headingRange?.from ?? null,
@@ -122,9 +142,10 @@ export function layoutSections(sections: Sections, options: LayoutOptions = {}):
       h: p.h,
       side: p.side,
       under: under.get(i) ?? 0,
-      folded: folded.has(i) && (under.get(i) ?? 0) > 0,
+      folded: folded.has(i) && i !== root && (under.get(i) ?? 0) > 0,
       pill: kindOf(i) === "pill",
       tint: null,
+      marks: s.marks ?? {},
     });
   }
   // Each of the title's branches in Anur's colors, in turn, or its own from its heading.
@@ -149,7 +170,7 @@ export function layoutSections(sections: Sections, options: LayoutOptions = {}):
   for (const b of boxes) {
     const parent = b.parent === null ? undefined : at.get(b.parent);
     if (!parent) continue;
-    const fan = parent.id !== 0 && (sections[parent.id]?.children.length ?? 0) > 1;
+    const fan = parent.id !== root && (sections[parent.id]?.children.length ?? 0) > 1;
     lines.push({ from: parent.id, to: b.id, d: sideways(parent, b, fan) });
   }
   return { boxes, lines };

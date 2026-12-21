@@ -37,3 +37,7 @@ export {
   defaultIcon,
   mergePeopleAdded,
 } from "./people-looks.ts";
+export { addEdit, deleteEdit, moveEdit, renameEdit, type SiblingPlace } from "./edits.ts";
+export { branchText, moveUnder, pasteUnder, type Edit, type Refused } from "./branch.ts";
+export { keysOf, moveSibling, positionAmong, sameIn, type Span } from "./siblings.ts";
+export { landingAt, type Landing } from "./landing.ts";

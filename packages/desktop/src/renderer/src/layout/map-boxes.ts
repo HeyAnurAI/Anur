@@ -321,17 +321,6 @@ export const plainText = (text: string) =>
     .join(" ");
 export const clip = (text: string, n: number) =>
   text.length > n ? `${text.slice(0, n - 1)}…` : text;
-/** One key per section: its heading path, and which of its namesakes it is. */
-export function keysOf(tree: SectionTree): string[] {
-  const seen = new Map<string, number>();
-  return tree.sections.map((s) => {
-    const path = s.path.join("\u0000");
-    const n = seen.get(path) ?? 0;
-    seen.set(path, n + 1);
-    return `${path}\u0001${String(n)}`;
-  });
-}
-
 /** What the map is drawn from. */
 export type MapInput = {
   tree: SectionTree;

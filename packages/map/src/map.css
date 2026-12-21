@@ -160,3 +160,174 @@
   visibility: hidden;
   pointer-events: none;
 }
+
+.anur-map-marks {
+  margin-left: 6px;
+  color: var(--slate);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.anur-map-box.title .anur-map-marks {
+  color: inherit;
+}
+
+.anur-map-due {
+  margin-left: 5px;
+}
+
+.anur-map-due.late {
+  color: var(--red, #c0392b);
+}
+
+.anur-map-box.picked,
+.anur-map-box.taking {
+  outline: 2px solid var(--blue, #3b82f6);
+  outline-offset: 1px;
+}
+
+/* The name being typed takes the box's own look. */
+.anur-map-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.anur-map-box.naming {
+  z-index: 2;
+  min-width: 140px;
+}
+
+.anur-map.dragging {
+  cursor: grabbing;
+}
+
+.anur-map-box.held {
+  z-index: 3;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.anur-map-line.held {
+  opacity: 0;
+}
+
+/* Where a dragged box would land. */
+.anur-map-slot {
+  position: absolute;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  border: 1.5px dashed var(--blue, #3b82f6);
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.anur-map-card {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  width: 280px;
+  max-width: calc(100% - 16px);
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 4px 16px var(--shadow);
+  color: var(--ink);
+  font: 400 13px/1.5 var(--font-ui);
+  cursor: auto;
+  user-select: text;
+}
+
+.anur-map-card img {
+  max-width: 100%;
+}
+
+/* Which branch is shown alone, and the way back. */
+.anur-map-crumb {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: calc(100% - 16px);
+  padding: 3px 4px 3px 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 500 12px/18px var(--font-ui);
+  white-space: nowrap;
+  cursor: auto;
+}
+
+.anur-map-crumb[hidden] {
+  display: none;
+}
+
+.anur-map-crumb span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.anur-map-crumb button {
+  height: auto;
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--canvas);
+  box-shadow: none;
+  color: var(--slate);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The map's keys, along the bottom; the map moves under it. */
+.anur-map-keys {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  justify-content: center;
+  padding: 6px 8px;
+  background: var(--sheet);
+  color: var(--slate);
+  font: 400 11px/16px var(--font-ui);
+  pointer-events: none;
+}
+
+.anur-map-keys span {
+  white-space: nowrap;
+}
+
+.anur-map-keys kbd {
+  padding: 0 4px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.anur-map.dragging .anur-map-acts {
+  display: none;
+}

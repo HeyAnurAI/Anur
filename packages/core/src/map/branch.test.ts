@@ -1,6 +1,6 @@
-import { buildSectionTree } from "@anur/core";
+import { buildSectionTree } from "../sections/tree.ts";
 import { describe, expect, it } from "vitest";
-import { type Edit, branchText, moveUnder, pasteUnder } from "./section-branch.ts";
+import { type Edit, branchText, moveUnder, pasteUnder } from "./branch.ts";
 
 const DOC = `# Plan
 

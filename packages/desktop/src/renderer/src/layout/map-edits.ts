@@ -3,21 +3,19 @@
  * the web map's hidden editor both make them here.
  */
 import {
-  DEEPEST_HEADING,
+  addEdit,
+  branchText,
   buildSectionTree,
-  bulletBlock,
-  bulletEnd,
-  bulletInsertEdit,
-  bulletRemoveEdit,
-  bulletRenameEdit,
-  headingParts,
-  bulletShape,
-  isBullet,
+  deleteEdit,
+  moveEdit,
+  moveUnder,
+  pasteUnder,
+  renameEdit,
+  sameIn,
   type SectionTree,
+  type SiblingPlace,
 } from "@anur/core";
 import type { EditorState, TransactionSpec } from "@codemirror/state";
-import { branchText, moveUnder, pasteUnder } from "./section-branch.ts";
-import { moveSibling, positionAmong, sameIn } from "./section-move.ts";
 
 /** An editor, or a draft of its edits. */
 export type EditTarget = {
@@ -32,8 +30,6 @@ export type Fresh = {
   now: SectionTree;
   at: (index: number) => number | null;
 };
-
-type Place = { before: number | null; after: number | null };
 
 export const GONE = "That box is gone";
 
@@ -54,98 +50,33 @@ export function addBox(
   name: string,
   by?: { sibling: number; before: boolean },
 ): string[] | null {
-  const pi = fresh.at(parent);
-  const p = pi === null ? undefined : fresh.now.sections[pi];
-  if (!p) return null;
-  const { v, now } = fresh;
-  const sibling = p.children.map((c) => now.sections[c]).find(Boolean);
-  const level = sibling ? sibling.level : Math.max(2, p.level + 1);
-  const si = by ? fresh.at(by.sibling) : null;
-  const near = si === null ? undefined : now.sections[si];
-  // Markdown has six heading levels: under a sixth, a heading would land beside it, so a bullet goes under.
-  if (level > DEEPEST_HEADING) {
-    const beside = near && near.parent === pi ? near : undefined;
-    const mark = bulletShape(fresh.text, beside ?? sibling ?? p)?.mark;
-    const edit = bulletInsertEdit(
-      fresh.text,
-      now,
-      p.index,
-      bulletBlock(name, "", mark),
-      beside && {
-        before: by?.before ? beside.index : null,
-        after: by?.before ? null : beside.index,
-      },
-    );
-    if (!edit) return null;
-    v.dispatch({ changes: edit, userEvent: "input.map" });
-    return [...p.path, name];
-  }
-  const heading = `${"#".repeat(level)} ${name}`;
-  // Before a sibling: at its heading, the new one's own blank line after it.
-  if (by?.before && near?.headingRange && near.parent === pi) {
-    const from = near.headingRange.from;
-    v.dispatch({ changes: { from, insert: `${heading}\n\n` }, userEvent: "input.map" });
-    return [...p.path, name];
-  }
-  const at = near && near.parent === pi ? near.subtreeRange.to : p.subtreeRange.to;
-  const before = v.state.doc.sliceString(Math.max(0, at - 2), at);
-  const lead = at === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-  const tail = at < v.state.doc.length ? "\n\n" : "\n";
-  const insert = `${lead}${heading}${tail}`;
-  v.dispatch({ changes: { from: at, insert }, userEvent: "input.map" });
-  return [...p.path, name];
+  const p = fresh.at(parent);
+  if (p === null) return null;
+  const near = by && { sibling: fresh.at(by.sibling), before: by.before };
+  const r = addEdit(fresh.text, fresh.now, p, name, near);
+  if (!r) return null;
+  fresh.v.dispatch({ changes: r.edit, userEvent: "input.map" });
+  return r.path;
 }
 
 /** The heading line changes, or a title is written. The name as written, or null. */
 export function renameBox(fresh: Fresh, index: number, name: string): string | null {
-  const si = fresh.at(index);
-  const s = si === null ? undefined : fresh.now.sections[si];
-  if (!s) return null;
-  const { v } = fresh;
-  const clean = name.replace(/\s+/g, " ").trim();
-  if (!s.headingRange) {
-    // A doc with no title yet: the name becomes its first line.
-    v.dispatch({ changes: { from: 0, insert: `# ${clean}\n\n` }, userEvent: "input.map" });
-  } else {
-    const bullet = bulletRenameEdit(fresh.text, s, clean);
-    if (bullet) {
-      v.dispatch({ changes: bullet, userEvent: "input.map" });
-      return clean;
-    }
-    // Its words only: its level and the marks after them stay.
-    const parts = headingParts(fresh.text, s);
-    if (!parts) return null;
-    v.dispatch({
-      changes: { from: parts.from, to: parts.to, insert: clean },
-      userEvent: "input.map",
-    });
-  }
-  return clean;
+  const i = fresh.at(index);
+  const r = i === null ? null : renameEdit(fresh.text, fresh.now, i, name);
+  if (!r) return null;
+  fresh.v.dispatch({ changes: r.edit, userEvent: "input.map" });
+  return r.name;
 }
 
 /** Its text moves among its siblings. */
-export function moveBox(fresh: Fresh, index: number, place: Place): void {
-  const { v, text, now } = fresh;
+export function moveBox(fresh: Fresh, index: number, place: SiblingPlace): void {
   const i = fresh.at(index);
   const before = place.before === null ? null : fresh.at(place.before);
   const after = place.after === null ? null : fresh.at(place.after);
   if (i === null || (place.before !== null && before === null)) return;
   if (place.after !== null && after === null) return;
-  const parent = now.sections.find((p) => p.children.includes(i));
-  if (!parent) return;
-  const kids = parent.children;
-  // Bullets sit a line apart, never a blank line: one would make every bullet of the list a paragraph.
-  const tight = kids.some((k) => isBullet(now.sections[k] ?? { level: 0 }));
-  const spans = kids.map((k, n) => {
-    const s = now.sections[k];
-    if (!s) return { from: 0, to: 0 };
-    // The last bullet's range runs on to text after the list, which stays where it is.
-    const last = tight && n === kids.length - 1;
-    return { from: s.subtreeRange.from, to: last ? bulletEnd(text, s) : s.subtreeRange.to };
-  });
-  const to = positionAmong(kids, i, { before, after });
-  const edit = moveSibling(text, spans, kids.indexOf(i), to, tight);
-  if (edit) v.dispatch({ changes: edit, userEvent: "input.map" });
+  const edit = moveEdit(fresh.text, fresh.now, i, { before, after });
+  if (edit) fresh.v.dispatch({ changes: edit, userEvent: "input.map" });
 }
 
 /** Under another, with everything under it. Why not, if refused. */
@@ -153,7 +84,7 @@ export function moveBoxUnder(
   fresh: Fresh,
   index: number,
   parent: number,
-  place?: Place,
+  place?: SiblingPlace,
 ): string | null {
   const i = fresh.at(index);
   const p = fresh.at(parent);
@@ -186,15 +117,8 @@ export function pasteBox(fresh: Fresh, parent: number, md: string): string | nul
 /** Its heading, text and everything under it. */
 export function deleteBox(fresh: Fresh, index: number): "deleted" | "failed" {
   const i = fresh.at(index);
-  const s = i === null ? undefined : fresh.now.sections[i];
-  if (!s?.headingRange || i === 0) return "failed";
-  fresh.v.dispatch({
-    // A bullet goes by its own lines: the last one's range runs on to text after the list.
-    changes: bulletRemoveEdit(fresh.text, s) ?? {
-      from: s.headingRange.from,
-      to: s.subtreeRange.to,
-    },
-    userEvent: "delete.map",
-  });
+  const edit = i === null ? null : deleteEdit(fresh.text, fresh.now, i);
+  if (!edit) return "failed";
+  fresh.v.dispatch({ changes: edit, userEvent: "delete.map" });
   return "deleted";
 }

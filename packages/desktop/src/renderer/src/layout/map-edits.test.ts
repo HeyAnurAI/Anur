@@ -86,3 +86,9 @@ describe("the map past the sixth level", () => {
     expect(p.text()).toBe("# T\n\n## A\n\n### B\n");
   });
 });
+
+it("writes a missing title under the doc's properties, not above them", () => {
+  const p = page("---\ntags: a\n---\nIntro\n\n## A\n");
+  expect(renameBox(p.fresh(), 0, "Plan")).toBe("Plan");
+  expect(p.text()).toBe("---\ntags: a\n---\n# Plan\n\nIntro\n\n## A\n");
+});

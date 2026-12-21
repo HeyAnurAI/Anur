@@ -1,8 +1,8 @@
 {
   "name": "@heyanurai/map",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Draw a Markdown note as Anur's mind map: the title in the middle, its headings branching out both sides. Read-only, no framework, for plugins in other apps.",
+  "description": "Draw a Markdown note as Anur's mind map: the title in the middle, its headings branching out both sides. Read-only or editable, no framework, for plugins in other apps.",
   "keywords": [
     "mind-map",
     "markdown",
