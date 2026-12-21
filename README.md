@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/hero.png" alt="A map of a doc called Launch the new pricing. Three tasks under Launch show their status: the FAQ done, Stripe checkout in progress, the beta email not started. The agent has put three annual discount options beside Open questions, and says in the chat that any of them would go against the decision to bill monthly at launch." width="880" />
+  <img src="docs/images/readme/demo.gif" alt="Anur, the real app, sped up. On a map of a doc called Pricing for next year, the person asks on the Model box what pricing models fit; the agent answers in the chat beside it and puts four options on the map as dashed boxes. On the Rollout box they ask for two actions, a Gmail draft and a Linear issue; both land under Rollout, they press Run, the email draft gets a done mark on the map, and the page shows the result written into the Markdown: the announcement email is a Gmail draft, not sent, with a link to open it." width="880" />
 </p>
 
 <p align="center">
