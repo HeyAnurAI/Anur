@@ -74,6 +74,8 @@ flowchart LR
 
 Your files stay the truth: a kept option or a task's status is written into the Markdown, so Obsidian, GitHub and any editor see it too. What you decide is kept beside the files in `.anur/` and given to every run.
 
+Your agent works from the outline and opens only the sections it needs, not the whole folder. On all 500 questions of [LongMemEval](https://arxiv.org/abs/2410.10813), that answered 82.6% against 85.2% for the same model given the whole history, at about a quarter of the token cost: [the write-up](https://heyanur.ai/blog/longmemeval), and [every answer, grade and token count](https://github.com/HeyAnurAI/longmemeval-results). The harness is `evals/longmemeval/`.
+
 ## Features
 
 ### Your Markdown is the map
