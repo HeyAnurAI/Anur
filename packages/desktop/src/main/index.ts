@@ -3,15 +3,10 @@ import { checkHome } from "./check-home.ts";
 // Before anything uses Node's worker threads.
 import { voiceTold } from "../shared/voice-ask.ts";
 import {
-  appleSpeech,
+  defaultEngine,
   engineCalls,
-  firstOf,
-  moonshine,
-  parakeet,
-  phonon,
-  silero,
-  VoiceEngine,
   type EngineStatus,
+  type VoiceEngine,
 } from "@heyanurai/voice/node";
 import { sharedVoiceDir } from "./voice/voice-dir.ts";
 import { INTENT_MODEL } from "../shared/intent-models.ts";
@@ -3782,19 +3777,16 @@ void app.whenReady().then(async () => {
       (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio") === true;
     callback(own && (mic || permission === "fullscreen"));
   });
-  // Which model hears and which speaks is said here, and nowhere else (@heyanurai/voice's parts).
-  voice = new VoiceEngine({
+  // @heyanurai/voice picks the models; Anur says only what it ships and that it hears with Apple's.
+  voice = defaultEngine({
     // One folder for Anur, Anur Dev and Anur Connect, so voice's files are fetched once; a check run's own.
     dir: isCheck
       ? path.join(app.getPath("userData"), "voice")
       : sharedVoiceDir(app.getPath("appData")),
+    runtime: meaningAt.onnx,
     // macOS 26 and later hear the captions with their own model; Moonshine elsewhere (Windows).
-    hear: appleHear
-      ? firstOf([appleSpeech({ program: appleHear }), moonshine({ runtime: meaningAt.onnx })])
-      : moonshine({ runtime: meaningAt.onnx }),
-    hearTurn: parakeet({ runtime: meaningAt.onnx }),
-    speak: phonon(),
-    detect: silero({ runtime: meaningAt.onnx }),
+    ...(appleHear ? { hear: "apple" as const, appleProgram: appleHear } : {}),
+    cloud: false,
     app: isRelease ? "anur" : "anur-dev",
   });
   // Switched on in Settings → Voice; its files come a little after launch if any are missing.

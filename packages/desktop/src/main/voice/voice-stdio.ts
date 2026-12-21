@@ -9,16 +9,7 @@
  */
 import { homedir } from "node:os";
 import path from "node:path";
-import {
-  appleSpeech,
-  firstOf,
-  moonshine,
-  parakeet,
-  phonon,
-  serveStdio,
-  silero,
-  VoiceEngine,
-} from "@heyanurai/voice/node";
+import { defaultEngine, serveStdio } from "@heyanurai/voice/node";
 import { sharedVoiceDir } from "./voice-dir.ts";
 
 const runtime = process.env.ANUR_ONNX ?? "onnxruntime-node";
@@ -27,15 +18,12 @@ const dir =
   process.env.ANUR_VOICE_DIR ??
   sharedVoiceDir(path.join(homedir(), "Library", "Application Support"));
 
-const voice = new VoiceEngine({
+const voice = defaultEngine({
   dir,
+  runtime,
   // As the Mac app: macOS's own hearing for the captions where it can, Moonshine where not.
-  hear: appleHear
-    ? firstOf([appleSpeech({ program: appleHear }), moonshine({ runtime })])
-    : moonshine({ runtime }),
-  hearTurn: parakeet({ runtime }),
-  speak: phonon(),
-  detect: silero({ runtime }),
+  ...(appleHear ? { hear: "apple" as const, appleProgram: appleHear } : {}),
+  cloud: false,
   app: "connect",
 });
 
