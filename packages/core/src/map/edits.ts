@@ -76,8 +76,11 @@ export function renameEdit(
   const s = tree.sections[index];
   if (!s) return null;
   const clean = name.replace(/\s+/g, " ").trim();
-  // A doc with no title yet: the name becomes its first line.
-  if (!s.headingRange) return { edit: { from: 0, to: 0, insert: `# ${clean}\n\n` }, name: clean };
+  if (!s.headingRange) {
+    // A doc with no title yet: the name becomes its first line, under any properties.
+    const from = s.ownRange.from;
+    return { edit: { from, to: from, insert: `# ${clean}\n\n` }, name: clean };
+  }
   const bullet = bulletRenameEdit(text, s, clean);
   if (bullet) return { edit: bullet, name: clean };
   // Its words only: its level and the marks after them stay.
