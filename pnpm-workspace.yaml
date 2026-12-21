@@ -13,4 +13,4 @@ allowBuilds:
 patchedDependencies:
   "@agentclientprotocol/claude-agent-acp@0.117.1": patches/@agentclientprotocol__claude-agent-acp@0.117.1.patch
 minimumReleaseAgeExclude:
-  - "@heyanurai/voice@0.1.0 || 0.2.0"
+  - "@heyanurai/voice@0.1.0 || 0.2.0 || 0.4.0"
