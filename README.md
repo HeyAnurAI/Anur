@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/demo.gif" alt="Anur, today's app, sped up. On a map of a doc called Launch the new pricing, the person asks on the Annual discount? box whether to offer an annual discount. Claude Code puts four options on the map as dashed boxes and says they all keep the doc's decision of monthly billing only at launch. The person keeps one, which becomes a box. Plan on the Launch box puts seven tasks under it; Execute on Write the pricing FAQ writes five questions and answers under the task, and the task gets its done mark. The page shows the FAQ written into the Markdown." width="880" />
+  <img src="docs/images/readme/demo.gif" alt="Anur, today's app, sped up. On a map of a doc called Launch the new pricing, the person asks on the Annual discount? box whether to offer an annual discount. Claude Code puts four options on the map as dashed boxes and says they all keep the doc's decision of monthly billing only at launch. The person keeps one, which becomes a box. Plan on the Launch box puts its tasks under it; Execute on Write the pricing FAQ writes five questions and answers under the task, and the task gets its done mark. The page shows the FAQ written into the Markdown." width="880" />
 </p>
 
 <p align="center">
