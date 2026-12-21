@@ -1,6 +1,6 @@
 {
   "name": "@heyanurai/map",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Draw a Markdown note as Anur's mind map: the title in the middle, its headings branching out both sides. Read-only, no framework, for plugins in other apps.",
   "keywords": [
@@ -45,6 +45,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "happy-dom": "21.0.4",
     "vite": "8.4.4"
   },
   "publishConfig": {
