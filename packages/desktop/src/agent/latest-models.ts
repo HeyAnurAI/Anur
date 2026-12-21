@@ -1,13 +1,22 @@
 /**
- * The model menu keeps only the newest of each family (Opus, Fable, Sonnet,
- * Haiku): a name like "Opus 5.5" is a family and a version, and the highest
- * version of each stays. Names without a version, such as "Default
- * (recommended)", go too. The current pick always stays, so a thread on an
- * older model still shows what it runs on.
+ * The model menu shows every model the agent lists, and hides only what is known
+ * to be clutter: a model with a newer version in its own family ("Opus 5.5" once
+ * there is "Opus 5.6"), and the bare "Default" beside named models. A model Anur has
+ * never heard of shows the day the agent lists it. The current pick always stays,
+ * so a thread on an older model still shows what it runs on.
  */
 type Choice = { value: string; name: string; description: string | null };
 
-const VERSIONED = /^([A-Za-z][A-Za-z ]*?)\s+(\d+(?:\.\d+)*)\b/;
+/** "Opus 5.5", or "GPT 5.6 Terra": a family's words around a version. */
+const VERSIONED = /^([A-Za-z][A-Za-z ]*?)\s+(\d+(?:\.\d+)*)(?![\w.])(.*)$/;
+
+/** A name's family and version; what's in brackets, as "(1M context)", is neither. */
+function versioned(name: string) {
+  const m = VERSIONED.exec(name.replace(/\([^)]*\)/g, " ").trim());
+  if (!m?.[1] || !m[2]) return null;
+  const family = `${m[1]} ${m[3] ?? ""}`.toLowerCase().replace(/\s+/g, " ").trim();
+  return { family, version: m[2] };
+}
 
 const newer = (a: string, b: string) => {
   const x = a.split(".").map(Number);
@@ -19,19 +28,19 @@ const newer = (a: string, b: string) => {
   return false;
 };
 
-export function latestModels(choices: readonly Choice[], current: string): Choice[] {
-  const best = new Map<string, { version: string; value: string }>();
+export function hideOlder(choices: readonly Choice[], current: string): Choice[] {
+  const best = new Map<string, string>();
   for (const c of choices) {
-    const m = VERSIONED.exec(c.name);
-    if (!m?.[1] || !m[2]) continue;
-    const family = m[1].toLowerCase();
-    const now = best.get(family);
-    if (!now || newer(m[2], now.version)) best.set(family, { version: m[2], value: c.value });
+    const v = versioned(c.name);
+    if (v && newer(v.version, best.get(v.family) ?? "0")) best.set(v.family, v.version);
   }
-  const keep = new Set([...best.values()].map((b) => b.value));
-  // Nothing recognisable: leave the menu as the agent sent it.
-  if (keep.size === 0) return [...choices];
-  return choices.filter((c) => keep.has(c.value) || c.value === current);
+  // Nothing named with a version: "Default" may be all there is to pick.
+  if (best.size === 0) return [...choices];
+  return choices.filter((c) => {
+    if (c.value === current) return true;
+    const v = versioned(c.name);
+    return v ? !newer(best.get(v.family) ?? "0", v.version) : !/^default\b/i.test(c.name);
+  });
 }
 
 /** "5.5", "5", or one letter and a version, as MiniMax's "m2.5". */

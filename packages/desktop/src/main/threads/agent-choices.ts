@@ -17,6 +17,38 @@ export function replacesKnown(known: readonly SessionOption[], next: readonly Se
   return next.length > 0 && !(lone(next) && known.length > 0 && !lone(known));
 }
 
+/** Whether an agent's model menu changed, as when it was updated and lists a new model. */
+export function modelsChanged(known: readonly SessionOption[], next: readonly SessionOption[]) {
+  const menu = (options: readonly SessionOption[]) =>
+    JSON.stringify(options.find((o) => o.id === "model")?.choices.map((c) => [c.value, c.name]));
+  return known.length > 0 && next.length > 0 && menu(known) !== menu(next);
+}
+
+const FRESH_MS = 60 * 60_000;
+const LONE_MS = 20_000;
+
+/**
+ * When to ask an agent for its choices again: once a launch, then hourly, since an agent
+ * updates itself while Anur stays open. Sooner while only a lone model is known.
+ */
+export class ChoicesDue {
+  private readonly asked = new Map<AgentId, number>();
+
+  /** True when it's time, counting this ask as made. */
+  take(agent: AgentId, known: readonly SessionOption[], now = Date.now()): boolean {
+    const at = this.asked.get(agent);
+    const every = known.length > 0 && lone(known) ? LONE_MS : FRESH_MS;
+    if (at !== undefined && now - at <= every) return false;
+    this.asked.set(agent, now);
+    return true;
+  }
+
+  /** None could be read, as when signed out: the next call asks again. */
+  failed(agent: AgentId): void {
+    this.asked.delete(agent);
+  }
+}
+
 /**
  * Each agent's mode and model choices, as its last session reported them,
  * kept in app support: a new thread shows them before its first message,
