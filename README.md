@@ -159,6 +159,8 @@ Using another agent? [Ask for it](https://github.com/HeyAnurAI/Anur/issues), or 
 
 ## MCP server
 
+[![Anur MCP server on Glama](https://glama.ai/mcp/servers/HeyAnurAI/Anur/badges/score.svg)](https://glama.ai/mcp/servers/HeyAnurAI/Anur) [![Anur on the MCP registry](https://img.shields.io/badge/MCP%20registry-io.github.HeyAnurAI%2Fanur-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.HeyAnurAI/anur)
+
 Anur gives your agent an MCP server, `anur`, so it can work on your maps from its own terminal: read and search the docs in the folder you're in, change a section, mark a task's status, open a doc as a map in Anur, and keep what you decided so every later run is told.
 
 **It needs Anur installed** ([Install](#install) above). The server ships inside the app, not as an npm or Python package: it runs on Anur's own binary.
