@@ -293,6 +293,16 @@ export {
   mindLayout,
   type MapNode,
   type Placed,
+  BRANCH_COLORS,
+  tintsOf,
+  tintStyle,
+  FOLD_AT,
+  FOLD_OUT,
+  LINE_W,
+  curveY,
+  lineAt,
+  sideways,
+  type Shape,
 } from "./map/index.ts";
 export {
   cleanAddress,

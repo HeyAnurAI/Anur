@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>@heyanurai/map</title>
+
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      #map {
+        height: 100vh;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script type="module">
+      import "../dist/map.css";
+      import { drawMap } from "../src/index.ts";
+      const note = `# Launch plan
+
+## Goals
+
+Ship the Obsidian plugin.
+
+### Faster installs
+
+### One map everywhere
+
+## Risks
+
+### Store review takes weeks
+
+## Open questions
+
+### Which stores first?
+
+### Free or paid?
+
+## Team
+`;
+      const out = document.querySelector("#map");
+      window.map = drawMap(out, note, {
+        fileName: "Launch plan.md",
+        onBox: (b) => (document.title = "clicked " + b.name),
+        boxActions: () => [{ label: "Ask on this in Anur", run: () => (document.title = "ask") }],
+      });
+    </script>
+  </body>
+</html>

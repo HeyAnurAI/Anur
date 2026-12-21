@@ -11,6 +11,7 @@ import path from "node:path";
 const PROJECTS = [
   ".",
   "packages/core",
+  "packages/map",
   "packages/system",
   "packages/services",
   "packages/desktop",
