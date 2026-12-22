@@ -4,8 +4,7 @@
  * agent can take a thread over, rebuilt from its bundle and chat.
  *
  * An agent runs threads only once it passes its own thread check (Context,
- * "Which agents can run threads"): Codex waits for an ACP adapter that runs
- * its hooks, Gemini CLI for its hooks to run over ACP.
+ * "Which agents can run threads"): Gemini CLI waits for its hooks to run over ACP.
  */
 
 export const AGENT_IDS = [
@@ -151,16 +150,18 @@ export const AGENTS = {
   },
   codex: {
     name: "Codex",
-    listed: "soon",
-    why: "Not yet: its ACP adapter is too old to run its hooks, so Anur can't keep other threads out.",
+    listed: "available",
+    why: null,
     install: null,
+    // Its hook changes a call only while allowing it, so a working copy can't be left to ask.
+    copiesNeverAsk: true,
     decisions: {
       everywhere: {
         home: { env: "CODEX_HOME", under: "home", dir: ".codex" },
         file: "AGENTS.md",
         kind: "block",
       },
-      tools: { none: "It can't be switched on yet, so Anur installs nothing into it." },
+      tools: "installed",
     },
   },
   "gemini-cli": {
@@ -222,6 +223,12 @@ export const COPILOT_MIN = "1.0.122";
 
 /** OpenCode's minimum: its plugin hook over ACP was spiked on 1.19.6 (2026-12-08). */
 export const OPENCODE_MIN = "1.19.6";
+
+/**
+ * Codex's minimum: its hooks in its start-up flags, trusted there, were spiked on
+ * 0.174.0 through codex-acp 2.16.1 (2026-12-22).
+ */
+export const CODEX_MIN = "0.174.0";
 
 /** Whether an agent's threads always run in its auto mode. */
 export const autoOnly = (id: AgentId): boolean =>

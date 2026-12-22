@@ -22,4 +22,24 @@ describe("whether edits land as they come", () => {
     expect(editsLand(mode("plan"))).toBe(false);
     expect(editsLand(undefined)).toBe(false);
   });
+
+  it("follows Codex's modes, which have no plan among them: only read-only asks first", () => {
+    const codex = (current: string) => [
+      { id: "model", name: "Model", current: "gpt-5.4", choices: [] },
+      {
+        id: "mode",
+        name: "Mode",
+        current,
+        choices: ["read-only", "workspace-write", "agent", "agent-full-access"].map((value) => ({
+          value,
+          name: value,
+          description: null,
+        })),
+      },
+    ];
+    expect(editsLand(codex("workspace-write"))).toBe(true);
+    expect(editsLand(codex("agent"))).toBe(true);
+    expect(editsLand(codex("agent-full-access"))).toBe(true);
+    expect(editsLand(codex("read-only"))).toBe(false);
+  });
 });

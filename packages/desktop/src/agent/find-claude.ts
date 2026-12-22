@@ -267,3 +267,27 @@ export async function findOpencode(
 
 /** "1.19.6" → "1.19.6". */
 export const opencodeVersion = claudeVersion;
+
+/** Where `codex` is, or null when it isn't installed. Never on Windows: not tried there yet. */
+export async function findCodex(
+  pathEnv: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<string | null> {
+  if (platform === "win32") return null;
+  const forced = process.env.ANUR_CODEX_CLI;
+  if (forced) return (await executable(forced)) ? forced : null;
+  const candidates = [
+    ...pathEnv
+      .split(path.delimiter)
+      .filter(Boolean)
+      .map((d) => path.join(d, "codex")),
+    path.join(os.homedir(), ".local", "bin", "codex"),
+    "/opt/homebrew/bin/codex",
+    "/usr/local/bin/codex",
+  ];
+  for (const c of candidates) if (await executable(c)) return c;
+  return null;
+}
+
+/** "codex-cli 0.174.0" → "0.174.0". */
+export const codexVersion = claudeVersion;

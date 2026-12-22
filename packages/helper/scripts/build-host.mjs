@@ -8,7 +8,15 @@
  *   import { buildHost } from "./build-host.mjs"; buildHost(dir)
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 import { buildAppleHear } from "../../desktop/scripts/apple-hear.mjs";
 
@@ -72,6 +80,11 @@ export function buildHost(dir) {
     "--outfile",
     path.join(dir, "acp-adapter.js"),
   ]);
+  // Codex's ACP adapter is one file already: carried as it is, as the Mac app carries it.
+  copyFileSync(
+    path.join(desktop, "node_modules/@agentclientprotocol/codex-acp/dist/index.js"),
+    path.join(dir, "codex-acp-adapter.js"),
+  );
   bun(["src/agent/hook.ts", "--target=bun", "--outfile", path.join(dir, "hook.js")]);
   // Anur's tools for a folder's chats, as the Mac app gives its agents (mcp-server.ts).
   bun(["src/agent/mcp-server.ts", "--target=bun", "--outfile", path.join(dir, "mcp-server.js")]);

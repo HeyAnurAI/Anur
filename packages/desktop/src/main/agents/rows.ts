@@ -1,8 +1,17 @@
-import { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../agent/adapters.ts";
+import {
+  atLeast,
+  CODEX_MIN,
+  COPILOT_MIN,
+  GROK_MIN,
+  KIRO_MIN,
+  OPENCODE_MIN,
+} from "../../agent/adapters.ts";
 import {
   type ClaudeLook,
   claudeVersion,
+  codexVersion,
   copilotVersion,
+  findCodex,
   findCopilot,
   findGrok,
   findKiro,
@@ -13,7 +22,13 @@ import {
   loginPath,
   lookForClaude,
 } from "../../agent/find-claude.ts";
-import { AGENT_IDS, AGENTS, CLAUDE_POWERSHELL_INSTALL, type AgentId } from "../../shared/agents.ts";
+import {
+  AGENT_IDS,
+  AGENTS,
+  CLAUDE_POWERSHELL_INSTALL,
+  type AgentId,
+  type Listed,
+} from "../../shared/agents.ts";
 import type { AgentRow } from "../../shared/ipc-contract.ts";
 
 /**
@@ -74,6 +89,20 @@ export async function agentRows(
         };
       return { ...base, ready: true, version, fix: null };
     }
+    if (id === "codex") {
+      const codex = await findCodex(pathEnv);
+      const version = codex ? await codexVersion(codex) : null;
+      if (!codex)
+        return { ...base, ready: false, version, fix: "Install Codex, then run codex login" };
+      if (!version || !atLeast(version, CODEX_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs Codex ${CODEX_MIN} or later. Run codex update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
     if (id === "grok") {
       const grok = await findGrok(pathEnv);
       const version = grok ? await grokVersion(grok) : null;
@@ -126,7 +155,7 @@ export const claudeInstallLine = (platform: NodeJS.Platform = process.platform) 
   platform === "win32" ? CLAUDE_POWERSHELL_INSTALL : null;
 
 /** Agents listed as coming (shared/agents.ts says which). */
-const SOON = AGENT_IDS.filter((id) => AGENTS[id].listed === "soon");
+const SOON = AGENT_IDS.filter((id) => (AGENTS[id].listed as Listed) === "soon");
 
 /** How long what was found of each agent is kept: each look runs every agent's --version. */
 const FOUND_MS = 30_000;

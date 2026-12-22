@@ -62,6 +62,8 @@ type Connected = {
   deletes: boolean;
   /** Whether the agent reaches an MCP server by URL (34.10). */
   httpMcp: boolean;
+  /** The models its own list offers, for an agent whose choices can carry one it no longer runs (Codex). */
+  models: readonly string[] | null;
 };
 
 type ConnectionState =
@@ -134,6 +136,8 @@ export class AgentHost {
   private readonly warming = new Set<string>();
   /** Each session's hook log, to match its tool calls against. */
   private readonly hookLogs = new Map<string, string>();
+  /** Calls under way that their agent's hook sees first, for an agent that says which (`hooked`). */
+  private readonly hookedCalls = new Set<string>();
   /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot, OpenCode). */
   private readonly copiesOf = new Map<string, { dir: string; never: boolean }>();
   /** Each Kiro session's MCP servers and their state, as Kiro last reported them. */
@@ -324,6 +328,24 @@ export class AgentHost {
         ...(adapter.clientMeta ? { _meta: adapter.clientMeta } : {}),
       },
     });
+    // An agent whose guard it must take up itself, as Codex its hooks: asked now, before any session.
+    const ready = adapter.ready
+      ? await adapter
+          .ready((method, params) => conn.agent.request(method, params as Record<string, unknown>))
+          .catch((e: unknown) => ({
+            fail: `Anur's hook couldn't be checked: ${e instanceof Error ? e.message : String(e)}`,
+          }))
+      : null;
+    if (ready) {
+      child.kill();
+      return ready === "again" ? this.start(agent) : this.fail(agent, ready.fail);
+    }
+    // Asked once: a failure only means its choices are shown as it gives them.
+    const models = adapter.models
+      ? await adapter
+          .models((method, params) => conn.agent.request(method, params as Record<string, unknown>))
+          .catch(() => null)
+      : null;
     const signIns = (init.authMethods ?? []).flatMap((m) => {
       const raw = m as {
         id?: unknown;
@@ -358,6 +380,7 @@ export class AgentHost {
       signIns,
       deletes,
       httpMcp,
+      models,
     });
     this.send({ type: "status", id: agent, connected: true, reason: null, agent: versions });
     return true;
@@ -515,6 +538,7 @@ export class AgentHost {
           sessionId: spec.resume,
           cwd: spec.cwd,
           mcpServers: mcpOf(spec),
+          ...adapter.sessionParams?.(spec.guard),
           _meta: meta,
         });
       } catch {
@@ -539,6 +563,7 @@ export class AgentHost {
       .request(acp.methods.agent.session.new, {
         cwd: spec.cwd,
         mcpServers: mcpOf(spec),
+        ...adapter.sessionParams?.(spec.guard),
         _meta: meta,
       })
       .catch((e: unknown) => {
@@ -590,7 +615,8 @@ export class AgentHost {
     // Kiro opens with a lone "Auto" and lists its models a moment later, often while its
     // MCP servers were still connecting above: that list is the newer word, not the "Auto".
     let raw = newestChoices(options, this.said.get(sessionId));
-    let current = optionsOf(raw);
+    raw = await this.offModel(conn, spec.agent, sessionId, raw);
+    let current = this.choices(spec.agent, raw);
     for (const [id, value] of this.chosen.get(spec.thread) ?? []) {
       // Only a choice this agent offers: a chat moved from Claude Code to Kiro keeps none of Claude's.
       if (!offers(raw, id, value)) continue;
@@ -599,11 +625,38 @@ export class AgentHost {
         .catch(() => null);
       if (res) {
         raw = res.configOptions;
-        current = optionsOf(raw);
+        current = this.choices(spec.agent, raw);
       }
     }
     this.lastOptions.set(spec.thread, current);
     this.send({ type: "options", thread: spec.thread, options: current });
+  }
+
+  /** An agent's choices as the pickers show them: only the models its own list offers. */
+  private choices(agent: AgentId, raw: unknown): SessionOption[] {
+    return optionsOf(offeredOnly(raw, this.connected(agent)?.models ?? null));
+  }
+
+  /**
+   * A session opened on a model its agent no longer offers, as Codex opens on the one
+   * the person's config names, is moved to the first it does: its turns would fail.
+   */
+  private async offModel(
+    conn: acp.ClientConnection,
+    agent: AgentId,
+    sessionId: string,
+    raw: unknown,
+  ): Promise<unknown> {
+    const move = staleModel(raw, this.connected(agent)?.models ?? null);
+    if (!move) return raw;
+    const res = await conn.agent
+      .request(acp.methods.agent.session.setConfigOption, {
+        sessionId,
+        configId: move.id,
+        value: move.value,
+      })
+      .catch(() => null);
+    return res ? res.configOptions : raw;
   }
 
   /**
@@ -644,6 +697,7 @@ export class AgentHost {
       if (provisional(options))
         options =
           (await Promise.race([update, new Promise((r) => setTimeout(r, 8000))])) ?? options;
+      options = await this.offModel(c.conn, agent, s.sessionId, options);
       // Kiro offers effort only once a model other than auto is set: set the picks, read what follows.
       for (const { id, value } of picks) {
         if (!offers(options, id, value)) continue;
@@ -656,7 +710,7 @@ export class AgentHost {
           .catch(() => null);
         if (res) options = res.configOptions;
       }
-      answer(optionsOf(options));
+      answer(this.choices(agent, options));
     } catch {
       // Signed out, say: the choices come with the next ask, or the thread's first session.
       answer([]);
@@ -852,8 +906,9 @@ export class AgentHost {
       })
       .catch(() => null);
     if (res) {
-      this.lastOptions.set(thread, optionsOf(res.configOptions));
-      this.send({ type: "options", thread, options: optionsOf(res.configOptions) });
+      const options = this.choices(live.agent, res.configOptions);
+      this.lastOptions.set(thread, options);
+      this.send({ type: "options", thread, options });
     }
   }
 
@@ -988,7 +1043,7 @@ export class AgentHost {
       if (!this.running.has(params.sessionId))
         for (const [thread, live] of this.sessions)
           if (live.id === params.sessionId && live.agent === agent) {
-            const options = optionsOf(u.configOptions);
+            const options = this.choices(agent, u.configOptions);
             this.lastOptions.set(thread, options);
             this.send({ type: "options", thread, options });
           }
@@ -1014,6 +1069,9 @@ export class AgentHost {
     const t = this.running.get(params.sessionId);
     if (!t) return;
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
+      // An adapter's own notice, such as Codex's of a call the hook refused, isn't the agent's reply.
+      const id = (u as { messageId?: unknown }).messageId;
+      if (this.env.adapters[agent]?.ownNotice?.(u.content.text, id)) return;
       this.send({ type: "text", ...t, text: u.content.text });
     } else if (u.sessionUpdate === "tool_call_update" && partialOf(u) !== null) {
       const partial = partialOf(u) ?? "";
@@ -1034,7 +1092,13 @@ export class AgentHost {
         ...t,
         toolUse: u.toolCallId,
         title: u.title
-          ? (mcpName(u) ?? this.env.adapters[agent]?.toolTitle?.(u.title, u.rawInput) ?? u.title)
+          ? (mcpName(u) ??
+            this.env.adapters[agent]?.toolTitle?.(
+              u.title,
+              u.rawInput,
+              u.locations?.map((l) => l.path),
+            ) ??
+            u.title)
           : "",
         kind: u.kind ?? null,
         status: u.status ?? "pending",
@@ -1044,12 +1108,23 @@ export class AgentHost {
             ?.toolName as string | undefined) ?? null,
         output: u.rawOutput ?? null,
       });
-      if (u.status === "completed") void this.matchCall(agent, params.sessionId, t, u.toolCallId);
+      // An agent with tools no hook sees says which calls must have passed it (Codex).
+      const names = this.env.adapters[agent];
+      if (names?.hooked?.(u)) this.hookedCalls.add(u.toolCallId);
+      const ended = u.status === "completed" || u.status === "failed";
+      const must = !names?.hooked || this.hookedCalls.has(u.toolCallId);
+      if (ended) this.hookedCalls.delete(u.toolCallId);
+      if (u.status === "completed" && must)
+        void this.matchCall(agent, params.sessionId, t, u.toolCallId);
       // An adapter that reports a compaction as a tool call instead, as Claude's does without the capability.
       if (u.status === "completed" && u.title === "Compact conversation")
         this.send({ type: "compacted", ...t });
     } else if (u.sessionUpdate === "config_option_update") {
-      this.send({ type: "options", thread: t.thread, options: optionsOf(u.configOptions) });
+      this.send({
+        type: "options",
+        thread: t.thread,
+        options: this.choices(agent, u.configOptions),
+      });
     } else if ((u.sessionUpdate as string) === "usage_update") {
       // How full the session's context is, and the model's window (4.9).
       const { used, size } = u as unknown as { used?: unknown; size?: unknown };
@@ -1356,6 +1431,37 @@ export function compactionReport(
     });
   if (done && now) messages.push({ type: "compacted", ...now });
   return { messages, idle: done && !now };
+}
+
+/** An agent's choices with only the models its own list offers; unchanged when it gave no list. */
+export function offeredOnly(raw: unknown, models: readonly string[] | null): unknown {
+  if (!models?.length || !Array.isArray(raw)) return raw;
+  return (raw as Record<string, unknown>[]).map((o) =>
+    o.category === "model" && Array.isArray(o.options)
+      ? {
+          ...o,
+          options: (o.options as { value?: unknown }[]).filter(
+            (c) => typeof c.value === "string" && models.includes(c.value),
+          ),
+        }
+      : o,
+  );
+}
+
+/** The model to move a session to, when it's on one its agent's own list doesn't offer. */
+export function staleModel(
+  raw: unknown,
+  models: readonly string[] | null,
+): { id: string; value: string } | null {
+  const first = models?.[0];
+  if (!first || !Array.isArray(raw)) return null;
+  const model = (raw as Record<string, unknown>[]).find((o) => o.category === "model");
+  return model &&
+    typeof model.id === "string" &&
+    typeof model.currentValue === "string" &&
+    !models.includes(model.currentValue)
+    ? { id: model.id, value: first }
+    : null;
 }
 
 export function optionsOf(raw: unknown): SessionOption[] {

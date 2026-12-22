@@ -7,6 +7,7 @@
   "license": "Apache-2.0",
   "devDependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.117.1",
+    "@agentclientprotocol/codex-acp": "2.16.1",
     "@agentclientprotocol/sdk": "2.15.0",
     "@anur/core": "workspace:*",
     "@anur/services": "workspace:*",

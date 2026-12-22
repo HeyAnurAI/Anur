@@ -408,6 +408,9 @@ export class Session {
     /** The agent to run it on; the default agent when left out. */
     agent?: string,
   ): Promise<string> {
+    // A model for this run's threads, for an agent whose own default the account can't run:
+    // ANUR_EVAL_MODEL=<its id>.
+    const model = process.env.ANUR_EVAL_MODEL;
     const at = await this.sectionRef(heading);
     const r = await this.win.evaluate(
       (a) =>
@@ -425,6 +428,7 @@ export class Session {
         message,
         files,
         ...(agent ? { agent } : {}),
+        ...(model ? { options: [{ id: "model", value: model }] } : {}),
       },
     );
     if (r.kind !== "started" || !r.thread) throw new Error(`thread:start ${r.kind}`);

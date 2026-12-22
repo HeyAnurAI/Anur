@@ -8,9 +8,23 @@ import type { SessionOption } from "./ipc-contract.ts";
  * always the person's to pick, whatever the mode.
  */
 // OpenCode's "build" edits without asking, as its plan mode doesn't edit (2026-12-08).
-const LANDS = new Set(["auto", "acceptEdits", "bypassPermissions", "dontAsk", "build"]);
+// Codex's "workspace-write", "agent" and "agent-full-access" edit the folder without
+// asking; its "read-only" asks first (2026-12-22).
+const LANDS = new Set([
+  "auto",
+  "acceptEdits",
+  "bypassPermissions",
+  "dontAsk",
+  "build",
+  "workspace-write",
+  "agent",
+  "agent-full-access",
+]);
 
 export function editsLand(options: readonly SessionOption[] | undefined): boolean {
-  const mode = options?.find((o) => o.choices.some((c) => c.value === "plan"));
+  const mode =
+    options?.find((o) => o.choices.some((c) => c.value === "plan")) ??
+    // Codex's modes have no plan among them: its plan is a separate switch.
+    options?.find((o) => o.choices.some((c) => c.value === "agent-full-access"));
   return !!mode && LANDS.has(mode.current);
 }
