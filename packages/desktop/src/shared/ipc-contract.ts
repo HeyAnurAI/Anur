@@ -3051,6 +3051,8 @@ export const ipcEvents = {
   "people:changed": z.object({}),
   /** An agent was switched on or off, in any window. */
   "agents:changed": z.object({}),
+  /** A plugin was installed, updated or removed, in any window: ask `market:list` again. */
+  "plugins:changed": z.object({}),
   /** The open doc changed outside Anur: its new text, or that it is gone or no longer readable. */
   "doc:changed": z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("changed"), path: z.string(), text: z.string(), hash: z.string() }),

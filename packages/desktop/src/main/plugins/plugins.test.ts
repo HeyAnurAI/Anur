@@ -109,6 +109,7 @@ function plugins(
   const statuses: (string | null)[] = [];
   const secrets = new Map<string, string | null>();
   const trackersChanged: string[] = [];
+  const installs = { changed: 0 };
   const p = new Plugins({
     secret: (plugin) => ({
       get: () => Promise.resolve(secrets.get(plugin) ?? null),
@@ -119,6 +120,9 @@ function plugins(
     }),
     openExternal: () => Promise.resolve(),
     trackersChanged: (folder) => trackersChanged.push(folder),
+    installedChanged: () => {
+      installs.changed++;
+    },
     dir: opts.dir ?? temp("anur-plugins-home-"),
     ...(opts.platform ? { platform: opts.platform } : {}),
     openFolders: () => [],
@@ -130,7 +134,7 @@ function plugins(
     feed: feed.feed,
     key: feed.key,
   });
-  return { p, said, statuses, secrets, trackersChanged };
+  return { p, said, statuses, secrets, trackersChanged, installs };
 }
 
 describe("a folder's plugins live in the folder", () => {
@@ -191,6 +195,16 @@ describe("a folder's plugins live in the folder", () => {
     writeFileSync(path.join(folder, ".anur/plugins/enabled.json"), '{"on":[]}\n');
     await p.reloadFolder(folder);
     expect(statuses.at(-1)).toBe(null);
+  });
+
+  it("says when a plugin is installed or removed, so open windows list it at once", async () => {
+    const { p, installs } = plugins(feedWithEcho());
+    await p.install("echo", null);
+    expect(installs.changed).toBe(1);
+    await p.uninstall("echo");
+    expect(installs.changed).toBe(2);
+    await expect(p.install("nothing", null)).rejects.toThrow();
+    expect(installs.changed).toBe(2);
   });
 
   it("turns Git on for a GitHub folder nobody chose plugins for, and only then", async () => {
