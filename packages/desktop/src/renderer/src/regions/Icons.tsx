@@ -54,6 +54,17 @@ export const SystemIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A robot's head, for the agents (Lucide's bot, drawn on 24 and scaled to 16). */
+export const AgentsIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <g transform="scale(0.6667)" strokeWidth="2.1">
+      <path d="M12 8V4H8" />
+      <rect x="4" y="8" width="16" height="12" rx="2" />
+      <path d="M2 14h2M20 14h2M15 13v2M9 13v2" />
+    </g>
+  </Svg>
+);
+
 /** A bug, for reporting one (Lucide's, drawn on 24 and scaled to 16). */
 export const BugIcon = (p: IconProps) => (
   <Svg {...p}>
