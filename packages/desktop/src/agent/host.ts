@@ -1034,7 +1034,7 @@ export class AgentHost {
         ...t,
         toolUse: u.toolCallId,
         title: u.title
-          ? (this.env.adapters[agent]?.toolTitle?.(u.title, u.rawInput) ?? u.title)
+          ? (mcpName(u) ?? this.env.adapters[agent]?.toolTitle?.(u.title, u.rawInput) ?? u.title)
           : "",
         kind: u.kind ?? null,
         status: u.status ?? "pending",
@@ -1109,9 +1109,7 @@ export class AgentHost {
     if (!t) return Promise.resolve({ outcome: { outcome: "cancelled" } });
     // Anur's own tools are the thread talking to Anur, never something to ask
     // the person about, in any mode (plan mode asks for every MCP tool).
-    // Claude Code names them "mcp__anur__…", Kiro "@anur/…", Grok "anur__…".
-    const title = params.toolCall.title ?? "";
-    const own = ["mcp__anur__", "@anur/", "anur__"].some((p) => title.startsWith(p));
+    const own = isOwnTool(params.toolCall);
     const allow =
       params.options.find((o) => o.kind === "allow_once") ??
       params.options.find((o) => o.kind.startsWith("allow"));
@@ -1147,6 +1145,30 @@ export class AgentHost {
 }
 
 class ResumeFailed extends Error {}
+
+type Named = { title?: string | null; _meta?: Record<string, unknown> | null };
+
+/** An MCP tool's own name ("mcp__anur__anur_report_run"), which Claude's adapter sends beside a title written for people. */
+export function mcpName(call: Named): string | null {
+  const name = (call._meta as { claudeCode?: { toolName?: unknown } } | null | undefined)
+    ?.claudeCode?.toolName;
+  return typeof name === "string" && name.startsWith("mcp__") ? name : null;
+}
+
+/**
+ * Whether a call is to one of Anur's own tools. By its name where the agent sends one, else by
+ * its title: Kiro's "@anur/…", Grok's "anur__…", and Claude's "anur: …" whole, since a shell
+ * command's title is the command, and one may start with those words.
+ */
+export function isOwnTool(call: Named): boolean {
+  const name = mcpName(call);
+  if (name) return name.startsWith("mcp__anur__");
+  const title = call.title ?? "";
+  return (
+    ["mcp__anur__", "@anur/", "anur__"].some((p) => title.startsWith(p)) ||
+    /^anur: \w+$/.test(title)
+  );
+}
 
 /** The files a tool call names: its locations, a file field of its input, or a patch's files. */
 export function touched(call: {
