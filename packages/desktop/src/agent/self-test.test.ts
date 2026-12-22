@@ -19,6 +19,10 @@ describe("the thread check's self-test", HOOK_RUNS, () => {
     expect(selfTest(process.execPath, {}, hook, "copilot")).toBeNull();
   });
 
+  it("passes the real hook program in Codex's form", () => {
+    expect(selfTest(process.execPath, {}, hook, "codex")).toBeNull();
+  });
+
   it("passes the real hook program in OpenCode's form", () => {
     expect(selfTest(process.execPath, {}, hook, "opencode")).toBeNull();
   });
@@ -38,6 +42,9 @@ describe("the thread check's self-test", HOOK_RUNS, () => {
     expect(selfTest(process.execPath, {}, lax)).toBe("the hook allowed a read of another thread");
     expect(selfTest(process.execPath, {}, lax, "copilot")).toBe(
       "the hook allowed a Copilot session Anur doesn't know",
+    );
+    expect(selfTest(process.execPath, {}, lax, "codex")).toBe(
+      "the hook allowed a Codex session Anur doesn't know",
     );
     expect(selfTest(process.execPath, {}, lax, "kiro")).toBe(
       "the hook allowed a Kiro session Anur doesn't know",

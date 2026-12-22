@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
@@ -34,6 +34,29 @@ function excalidrawFonts() {
       for (const f of EXCALIDRAW_FONTS)
         if (existsSync(path.join(from, f)))
           cpSync(path.join(from, f), path.join(to, f), { recursive: true });
+    },
+  };
+}
+
+/**
+ * Codex's ACP adapter, carried in out/ beside Claude Code's. It is one file
+ * already, with a `require` of its own that the build's would clash with, so it
+ * goes in as it is. It runs the person's own Codex, never one of its own.
+ */
+function codexAcpAdapter() {
+  return {
+    name: "anur-codex-acp-adapter",
+    generateBundle(this: { emitFile(file: Record<string, unknown>): string }) {
+      this.emitFile({
+        type: "asset",
+        fileName: "codex-acp-adapter.js",
+        source: readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
+          ),
+        ),
+      });
     },
   };
 }
@@ -78,7 +101,7 @@ export default defineConfig({
   // The agent host, the index and meaning processes and the hook are entries of their own:
   // the host, the index and meaning run in a utilityProcess, and the hook is run by Claude Code with Electron as Node.
   main: {
-    plugins: [meaningModel()],
+    plugins: [meaningModel(), codexAcpAdapter()],
     define: { __ANUR_BUILD__: JSON.stringify(builtFrom()) },
     build: {
       minify: true,

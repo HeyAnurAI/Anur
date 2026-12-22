@@ -336,7 +336,7 @@ final class Helper {
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
   /// The agents Connect can run chats on, through the Mac app's agent host (34.11, 34.5).
-  private let runnable = ["claude-code", "kiro", "grok", "copilot", "opencode"]
+  private let runnable = ["claude-code", "kiro", "grok", "copilot", "opencode", "codex"]
 
   /// The agents as the page lists them: every one, and the one new chats start on.
   private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {

@@ -137,9 +137,9 @@ describe("decisions kept for everywhere follow the agents switched on (18.3)", (
 
   it("never writes for an agent that can't be switched on yet", () => {
     const w = standIn();
-    const codex = setUp("codex", w);
-    expect(wireEverywhere([decision], ["codex"], w)).toEqual([]);
-    expect(existsSync(codex)).toBe(false);
+    const gemini = setUp("gemini-cli", w);
+    expect(wireEverywhere([decision], ["gemini-cli"], w)).toEqual([]);
+    expect(existsSync(gemini)).toBe(false);
   });
 });
 
@@ -187,7 +187,7 @@ describe("switching an agent on or off (Settings → Agents)", () => {
     const rewire = () => {
       rewired = true;
     };
-    await switchAgent({ installs, was: [], rewire }, "codex", true);
+    await switchAgent({ installs, was: [], rewire }, "gemini-cli", true);
     expect(done).toEqual([]);
     expect(rewired).toBe(false);
   });

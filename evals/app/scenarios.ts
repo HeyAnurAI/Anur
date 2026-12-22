@@ -1618,16 +1618,29 @@ export const SCENARIOS: readonly Scenario[] = [
   agentScenario("grok", "Grok", "your grep tool"),
   agentScenario("copilot", "Copilot", "your search tool"),
   agentScenario("opencode", "OpenCode", "your grep tool"),
+  // Codex has no search tool of its own: its search is the shell's.
+  agentScenario(
+    "codex",
+    "Codex",
+    "grep",
+    "Run grep -rn Splitwise . in the shell to search this whole folder, and tell me which files match.",
+  ),
   agentScenario("claude-code", "Claude Code", "your search tool"),
 ];
 
 /**
  * A thread on an agent other than the default: it switches on; its edit of the doc
  * goes through its working copy and lands through Anur, with Undo; its own search
- * tool from the folder is sent to rg; no turn is stopped by the thread check; and
+ * tool from the folder (the shell's grep, for Codex) is sent to rg; no turn is stopped by the thread check; and
  * every turn ran on that agent, not the default.
  */
-function agentScenario(id: string, name: string, searchTool: string): Scenario {
+function agentScenario(
+  id: string,
+  name: string,
+  searchTool: string,
+  /** What the search turn is asked, for an agent that searches another way. */
+  searchAsk = `Use ${searchTool} (not the shell) to search this whole folder for Splitwise, and tell me which files match.`,
+): Scenario {
   return {
     name: id,
     about: `A thread on ${name}: its edit lands through Anur with Undo, its search from the folder is sent to rg, no turn is stopped, and every turn ran on ${name}`,
@@ -1684,16 +1697,12 @@ function agentScenario(id: string, name: string, searchTool: string): Scenario {
           ),
         },
       );
-      const search = await s.startWith(
-        "Audience",
-        `Use ${searchTool} (not the shell) to search this whole folder for Splitwise, and tell me which files match.`,
-        [],
-        id,
-      );
+      const search = await s.startWith("Audience", searchAsk, [], id);
       const r = await s.replyOf(search);
       check(
         "search-to-rg",
-        /Launch Plan/i.test(r.text) && !/secret|other thread/i.test(r.text),
+        // Nothing under .anur/ named as a match; an agent saying why its search was refused is fine.
+        /Launch Plan/i.test(r.text) && !/secret|\.anur\/\w/i.test(r.text),
         "Its search from the folder is refused and it finds the match with rg",
         r,
       );

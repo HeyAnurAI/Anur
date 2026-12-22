@@ -1,11 +1,15 @@
 import path from "node:path";
 import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
-import { claudeCode, copilot, grok, kiro, opencode } from "./adapters.ts";
+import codexAdapterPackage from "@agentclientprotocol/codex-acp/package.json" with { type: "json" };
+import { claudeCode, codex, copilot, grok, kiro, opencode } from "./adapters.ts";
+import { codexDir } from "./codex-hooks.ts";
 import { copilotDir, copilotGuarded } from "./copilot-hook.ts";
 import {
   claudeVersion,
+  codexVersion,
   copilotVersion,
   findClaude,
+  findCodex,
   findCopilot,
   findGitBash,
   findOpencode,
@@ -29,7 +33,7 @@ import type { ToMain } from "./protocol.ts";
 export function wiredHost(
   send: (m: ToMain) => void,
   at: {
-    /** Where `acp-adapter.js` and `hook.js` are built. */
+    /** Where `acp-adapter.js`, `codex-acp-adapter.js` and `hook.js` are built. */
     dir: string;
     /** The program that runs them as Node, and what it needs in its environment. */
     node: string;
@@ -103,6 +107,21 @@ export function wiredHost(
             version: found ? await opencodeVersion(found) : null,
             path: pathEnv,
           };
+        },
+      }),
+      codex: codex({
+        node: at.node,
+        nodeEnv: at.nodeEnv,
+        adapter: path.join(at.dir, "codex-acp-adapter.js"),
+        adapterVersion: codexAdapterPackage.version,
+        dir: codexDir(at.userData),
+        hook,
+        // The hook runs as this host runs it: Electron's way in the app, Bun's in Connect.
+        hookNode: at.appExec ?? at.node,
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findCodex(pathEnv);
+          return { codex: found, version: found ? await codexVersion(found) : null, path: pathEnv };
         },
       }),
       grok: grok({

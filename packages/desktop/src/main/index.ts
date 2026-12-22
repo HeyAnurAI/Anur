@@ -103,6 +103,7 @@ import { terminalHandler, writeTerminalFile } from "./claude-skill/terminal.ts";
 import { threadsTools } from "./claude-skill/threads-tools.ts";
 import {
   findClaude,
+  findCodex,
   findCopilot,
   findGrok,
   findKiro,
@@ -200,6 +201,7 @@ import { MeaningProcess, meaningEntry } from "./meaning/client.ts";
 import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
 import { TaskHooks, taskHooksRun } from "./claude-plugin/task-hooks.ts";
+import { CodexInstall } from "./agents/codex-install.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
 import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
@@ -710,6 +712,17 @@ async function startClaudeSkill(): Promise<void> {
       node: process.execPath,
       hook: hookEntry(here),
       copilot: async () => findCopilot(await loginPath()),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
+    }),
+    codex: new CodexInstall({
+      codex: async () => findCodex(await loginPath()),
       mcp: {
         type: "stdio",
         command: process.execPath,

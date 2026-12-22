@@ -37,6 +37,9 @@ import {
  *
  * Grok runs it from a plugin loaded for its session only, given `--grok`
  * after the config: its tool names, and its calls pointed in its own fields.
+ *
+ * Codex runs it from its start-up flags, given `--codex` and Anur's folder for
+ * it: Claude Code's fields, its edit a patch in `command` (codex-hooks.ts).
  */
 
 type HookInput = {
@@ -78,13 +81,21 @@ function sessionConfig(dir: string, session: string | undefined): string | null 
 function main(): void {
   const kiro = process.argv[2] === "--kiro";
   const copilot = process.argv[2] === "--copilot";
+  const codex = process.argv[2] === "--codex";
   const grok = process.argv[3] === "--grok";
   // OpenCode's plugin runs this with its own call, as Grok's does (opencode-plugin.ts).
   const opencode = process.argv[3] === "--opencode";
   const raw = JSON.parse(readFileSync(0, "utf8")) as HookInput;
   // The global hooks' marker: set only in Anur's own agent process, naming Anur's folder for it.
-  const marked = kiro ? process.env.ANUR_KIRO : copilot ? process.env.ANUR_COPILOT : undefined;
-  if (kiro || copilot) {
+  // Codex's hook is only ever in Anur's own Codex process, so its folder comes on the line.
+  const marked = kiro
+    ? process.env.ANUR_KIRO
+    : copilot
+      ? process.env.ANUR_COPILOT
+      : codex
+        ? process.argv[3]
+        : undefined;
+  if (kiro || copilot || codex) {
     // Not one of Anur's sessions: the person's own Kiro or Copilot, left alone.
     if (!marked) return;
     if (raw.hook_event_name === "SessionStart" && raw.session_id) {
@@ -106,7 +117,13 @@ function main(): void {
   // Copilot's edit is one patch, as text: each file it names is decided on its own.
   const given: unknown = raw.tool_input;
   if (copilot && raw.hook_event_name === "PreToolUse" && typeof given === "string") {
-    patch(raw, given, config);
+    patch(raw, given, config, (text) => text);
+    return;
+  }
+  // Codex's too, as the `command` of its apply_patch.
+  const codexPatch = codex && raw.tool_name === "apply_patch" ? raw.tool_input?.command : null;
+  if (raw.hook_event_name === "PreToolUse" && typeof codexPatch === "string") {
+    patch(raw, codexPatch, config, (text) => ({ ...raw.tool_input, command: text }));
     return;
   }
   const call = { tool_name: raw.tool_name ?? "", tool_input: raw.tool_input ?? {} };
@@ -182,7 +199,8 @@ function main(): void {
                 ? opencodeRedirected(raw.tool_input ?? {}, redirect)
                 : redirected(input.tool_input ?? {}, redirect),
           // Grok and Copilot, whose modes the picker can't show, never ask for it (Harshit, 2026-12-08).
-          ...(grok || copilot || opencode || copyAllowed(input.permission_mode)
+          // Codex takes a changed call only with "allow".
+          ...(grok || copilot || opencode || codex || copyAllowed(input.permission_mode)
             ? { permissionDecision: "allow" }
             : {}),
         },
@@ -204,11 +222,17 @@ function main(): void {
 }
 
 /**
- * A patch (Copilot's edit): every file it names is decided as an edit, or a
- * write for one it adds. One refused refuses the patch; docs are pointed at
+ * A patch (Copilot's edit, Codex's): every file it names is decided as an edit,
+ * or a write for one it adds. One refused refuses the patch; docs are pointed at
  * their working copies, made first, and the rest of the patch is unchanged.
+ * `input` is the call's input with the patch in it, as its agent sends it.
  */
-function patch(raw: HookInput, text: string, config: HookConfig): void {
+function patch(
+  raw: HookInput,
+  text: string,
+  config: HookConfig,
+  input: (patch: string) => unknown,
+): void {
   const cwd = raw.cwd ?? config.folder;
   const files = patchFiles(text);
   const decided = files.map((f) =>
@@ -254,7 +278,7 @@ function patch(raw: HookInput, text: string, config: HookConfig): void {
           ...(refused
             ? { permissionDecision: "deny", permissionDecisionReason: refused.reason }
             : // Its copies land only through Anur, as any agent's in auto: never asked.
-              { permissionDecision: "allow", updatedInput: patchRedirected(text, to) }),
+              { permissionDecision: "allow", updatedInput: input(patchRedirected(text, to)) }),
         },
       }),
     );

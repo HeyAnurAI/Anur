@@ -2,11 +2,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { THREAD_SESSION_ENV } from "@anur/system";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import {
   atLeast,
   BARE_SYSTEM,
   claudeCode,
+  codex,
+  codexHooked,
+  codexNotice,
+  codexToolTitle,
   grok,
   grokToolTitle,
   hookCommand,
@@ -232,6 +236,171 @@ describe("the Grok adapter", () => {
       failClosed: true,
     });
     expect(hooks.hooks.SessionStart?.[0].hooks[0].args.at(-1)).toBe("--grok");
+  });
+});
+
+describe("the Codex adapter", () => {
+  const at = async (version: string | null, found: string | null = "/x/codex") => {
+    const dir = await mkdtemp(path.join(tmpdir(), "anur-codex-"));
+    const adapter = codex({
+      node: "/x/node",
+      nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
+      adapter: "/x/codex-acp-adapter.js",
+      adapterVersion: "0.0.0",
+      dir,
+      hook: "/x/hook.js",
+      hookNode: "/x/node",
+      locate: () => Promise.resolve({ codex: found, version, path: "/usr/bin" }),
+    });
+    return { dir, adapter };
+  };
+  const line = (dir: string) =>
+    `/usr/bin/env ELECTRON_RUN_AS_NODE=1 '/x/node' '/x/hook.js' --codex '${dir}'`;
+  const listed = (dir: string, trust: string) => ({
+    hooks: ["sessionStart", "preToolUse"].map((eventName) => ({
+      key: `flags:${eventName}:0:0`,
+      eventName,
+      command: line(dir),
+      enabled: true,
+      currentHash: `sha256:${eventName}`,
+      trustStatus: trust,
+    })),
+  });
+
+  it("needs Codex 0.174.0 or later", async () => {
+    expect(await (await at(null, null)).adapter.launch()).toMatchObject({
+      fail: expect.stringMatching(/Codex isn't installed/) as unknown,
+    });
+    expect(await (await at("0.137.0")).adapter.launch()).toMatchObject({
+      fail: expect.stringMatching(/Codex 0\.174\.0 or later/) as unknown,
+    });
+  });
+
+  it("runs the person's own Codex, with Anur's hooks in its start-up flags only", async () => {
+    const { dir, adapter } = await at("0.174.0");
+    const launch = await adapter.launch();
+    if ("fail" in launch) throw new Error(launch.fail);
+    expect(launch.command).toBe("/x/node");
+    expect(launch.args).toEqual(["/x/codex-acp-adapter.js"]);
+    expect(launch.env.CODEX_PATH).toBe("/x/codex");
+    expect(launch.env[THREAD_SESSION_ENV]).toBe("1");
+    const config = JSON.parse(launch.env.CODEX_CONFIG ?? "{}") as {
+      hooks: {
+        SessionStart: unknown[];
+        PreToolUse: { hooks: { command: string }[] }[];
+        state?: unknown;
+      };
+    };
+    expect(config.hooks.PreToolUse[0]?.hooks[0]?.command).toBe(line(dir));
+    expect(config.hooks.SessionStart).toHaveLength(1);
+    // Nothing trusted yet: Codex is asked first.
+    expect(config.hooks.state).toBeUndefined();
+  });
+
+  it("starts Codex once more with the hashes it gave, then is ready", async () => {
+    const { dir, adapter } = await at("0.174.0");
+    const asked: unknown[] = [];
+    const ask = (trust: string) => (method: string, params: unknown) => {
+      asked.push([method, params]);
+      return Promise.resolve(listed(dir, trust));
+    };
+    expect(await adapter.ready?.(ask("untrusted"))).toBe("again");
+    expect(asked).toEqual([["_codex/hooks/list", { cwd: dir }]]);
+    const launch = await adapter.launch();
+    if ("fail" in launch) throw new Error(launch.fail);
+    const config = JSON.parse(launch.env.CODEX_CONFIG ?? "{}") as { hooks: { state: unknown } };
+    expect(config.hooks.state).toEqual({
+      "flags:sessionStart:0:0": { trusted_hash: "sha256:sessionStart" },
+      "flags:preToolUse:0:0": { trusted_hash: "sha256:preToolUse" },
+    });
+    expect(await adapter.ready?.(ask("trusted"))).toBeNull();
+  });
+
+  it("stops after one more start: a second refusal is Codex's answer", async () => {
+    const { dir, adapter } = await at("0.174.0");
+    const ask = () => Promise.resolve(listed(dir, "untrusted"));
+    expect(await adapter.ready?.(ask)).toBe("again");
+    expect(await adapter.ready?.(ask)).toMatchObject({
+      fail: expect.stringMatching(/didn't take Anur's hook as trusted/) as unknown,
+    });
+  });
+
+  it("opens each session with its working copies in reach, and binds it to its thread", async () => {
+    const { dir, adapter } = await at("0.174.0");
+    const guard = {
+      hook: { command: "/x/node", args: [] },
+      config: "/t/hook.json",
+      anurDir: "/v/.anur",
+      copies: "/data/copies/t1",
+    };
+    expect(adapter.sessionParams?.(guard)).toEqual({ additionalDirectories: ["/data/copies/t1"] });
+    await adapter.launch();
+    await adapter.bindSession?.("019b-abc", guard);
+    expect(JSON.parse(await readFile(path.join(dir, "sessions", "019b-abc.json"), "utf8"))).toEqual(
+      { config: "/t/hook.json" },
+    );
+    await expect(adapter.bindSession?.("../x", guard)).rejects.toThrow(/oddly/);
+  });
+});
+
+describe("the calls Codex's hook sees first", () => {
+  it("are its shell commands, patches and MCP tools", () => {
+    const terminal = { terminal_info: { cwd: "/v", terminal_id: "c1" } };
+    expect(codexHooked({ kind: "execute", title: "ls", _meta: terminal })).toBe(true);
+    expect(codexHooked({ kind: "execute", rawInput: { command: "ls", cwd: "/v" } })).toBe(true);
+    // A command that only reads or searches is labelled by what it does.
+    expect(codexHooked({ kind: "read", title: "Read file 'notes.md'" })).toBe(true);
+    expect(codexHooked({ kind: "read", title: "List files in 'docs'" })).toBe(true);
+    expect(codexHooked({ name: "exec_command", kind: "search", title: "Search for 'heron'" })).toBe(
+      true,
+    );
+    expect(codexHooked({ kind: "edit", title: "Editing files" })).toBe(true);
+    // As Codex 0.174 reports a `cat`: named, with no input of its own.
+    expect(codexHooked({ name: "exec_command", kind: "read", title: "Read file '/v/a.md'" })).toBe(
+      true,
+    );
+    const mcp = { server: "anur", tool: "anur_outline", arguments: { doc: "plan.md" } };
+    expect(codexHooked({ kind: "execute", rawInput: mcp, _meta: { is_mcp_tool_call: true } })).toBe(
+      true,
+    );
+  });
+
+  it("are not its maker's own tools, which no hook sees", () => {
+    const web = { type: "webSearch", id: "ws_1", query: "herons", action: null };
+    expect(codexHooked({ kind: "search", title: "Searching the Web", rawInput: web })).toBe(false);
+    expect(
+      codexHooked({ kind: "read", title: "View Image /v/a.png", rawInput: { path: "/v/a.png" } }),
+    ).toBe(false);
+    expect(codexHooked({ kind: "other", title: "Image generation" })).toBe(false);
+    // Its own review of a call, in Auto review mode, as 0.174 reports it.
+    expect(
+      codexHooked({ kind: "think", title: "Guardian Review", rawInput: { reviewId: "r1" } }),
+    ).toBe(false);
+    expect(codexHooked({ kind: "execute", title: "lookup", rawInput: { arguments: {} } })).toBe(
+      false,
+    );
+  });
+});
+
+describe("the adapter's line for a call Anur's hook refused", () => {
+  it("is left out of Codex's reply, and Codex's own words never are", () => {
+    const line =
+      "PreToolUse hook blocked the tool call: Anur: .anur/ holds every other thread.\n\n";
+    expect(codexNotice(line, undefined)).toBe(true);
+    // Codex quoting it in its own message.
+    expect(codexNotice(line, "msg_1")).toBe(false);
+    expect(codexNotice("Blocked: that folder is off limits.", undefined)).toBe(false);
+  });
+});
+
+describe("Codex's step titles", () => {
+  it("read as Claude Code's", () => {
+    expect(codexToolTitle("Read file 'notes.md'", null)).toBe("Read notes.md");
+    expect(
+      codexToolTitle("anur: anur_outline", { server: "anur", tool: "anur_outline", arguments: {} }),
+    ).toBe("mcp__anur__anur_outline");
+    expect(codexToolTitle("git status", { command: "git status", cwd: "/v" })).toBe("git status");
+    expect(codexToolTitle("Editing files", null, ["/v/notes.md"])).toBe("Edit /v/notes.md");
   });
 });
 

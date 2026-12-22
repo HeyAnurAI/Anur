@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newestChoices, offers, optionsOf } from "./host.ts";
+import { newestChoices, offeredOnly, offers, optionsOf, staleModel } from "./host.ts";
 
 describe("an agent's session choices", () => {
   it("lists the agent's own modes, not the person's custom agents or hidden entries", () => {
@@ -132,5 +132,46 @@ describe("an agent's speed switch", () => {
     ]);
     expect(fast).toMatchObject({ id: "fast", name: "Fast mode", current: "off" });
     expect(fast?.choices.map((c) => c.value)).toEqual(["off", "on"]);
+  });
+});
+
+describe("an agent's models, held to its own list (Codex)", () => {
+  // As Codex 0.174 opens a session whose config names a model it no longer runs.
+  const raw = [
+    {
+      type: "select",
+      id: "model",
+      name: "Model",
+      category: "model",
+      currentValue: "gpt-5.4",
+      options: [
+        { value: "gpt-5.4", name: "5.4" },
+        { value: "gpt-6-luna", name: "6 Luna" },
+        { value: "gpt-5.6-luna", name: "5.6 Luna" },
+      ],
+    },
+    {
+      type: "select",
+      id: "mode",
+      name: "Mode",
+      category: "mode",
+      currentValue: "agent",
+      options: [{ value: "agent", name: "Auto review" }],
+    },
+  ];
+  const listed = ["gpt-6-luna", "gpt-5.6-luna"];
+
+  it("shows only the models the agent lists, and leaves its other choices as they are", () => {
+    const [model, mode] = offeredOnly(raw, listed) as { options: { value: string }[] }[];
+    expect(model?.options.map((c) => c.value)).toEqual(listed);
+    expect(mode?.options).toHaveLength(1);
+    // An agent that gave no list keeps every choice.
+    expect(offeredOnly(raw, null)).toBe(raw);
+  });
+
+  it("moves a session off a model the agent no longer lists, to its first", () => {
+    expect(staleModel(raw, listed)).toEqual({ id: "model", value: "gpt-6-luna" });
+    expect(staleModel(raw, ["gpt-5.4", "gpt-6-luna"])).toBeNull();
+    expect(staleModel(raw, null)).toBeNull();
   });
 });

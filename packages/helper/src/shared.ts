@@ -5,7 +5,13 @@
 import { z } from "zod";
 import { RUN_ACTION } from "../../desktop/src/shared/run-action-tool.ts";
 import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
-import { COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN } from "../../desktop/src/shared/agents.ts";
+import {
+  CODEX_MIN,
+  COPILOT_MIN,
+  GROK_MIN,
+  KIRO_MIN,
+  OPENCODE_MIN,
+} from "../../desktop/src/shared/agents.ts";
 import { SPACE_CALLS } from "../../desktop/src/shared/space-calls.ts";
 import { CODE_MS, DEFAULT_PORT, PROTOCOL_VERSION, SUBPROTOCOL, TOOLS } from "./protocol.ts";
 
@@ -43,6 +49,7 @@ export const AGENTS = [
     min: COPILOT_MIN,
   },
   { id: "opencode", name: "OpenCode", install: "https://opencode.ai", min: OPENCODE_MIN },
+  { id: "codex", name: "Codex", install: "https://openai.com/codex", min: CODEX_MIN },
 ];
 
 /** The map's tools a turn calls on most turns. */

@@ -2,19 +2,33 @@ import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN, type AgentId } from "../shared/agents.ts";
+import {
+  CODEX_MIN,
+  COPILOT_MIN,
+  GROK_MIN,
+  KIRO_MIN,
+  OPENCODE_MIN,
+  type AgentId,
+} from "../shared/agents.ts";
+import {
+  codexHookLine,
+  codexHooks,
+  codexTrust,
+  readCodexTrust,
+  writeCodexTrust,
+} from "./codex-hooks.ts";
 import { writeOpencodePlugin } from "./opencode-plugin.ts";
 import { atLeast } from "../shared/version.ts";
 import { rulePath } from "./deny-rules.ts";
 
 /** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
-export { atLeast, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN };
+export { atLeast, CODEX_MIN, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
  * ACP adapter and how to put Anur's guard (its hook and deny rules) into
- * that agent's own settings. Adding Codex or Gemini CLI is a new adapter
- * plus its own thread check, not a change to threads.
+ * that agent's own settings. Adding Gemini CLI is a new adapter plus its
+ * own thread check, not a change to threads.
  */
 
 /** What every thread's session must carry, whatever the agent. */
@@ -76,19 +90,55 @@ export interface AgentAdapter {
     /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
     more?: { system?: string | null; allow?: readonly string[] | null; bare?: boolean },
   ): Record<string, unknown>;
-  /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), or Grok's (its tool names). */
-  hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode";
+  /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), Grok's (its tool names), or Codex's (its edit a patch). */
+  hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode" | "codex";
   /** Its start hook runs with the session's first prompt, not when the session opens (Kiro, Copilot). */
   startsOnPrompt?: boolean;
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
   clientMeta?: Record<string, unknown>;
   /** Where the session's start hook checks in, when not the thread's own log. */
   startLog?: string;
-  /** A step's title as Claude Code would write it, which Think's labels read. */
-  toolTitle?(title: string, input: unknown): string;
+  /** A step's title as Claude Code would write it, which Think's labels read. `files` are the ones it names. */
+  toolTitle?(title: string, input: unknown, files?: readonly string[]): string;
   /** Tell the hook which thread a session is, once the agent has named the session. */
   bindSession?(sessionId: string, guard: Guard): Promise<void>;
+  /**
+   * Once the agent has started, whether it will run Anur's guard: null when it will,
+   * "again" to start it once more as its launch now differs, or why it can't.
+   */
+  ready?(ask: (method: string, params: unknown) => Promise<unknown>): Promise<Ready>;
+  /** What a session's own request carries beside its `_meta`, such as its working copies' folder. */
+  sessionParams?(guard: Guard): Record<string, unknown>;
+  /**
+   * Whether a tool call the agent reports is one its hook sees first. Without
+   * this every finished call must have passed the hook; an agent with tools of
+   * its maker's that no hook sees (Codex's web search) names the ones that must.
+   */
+  hooked?(call: ReportedCall): boolean;
+  /**
+   * Whether a piece of reply text is the adapter's own notice, not the agent's
+   * words: left out of the reply. `messageId` is the agent's message it belongs to.
+   */
+  ownNotice?(text: string, messageId: unknown): boolean;
+  /**
+   * The models the agent's own list offers, in its order, for an agent whose session
+   * choices can carry one it no longer runs: the pickers show only these, and a
+   * session opened on another is moved to the first.
+   */
+  models?(ask: (method: string, params: unknown) => Promise<unknown>): Promise<string[] | null>;
 }
+
+export type Ready = null | "again" | { fail: string };
+
+/** A tool call as ACP reports it, as far as an adapter reads it. */
+export type ReportedCall = {
+  /** The agent's own name for the tool, where its adapter gives one (Codex's `exec_command`). */
+  name?: unknown;
+  kind?: string | null;
+  title?: string | null;
+  rawInput?: unknown;
+  _meta?: unknown;
+};
 
 /**
  * Kiro, through its own ACP server (`kiro-cli acp`), run as the person's
@@ -354,6 +404,147 @@ export function opencodeToolTitle(title: string, input: unknown): string {
   if (title === "read" && file) return `Read ${file}`;
   if ((title === "edit" || title === "write") && file) return `Edit ${file}`;
   if (title.startsWith("anur_")) return `mcp__anur__${title}`;
+  return title;
+}
+
+/**
+ * Codex, through its ACP adapter, which runs the person's own install
+ * (`CODEX_PATH`) and sign-in. Its guard is two hooks named in Codex's start-up
+ * flags, so only this process runs them and nothing goes into ~/.codex
+ * (codex-hooks.ts). Each session's thread is found from the file `bindSession` writes.
+ */
+export function codex(opts: {
+  node: string;
+  nodeEnv: Record<string, string>;
+  adapter: string;
+  adapterVersion: string;
+  /** Anur's folder for Codex: session bindings, the start check-ins, the trusted hashes. */
+  dir: string;
+  /** The hook program, and the app that runs it as Node. */
+  hook: string;
+  hookNode: string;
+  locate: () => Promise<{ codex: string | null; version: string | null; path: string }>;
+}): AgentAdapter {
+  const line = codexHookLine(opts.hookNode, opts.hook, opts.dir, opts.nodeEnv);
+  // Codex is started again once, with the hashes it gave: a second refusal is its answer.
+  let asked = false;
+  return {
+    id: "codex",
+    name: "Codex",
+    adapterVersion: opts.adapterVersion,
+    hookFlavor: "codex",
+    // Codex runs its start hook with the session's first turn (spike, 2026-12-22).
+    startsOnPrompt: true,
+    startLog: path.join(opts.dir, "start.jsonl"),
+    async launch() {
+      const found = await opts.locate();
+      if (!found.codex)
+        return {
+          fail: "Codex isn't installed. Install it, sign in once with codex login, then try again.",
+        };
+      if (!found.version || !atLeast(found.version, CODEX_MIN))
+        return { fail: `Codex ${CODEX_MIN} or later is needed. Run codex update.` };
+      await mkdir(path.join(opts.dir, "sessions"), { recursive: true });
+      const trust = await readCodexTrust(opts.dir, line);
+      return {
+        command: opts.node,
+        args: [opts.adapter],
+        env: {
+          ...opts.nodeEnv,
+          PATH: found.path,
+          // The person's own install, not one the adapter would bring.
+          CODEX_PATH: found.codex,
+          CODEX_CONFIG: JSON.stringify({ hooks: codexHooks(line, trust) }),
+          [THREAD_SESSION_ENV]: "1",
+        },
+        version: found.version,
+      };
+    },
+    async ready(ask) {
+      const said = codexTrust(await ask("_codex/hooks/list", { cwd: opts.dir }), line);
+      if ("ready" in said) {
+        asked = false;
+        return null;
+      }
+      if ("fail" in said) return said;
+      if (asked)
+        return {
+          fail: "Codex didn't take Anur's hook as trusted, so a thread couldn't keep other threads out.",
+        };
+      asked = true;
+      await writeCodexTrust(opts.dir, line, said.trust);
+      return "again";
+    },
+    sessionMeta() {
+      return {};
+    },
+    // Its working copies, part of what the session may read and write.
+    sessionParams: (guard) => ({ additionalDirectories: [guard.copies] }),
+    hooked: codexHooked,
+    ownNotice: codexNotice,
+    // Codex opens a session on the model the person's config names, in its list or not
+    // (a retired one fails every turn): its own list says what it runs (spike, 2026-12-22).
+    async models(ask) {
+      const said = (await ask("_providers/models", {})) as { knownModels?: { id?: unknown }[] };
+      const ids = (said.knownModels ?? []).flatMap((m) => (typeof m.id === "string" ? [m.id] : []));
+      return ids.length > 0 ? ids : null;
+    },
+    toolTitle: codexToolTitle,
+    async bindSession(sessionId, guard) {
+      if (!/^[\w.-]+$/.test(sessionId))
+        throw new Error(`Codex named a session oddly: ${sessionId}`);
+      await writeFile(
+        path.join(opts.dir, "sessions", `${sessionId}.json`),
+        JSON.stringify({ config: guard.config }),
+      );
+    },
+  };
+}
+
+/**
+ * The calls Codex's hook sees first (spike, 2026-12-22): a shell command,
+ * however the adapter labels what it does, a patch, and an MCP tool, each
+ * under the ID the hook was given. Its web search, image tools and its own
+ * review of a call ("Guardian Review") are its maker's, and pass no hook.
+ */
+export function codexHooked(call: ReportedCall): boolean {
+  const meta = (call._meta ?? {}) as { is_mcp_tool_call?: unknown; terminal_info?: unknown };
+  if (meta.is_mcp_tool_call === true) return true;
+  if (call.kind === "edit" || call.name === "exec_command") return true;
+  const input = call.rawInput as { command?: unknown } | null | undefined;
+  if (call.kind === "execute") return !!meta.terminal_info || typeof input?.command === "string";
+  // A command that only reads or searches is labelled so, with no input of its own.
+  const title = call.title ?? "";
+  if (call.kind === "read")
+    return title.startsWith("Read file '") || title.startsWith("List files");
+  if (call.kind === "search") return input == null;
+  return false;
+}
+
+/**
+ * The adapter's own line for a call Anur's hook refused, which it writes into the
+ * reply outside any message of Codex's (spike, 2026-12-22). The refusal is said
+ * to the agent, which tells the person what it did about it.
+ */
+export const codexNotice = (text: string, messageId: unknown): boolean =>
+  messageId == null && text.startsWith("PreToolUse hook blocked the tool call:");
+
+/**
+ * Codex's step titles ("Read file 'notes.md'", "Editing files", "anur: anur_outline")
+ * as Claude Code's ("Read notes.md", "Edit notes.md", "mcp__anur__anur_outline"),
+ * which Think's labels read.
+ */
+export function codexToolTitle(title: string, input: unknown, files?: readonly string[]): string {
+  const read = /^Read file '(.+)'$/s.exec(title);
+  if (read) return `Read ${read[1] ?? ""}`;
+  if (title === "Editing files" && files?.[0]) return `Edit ${files[0]}`;
+  const i = (input ?? {}) as { server?: unknown; tool?: unknown };
+  if (
+    typeof i.server === "string" &&
+    typeof i.tool === "string" &&
+    title === `${i.server}: ${i.tool}`
+  )
+    return `mcp__${i.server}__${i.tool}`;
   return title;
 }
 
