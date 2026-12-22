@@ -56,6 +56,8 @@ export class ChoicesDue {
  */
 export class AgentChoices {
   private all: Partial<Record<AgentId, SessionOption[]>> = {};
+  /** The saves under way, one after another, so an older one never lands last. */
+  private saving: Promise<void> = Promise.resolve();
 
   constructor(private readonly appSupport: string) {}
 
@@ -77,10 +79,26 @@ export class AgentChoices {
     return this.all[agent] ?? [];
   }
 
-  async set(agent: AgentId, options: SessionOption[]): Promise<void> {
+  /**
+   * Known at once, and saved behind. A save that fails (a full disk) is only logged: the
+   * agent is asked again next launch, and unhandled it would end Connect's host and its chats.
+   */
+  set(agent: AgentId, options: SessionOption[]): void {
     if (!replacesKnown(this.get(agent), options)) return;
     this.all[agent] = options;
-    await mkdir(path.dirname(this.file), { recursive: true });
-    await writeFileAtomic(this.file, JSON.stringify(this.all, null, 1));
+    const text = JSON.stringify(this.all, null, 1);
+    this.saving = this.saving
+      .then(async () => {
+        await mkdir(path.dirname(this.file), { recursive: true });
+        await writeFileAtomic(this.file, text);
+      })
+      .catch((e: unknown) => {
+        console.warn("The agents' choices couldn't be saved:", e);
+      });
+  }
+
+  /** Once what was set so far is saved, or couldn't be. */
+  saved(): Promise<void> {
+    return this.saving;
   }
 }

@@ -597,7 +597,7 @@ function rememberChoices(agent: AgentId, options: SessionOption[]) {
   }
   // A lone model from a session that opened early never replaces the list already known.
   if (!replacesKnown(choices.get(agent), options)) return;
-  void choices.set(agent, options);
+  choices.set(agent, options);
   for (const win of windows.values()) send(win, "agent:options", { agent, options });
 }
 /** The socket Anur's MCP tools reach it over, in a folder only this account can open (3.12). */
