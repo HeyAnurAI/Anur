@@ -3880,6 +3880,9 @@ void app.whenReady().then(async () => {
       for (const [id, win] of windows)
         if (folders.current(id)?.path === f) send(win, "plugin:panel", { plugin, panel });
     },
+    installedChanged: () => {
+      for (const win of windows.values()) send(win, "plugins:changed", {});
+    },
     voice: {
       ready: async () => (await voice?.status())?.parts.speak === "ready",
       speak: async (text) => {

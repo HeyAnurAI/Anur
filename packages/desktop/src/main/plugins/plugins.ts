@@ -102,6 +102,8 @@ export type PluginsDeps = {
   subscribe?: (channel: string, onNotice: (notice: unknown) => void) => () => void;
   /** A folder's task trackers started or stopped. */
   trackersChanged?: (folder: string) => void;
+  /** A plugin was installed, updated or removed; absent where no window lists them. */
+  installedChanged?: () => void;
   feed?: string;
   /** Where this Anur runs: a plugin made for other platforms never starts here. Default "mac". */
   platform?: PluginPlatform;
@@ -325,7 +327,9 @@ export class Plugins {
     const p = (await this.feed(true)).find((x) => x.id === id);
     if (!p) throw new Error(`The feed has no plugin "${id}".`);
     if (!this.runsHere(p)) throw new Error(`${p.name} isn't made for here.`);
-    return this.store.install(p, this.d.feed);
+    const got = await this.store.install(p, this.d.feed);
+    this.d.installedChanged?.();
+    return got;
   }
 
   private async start(folder: string, p: Installed): Promise<void> {
@@ -412,6 +416,7 @@ export class Plugins {
       this.d.status(folder, id, null);
     }
     await this.store.uninstall(id);
+    this.d.installedChanged?.();
     // Its sign-in goes with it.
     await this.d.secret(id).set(null);
   }
@@ -461,6 +466,7 @@ export class Plugins {
 
   private async installNewer(p: FeedPlugin): Promise<void> {
     await this.store.install(p, this.d.feed);
+    this.d.installedChanged?.();
     const now = (await this.store.load())[p.id];
     for (const folder of this.d.openFolders())
       if (now && this.runtime.isRunning(folder, p.id)) await this.start(folder, now);

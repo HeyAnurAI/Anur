@@ -152,11 +152,18 @@ export function OpenFromButtons() {
   const [labels, setLabels] = useState<{ plugin: string; label: string }[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
-    void anur.call("market:list", {}).then((r) => {
-      setLabels(
-        r.installed.flatMap((p) => (p.openFrom ? [{ plugin: p.id, label: p.openFrom.label }] : [])),
-      );
-    });
+    const read = () => {
+      void anur.call("market:list", {}).then((r) => {
+        setLabels(
+          r.installed.flatMap((p) =>
+            p.openFrom ? [{ plugin: p.id, label: p.openFrom.label }] : [],
+          ),
+        );
+      });
+    };
+    read();
+    // Installed in Settings over the start screen: its button shows at once.
+    return anur.on("plugins:changed", read);
   }, []);
   return (
     <>
