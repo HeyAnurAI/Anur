@@ -51,7 +51,7 @@ html.glass {
 
 html.glass body,
 html.glass .ribbon,
-html.glass .left-sidebar:not(.peek) :is(.left-outline, .left-bookmarks, .left-bookmarks-head) {
+html.glass .left-sidebar:not(.peek) :is(.left-outline, .left-bookmarks, .space-switcher) {
   background: var(--glass);
 }
 
@@ -61,7 +61,7 @@ html.glass .left-sidebar.peek {
   backdrop-filter: blur(28px) saturate(1.6);
 }
 
-html.glass .left-sidebar.peek :is(.left-outline, .left-bookmarks, .left-bookmarks-head) {
+html.glass .left-sidebar.peek :is(.left-outline, .left-bookmarks, .space-switcher) {
   background: transparent;
 }
 
