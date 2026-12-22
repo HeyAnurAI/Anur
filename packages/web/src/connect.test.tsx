@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MIN_CONNECT, type AgentInfo } from "@anur/helper/protocol";
+import { FIRST_VOICE_CALLS, MIN_CONNECT, type AgentInfo } from "@anur/helper/protocol";
 import { stepFor } from "./Connect.tsx";
 import { codeIn, linkOf, supported, type Link } from "./connection.ts";
 
@@ -17,6 +17,7 @@ const agent = (state: AgentInfo["state"]): Link => {
     probes: false,
     files: false,
     voice: false,
+    voiceCalls: [],
     calls: [],
   };
 };
@@ -135,6 +136,7 @@ describe("what Connect's ready means for the page (34.1)", () => {
       probes: false,
       files: false,
       voice: false,
+      voiceCalls: [...FIRST_VOICE_CALLS],
       calls: [],
     });
   });

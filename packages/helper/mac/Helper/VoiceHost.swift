@@ -5,7 +5,7 @@
 import Foundation
 
 /// The page's voice calls, as the Mac app's `voice:*` (shared/ipc-contract.ts).
-let VOICE_CALLS: Set<String> = ["status", "set", "warm", "hear", "listen", "speak"]
+let VOICE_CALLS: Set<String> = ["status", "set", "warm", "hear", "listen", "speak", "finished"]
 
 /// The one voice folder on this Mac, the Mac app's (main/voice/voice.ts `sharedVoiceDir`); under
 /// $HOME as voice-stdio.ts finds it, and ANUR_VOICE_DIR's for a test.

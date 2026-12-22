@@ -21,7 +21,7 @@ import { createInterface } from "node:readline";
 import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { SUBPROTOCOL, ToPage, notUnderstood, type Ask } from "./protocol.ts";
+import { SUBPROTOCOL, ToPage, VOICE_CALLS, notUnderstood, type Ask } from "./protocol.ts";
 import { shared } from "./shared.ts";
 import { buildHost } from "../scripts/build-host.mjs";
 
@@ -243,6 +243,11 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
       });
     }, READY_WAIT);
     expect(await open(code)).toBeNull();
+  });
+
+  it("says which of voice mode's calls it answers: all the page may ask", async () => {
+    const one = await (await setup("done")).paired();
+    expect(one.got[0]).toMatchObject({ voiceCalls: [...VOICE_CALLS].sort() });
   });
 
   it("lists every agent Anur supports, each with its version, found or not (34.1)", async () => {

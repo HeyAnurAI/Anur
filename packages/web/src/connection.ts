@@ -10,6 +10,7 @@ import {
   tokenProtocol,
   type AgentInfo,
   type ToHelper,
+  FIRST_VOICE_CALLS,
 } from "@anur/helper/protocol";
 import { atLeast } from "../../desktop/src/shared/version.ts";
 
@@ -68,6 +69,8 @@ export type Link =
       files: boolean;
       /** It hears and speaks for voice mode, with the Mac app's models. */
       voice: boolean;
+      /** Voice mode's calls it answers: asked another, it would close the connection. */
+      voiceCalls: readonly string[];
       /** The Mac app's requests it answers for a folder on this Mac (Design - Web Spaces). */
       calls: string[];
     };
@@ -93,6 +96,7 @@ export function linkOf(ready: Extract<ToPage, { type: "ready" }>): Link {
     probes: ready.probes === true,
     files: ready.files === true,
     voice: ready.voice === true,
+    voiceCalls: ready.voiceCalls ?? FIRST_VOICE_CALLS,
     calls: ready.calls ?? [],
   };
 }

@@ -738,7 +738,8 @@ export function createSession(
    */
   function voice(call: VoiceCall, args: Record<string, unknown>): Promise<unknown> {
     const link = shown.link;
-    if (link.kind !== "on" || !link.voice) return Promise.resolve(null);
+    if (link.kind !== "on" || !link.voice || !link.voiceCalls.includes(call))
+      return Promise.resolve(null);
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {

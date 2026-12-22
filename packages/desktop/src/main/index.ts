@@ -2262,6 +2262,7 @@ const handlers: { [C in Channel]: Handler<C> } = {
     endStartupProfile();
     return voiceOf.listen(r);
   },
+  "voice:finished": (r) => voiceOf.finished(r),
   "voice:speak": (r) => voiceOf.speak(r),
   "voice:picked": ({ voice: name }) => {
     pickedVoice = name;
