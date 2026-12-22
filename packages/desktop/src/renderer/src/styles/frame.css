@@ -977,19 +977,51 @@ body.resizing * {
   position: relative;
   flex: none;
   margin: 0 -16px -16px;
-  padding: 8px 16px 12px;
+  padding-top: 8px;
   max-height: 45vh;
-  overflow: auto;
+  overflow: hidden;
   background: var(--paper);
 }
 
 .left-outline-head {
-  padding: 2px 0 4px;
+  padding: 2px 16px 4px;
   color: var(--slate);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   list-style-position: inside;
+}
+
+.left-outline .outline {
+  margin: 0;
+  padding: 0 8px 12px;
+}
+
+.left-outline > .quiet {
+  padding: 0 16px;
+}
+
+/* Outline and Bookmarks: the list scrolls under its heading, never behind it, so the
+   heading needs no fill of its own and glass shows through it. */
+:is(.left-outline, .left-bookmarks)[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+:is(.left-outline, .left-bookmarks) > summary {
+  flex: none;
+}
+
+:is(.left-outline, .left-bookmarks)[open]::details-content {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+:is(.left-outline, .left-bookmarks) > ul {
+  min-height: 0;
+  overflow: auto;
 }
 
 /* The first-launch card for Claude Code (6.1). */
@@ -1036,13 +1068,13 @@ body.resizing * {
   flex: none;
   max-height: 30vh;
   margin: 0 -16px 0;
-  padding: 8px 8px 10px;
-  overflow: auto;
+  padding-top: 8px;
+  overflow: hidden;
   background: var(--paper);
 }
 
 /* The bar above Outline or Bookmarks: its line, dragged up or down, gives the section
-   below more or less of the panel. The section's heading stays at its top as it scrolls. */
+   below more or less of the panel. */
 .left-divider {
   position: relative;
   /* Above the section it overlaps, so all of it takes the press. */
@@ -1070,17 +1102,6 @@ body.resizing * {
   background: var(--blue);
 }
 
-.left-outline-head,
-.left-bookmarks-head {
-  position: sticky;
-  top: -8px;
-  left: 0;
-  z-index: var(--z-raised);
-  background: var(--paper);
-  /* Covers the section's left padding too, so rows scrolled sideways don't show beside it. */
-  box-shadow: -16px 0 0 var(--paper);
-}
-
 body.resizing-rows,
 body.resizing-rows * {
   cursor: row-resize !important;
@@ -1089,7 +1110,7 @@ body.resizing-rows * {
 
 /* Its arrow and name sit as the Outline's do. */
 .left-bookmarks-head {
-  padding: 2px 8px 4px;
+  padding: 2px 16px 4px;
   color: var(--slate);
   font-size: 12px;
   font-weight: 600;
@@ -1099,7 +1120,7 @@ body.resizing-rows * {
 
 .left-bookmarks ul {
   margin: 0;
-  padding: 0;
+  padding: 0 8px 10px;
   list-style: none;
 }
 
