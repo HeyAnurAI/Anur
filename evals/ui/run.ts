@@ -424,6 +424,34 @@ for (const [w, h] of SIZES) {
     bars,
   );
 
+  // A task's bar: Execute at every open status, none once done (In progress once had only Done).
+  const taskBars: Record<string, string[]> = {};
+  for (const name of [
+    "Write the run sheet",
+    "Mock the screens in Figma",
+    "Book the launch call",
+    "Email the alpha testers",
+  ]) {
+    await away();
+    const task = things.find((t) => t.kind === "box" && t.name === name);
+    if (!task) continue;
+    // Its inner end: in a narrow window the rail covers the rest.
+    await page.mouse.move(task.rect.right - 10, centre(task.rect).y);
+    await page.waitForTimeout(500);
+    taskBars[name] = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".map-box-tools .map-act")]
+        .filter((b) => b.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        .map((b) => b.textContent.trim()),
+    );
+  }
+  check(
+    "task-bars",
+    JSON.stringify(Object.values(taskBars)) ===
+      JSON.stringify([["Execute", "Done"], ["Execute", "Done"], ["Execute", "Done"], []]),
+    "A task's bar has Execute while it's pending, in progress or blocked, and nothing once done",
+    taskBars,
+  );
+
   // The / list on a box: inside the map.
   await away();
   const audience = things.find((t) => t.name === "Audience");

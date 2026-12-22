@@ -94,7 +94,7 @@ import {
   trackerStatus,
   useTrackers,
 } from "./IssueOnMap.tsx";
-import { choiceActs } from "../layout/map-acts.ts";
+import { choiceActs, taskExecutes } from "../layout/map-acts.ts";
 import { popPlace, type PopPlace } from "../layout/map-popover.ts";
 import { MapPopover } from "./MapPopover.tsx";
 import { waitsOn } from "../layout/run-waits.ts";
@@ -3558,6 +3558,20 @@ export function MapView({
     group.size <= 1 &&
     renaming !== b.index &&
     carry?.id !== b.id;
+  /** What its run made that waits on Send, if anything (31.6). */
+  const sendsOf = (b: Box) => {
+    const out = b.run?.thread.action?.outcome;
+    return out?.kind === "needs_you" ? out.send : undefined;
+  };
+  /** Whether its bar has Execute too (map-acts.ts). */
+  const executes = (b: Box) => {
+    const path = tree.sections[b.index]?.path ?? [];
+    return taskExecutes({
+      status: b.marks?.status,
+      running: threads.some((t) => t.purpose === "build" && t.busy && samePath(t.path, path)),
+      sends: !!sendsOf(b),
+    });
+  };
   /** And kept up once it's clicked, till a click elsewhere or Escape. */
   /** The task whose Execute · Done is open, when it would show: picked, and a task that runs. */
   const toolsBox =
@@ -5466,13 +5480,13 @@ export function MapView({
                 >
                   {/* Its run made something ready to go out and waits (31.6): Send, beside what it is. */}
                   {(() => {
-                    const out = b.run?.thread.action?.outcome;
+                    const send = sendsOf(b);
                     const run = b.run?.thread;
-                    return out?.kind === "needs_you" && out.send && run ? (
+                    return send && run ? (
                       <button
                         type="button"
                         className="map-act primary"
-                        title={`Send ${out.send}`}
+                        title={`Send ${send}`}
                         onPointerDown={(e) => {
                           e.stopPropagation();
                         }}
@@ -5480,10 +5494,10 @@ export function MapView({
                           e.stopPropagation();
                           clickedAt.current = Date.now();
                           setToolsOn(null);
-                          noteAction(`Send ${out.send ?? ""}`);
+                          noteAction(`Send ${send}`);
                           window.dispatchEvent(
                             new CustomEvent("anur:run-send", {
-                              detail: { thread: run.id, what: out.send },
+                              detail: { thread: run.id, what: send },
                             }),
                           );
                         }}
@@ -5492,8 +5506,8 @@ export function MapView({
                       </button>
                     ) : null;
                   })()}
-                  {/* A task still ◌: Execute, as `/execute` does, beside Done (Smart Map § Gestures). */}
-                  {b.marks?.status === "pending" ? (
+                  {/* A task still open and not running: Execute, as `/execute` does, beside Done (Smart Map § Gestures). */}
+                  {executes(b) ? (
                     <button
                       type="button"
                       className="map-act primary"

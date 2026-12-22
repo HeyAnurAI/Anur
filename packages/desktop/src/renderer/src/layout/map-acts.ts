@@ -2,6 +2,7 @@
  * Actions on a choice on the map (30.32, 31.1): Keep and Drop, the one gesture
  * for anything faint; Explore stays in its right-click menu.
  */
+import type { SectionStatus } from "@anur/core";
 
 /**
  * What a choice on the map offers on hover (31.1): Keep, and Drop while it's
@@ -16,6 +17,20 @@ export function choiceActs(b: {
 }): { keep: string; drop: boolean } | null {
   if (b.exploring) return null;
   return { keep: "Keep", drop: !b.notPicked && !b.skipped };
+}
+
+/**
+ * What a task's bar offers beside Done: Execute on any task still open, whatever its status,
+ * since a person sets In progress by hand too. Not while an Execute runs on it, so it never
+ * starts twice, nor while what its run made waits on Send.
+ */
+export function taskExecutes(t: {
+  status: SectionStatus | null | undefined;
+  running: boolean;
+  sends: boolean;
+}): boolean {
+  if (!t.status || t.status === "done" || t.status === "cancelled") return false;
+  return !t.running && !t.sends;
 }
 
 /** A thread's set of options, as far as acting on one goes. */
