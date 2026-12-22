@@ -38,6 +38,7 @@ import {
   SortIcon,
   StyleIcon,
   ViewIcon,
+  AgentsIcon,
   PluginsIcon,
   SystemIcon,
   ChatsIcon,
@@ -64,7 +65,7 @@ import { keyLabel, modHeld } from "../keys.ts";
  * to them, never new ones. Each is empty until the group that fills it.
  */
 
-/** 1. Ribbon: Files, Search, Plugins, Settings. */
+/** 1. Ribbon: Files, Search, Agents, Plugins, Settings. */
 /** Where a click on Back or Forward goes: this tab, or a new one behind it or in front (as Chrome). */
 export type NewTab = "no" | "behind" | "front";
 const newTabOf = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }): NewTab =>
@@ -79,6 +80,7 @@ export function Ribbon({
   searchOpen,
   onSearch,
   onSettings,
+  onAgents,
   onPlugins,
   onReport,
   view = null,
@@ -100,6 +102,8 @@ export function Ribbon({
   searchOpen: boolean;
   onSearch: () => void;
   onSettings: () => void;
+  /** Opens Settings at Agents. */
+  onAgents: () => void;
   onPlugins: () => void;
   /** Opens Report a Bug, as Help's menu item does. */
   onReport: () => void;
@@ -209,6 +213,15 @@ export function Ribbon({
         onClick={onReport}
       >
         <BugIcon />
+      </button>
+      <button
+        className="ribbon-button"
+        type="button"
+        aria-label="Agents"
+        title="Agents"
+        onClick={onAgents}
+      >
+        <AgentsIcon />
       </button>
       <button
         className="ribbon-button"

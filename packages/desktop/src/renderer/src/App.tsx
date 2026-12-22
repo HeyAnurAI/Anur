@@ -2618,6 +2618,9 @@ export function App() {
         onSettings={() => {
           setSettings("general");
         }}
+        onAgents={() => {
+          setSettings("agent");
+        }}
         onPlugins={() => {
           setSettings("community");
         }}
