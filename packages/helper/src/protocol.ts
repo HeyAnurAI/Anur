@@ -168,8 +168,25 @@ export const SessionChoice = z.object({
 });
 
 /** Voice mode's calls, as the Mac app's `voice:*`. */
-export const VOICE_CALLS = ["status", "set", "warm", "hear", "listen", "speak"] as const;
+export const VOICE_CALLS = [
+  "status",
+  "set",
+  "warm",
+  "hear",
+  "listen",
+  "speak",
+  "finished",
+] as const;
 export type VoiceCall = (typeof VOICE_CALLS)[number];
+/** Those a Connect with voice mode answers when it doesn't say (`voiceCalls`): one from before it did. */
+export const FIRST_VOICE_CALLS: readonly string[] = [
+  "status",
+  "set",
+  "warm",
+  "hear",
+  "listen",
+  "speak",
+];
 
 export const ToHelper = z.discriminatedUnion("type", [
   z.object({
@@ -268,7 +285,8 @@ export const ToHelper = z.discriminatedUnion("type", [
   }),
   /**
    * One of voice mode's calls, as the Mac app's `voice:*` (status, set, warm, hear,
-   * listen, speak) with the same arguments; Connect answers with `voice`, the same `id`.
+   * listen, speak, finished) with the same arguments; Connect answers with `voice`, the same `id`.
+   * Only those it lists (`voiceCalls`): it closes the connection on one it doesn't know.
    */
   z.object({
     type: z.literal("voice"),
@@ -338,6 +356,8 @@ export const ToPage = z.discriminatedUnion("type", [
     files: z.boolean().optional(),
     /** It hears and speaks for voice mode, with the Mac app's models; an older Connect can't. */
     voice: z.boolean().optional(),
+    /** Voice mode's calls it answers; an older Connect doesn't say, and has `FIRST_VOICE_CALLS`. */
+    voiceCalls: z.array(z.string().max(60)).max(50).optional(),
     /** The Mac app's requests it answers for a space (`call`); none from an older Connect. */
     calls: z.array(z.string().max(60)).max(200).optional(),
   }),

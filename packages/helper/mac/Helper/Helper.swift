@@ -621,6 +621,8 @@ final class Helper {
         ready["files"] = true
         // It hears and speaks, as the Mac app's voice mode does.
         ready["voice"] = self.hasVoice
+        // The calls it answers: a page asks for no other, as an older Connect is asked for none of the newer.
+        ready["voiceCalls"] = VOICE_CALLS.sorted()
         // The Mac app's requests it answers for a space on this Mac (Design - Web Spaces).
         ready["calls"] = self.shared.spaceCalls
         if let newer = self.newer() { ready["newer"] = newer }

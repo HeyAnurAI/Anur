@@ -1460,6 +1460,14 @@ export const ipcContract = {
     request: z.object({ pcm: z.string().max(400_000), fresh: z.boolean().optional() }).strict(),
     response: z.object({ sure: z.array(z.number()).nullable() }),
   },
+  /**
+   * How sure it is (0 to 1), by the sound, that the person has finished: the open microphone's last
+   * `ms`, as `voice:listen` was given it. Null when that can't be told: the pause decides then.
+   */
+  "voice:finished": {
+    request: z.object({ ms: z.number().min(0).max(120_000) }).strict(),
+    response: z.object({ sure: z.number().nullable() }),
+  },
   /** The voice picked on this computer (Settings → Voice), told so plugins speak in it too. */
   "voice:picked": {
     request: z.object({ voice: z.string().max(40) }).strict(),
