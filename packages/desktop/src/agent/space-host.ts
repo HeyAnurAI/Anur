@@ -204,7 +204,7 @@ export function spaceHost(options: {
     }
     const known = choices.get(agent);
     if (!replacesKnown(known, next)) return;
-    void choices.set(agent, next);
+    choices.set(agent, next);
     // The asking page too: its folder may have no chat yet.
     for (const at of new Set([cwd, ...threads.keys()]))
       toPage(at, "agent:options", { agent, options: next });
@@ -248,7 +248,7 @@ export function spaceHost(options: {
         }, call),
       rememberOptions: (agent, options) => {
         if (!replacesKnown(choices.get(agent), options)) return;
-        void choices.set(agent, options);
+        choices.set(agent, options);
         toPage(at, "agent:options", { agent, options });
       },
       knownOptions: (agent) => choices.get(agent),
@@ -773,6 +773,7 @@ export function spaceHost(options: {
       // Each doc's typing session ends, so its history keeps it as one version.
       await Promise.all([...versions.values()].map((v) => v.endAll())).catch(() => undefined);
       await folders.closeAll();
+      await choices.saved();
     },
   };
 }

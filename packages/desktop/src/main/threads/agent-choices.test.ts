@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import type { SessionOption } from "../../agent/protocol.ts";
-import { ChoicesDue, modelsChanged, replacesKnown } from "./agent-choices.ts";
+import { AgentChoices, ChoicesDue, modelsChanged, replacesKnown } from "./agent-choices.ts";
 
 const model = (...values: string[]): SessionOption[] => [
   {
@@ -54,5 +57,39 @@ describe("asking an agent for its choices again", () => {
     expect(modelsChanged(list, model("opus", "sonnet", "saga"))).toBe(true);
     expect(modelsChanged([], list)).toBe(false);
     expect(modelsChanged(list, [])).toBe(false);
+  });
+});
+
+describe("the choices kept for the next launch", () => {
+  const dir = () => mkdtempSync(path.join(tmpdir(), "anur-choices-"));
+
+  it("are known at once, and the last ones set are the ones saved", async () => {
+    const at = dir();
+    const choices = new AgentChoices(at);
+    choices.set("claude-code", model("opus"));
+    choices.set("claude-code", model("opus", "sonnet"));
+    choices.set("kiro", model("auto", "opus"));
+    expect(choices.get("claude-code")).toEqual(model("opus", "sonnet"));
+    await choices.saved();
+    const next = new AgentChoices(at);
+    await next.load();
+    expect(next.get("claude-code")).toEqual(model("opus", "sonnet"));
+    expect(next.get("kiro")).toEqual(model("auto", "opus"));
+    expect(readFileSync(path.join(at, "agent", "choices.json"), "utf8")).toContain("sonnet");
+  });
+
+  it("only log a save that fails, and save again after it", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // A file where its folder should be.
+    const at = path.join(dir(), "file");
+    writeFileSync(at, "");
+    const choices = new AgentChoices(at);
+    choices.set("claude-code", model("opus", "sonnet"));
+    await expect(choices.saved()).resolves.toBeUndefined();
+    expect(choices.get("claude-code")).toEqual(model("opus", "sonnet"));
+    choices.set("kiro", model("auto", "opus"));
+    await choices.saved();
+    expect(warned).toHaveBeenCalledTimes(2);
+    warned.mockRestore();
   });
 });
