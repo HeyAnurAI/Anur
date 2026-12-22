@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choiceActs, choicePress, type OptionSet } from "./map-acts.ts";
+import { choiceActs, choicePress, taskExecutes, type OptionSet } from "./map-acts.ts";
 
 const set = (o: Partial<OptionSet> = {}): OptionSet => ({
   heading: "Retry strategy",
@@ -23,6 +23,29 @@ describe("a choice's buttons on the map (31.1)", () => {
 
   it("offers nothing while the agent is exploring it", () => {
     expect(choiceActs({ exploring: true })).toBeNull();
+  });
+});
+
+describe("Execute on a task's bar", () => {
+  const idle = { running: false, sends: false };
+
+  it("shows on every open task, one a person marked In progress too", () => {
+    for (const status of ["pending", "in_progress", "blocked"] as const)
+      expect(taskExecutes({ status, ...idle })).toBe(true);
+  });
+
+  it("is gone on a closed task and on a box that's no task", () => {
+    for (const status of ["done", "cancelled", null, undefined] as const)
+      expect(taskExecutes({ status, ...idle })).toBe(false);
+  });
+
+  it("is gone while its run goes, so it never starts twice", () => {
+    expect(taskExecutes({ status: "in_progress", ...idle, running: true })).toBe(false);
+    expect(taskExecutes({ status: "pending", ...idle, running: true })).toBe(false);
+  });
+
+  it("gives way to Send while what its run made waits to go out", () => {
+    expect(taskExecutes({ status: "in_progress", ...idle, sends: true })).toBe(false);
   });
 });
 
