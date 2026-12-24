@@ -21,6 +21,56 @@ export const openAgents = () => {
 };
 
 /**
+ * The agents to pick from, each with its mark as the picker's button shows it, the one
+ * picked ticked, then More agents…: the items of any menu that picks an agent (the
+ * message box's, a task's in My tasks). Anur's own menu, since the Mac's has no pictures.
+ */
+export function AgentItems({
+  agents,
+  value,
+  onPick,
+  onMore,
+}: {
+  agents: readonly AgentId[];
+  value: AgentId;
+  onPick: (agent: AgentId) => void;
+  onMore: () => void;
+}) {
+  return (
+    <>
+      <span className="panel-menu-part" role="group" aria-label="Agent">
+        {agents.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="menuitemradio"
+            aria-checked={id === value}
+            data-agent={id}
+            className="panel-menu-item with-icon"
+            onClick={() => {
+              onPick(id);
+            }}
+          >
+            <AgentMark agent={id} />
+            <span className="truncate">{AGENTS[id].name}</span>
+            {id === value ? (
+              <span className="panel-menu-tick" aria-hidden="true">
+                ✓
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </span>
+      <span className="panel-menu-part">
+        <button type="button" role="menuitem" className="panel-menu-item" onClick={onMore}>
+          More agents…
+        </button>
+      </span>
+    </>
+  );
+}
+
+/**
  * Which agent a thread runs on, among those switched on. With one agent on
  * there's nothing to pick, so it isn't shown; the menu ends in More agents….
  */
@@ -28,47 +78,50 @@ export function AgentPicker({
   value,
   agents,
   disabled,
+  up = true,
   onChange,
 }: {
   value: AgentId;
   agents: readonly AgentId[];
   disabled: boolean;
+  /** Opens upward, as under a message box; downward where there's room below. */
+  up?: boolean;
   onChange: (agent: AgentId) => void;
 }) {
   // A thread on an agent since switched off still names it.
   const shown = agents.includes(value) ? agents : [value, ...agents];
   if (shown.length <= 1) return null;
   return (
-    <label className="think-option">
-      {/* The agent's mark alone, its name on hover: the box shows the model beside it (2026-12-11). */}
-      <span className="think-pick" title={AGENTS[value].name}>
-        <AgentMark agent={value} />
-      </span>
-      <select
-        aria-label="Agent"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => {
-          if (e.target.value === MORE) {
+    <PanelMenu
+      label="Agent"
+      title={AGENTS[value].name}
+      className="think-picks think-agent"
+      up={up}
+      disabled={disabled}
+      // The agent's mark alone, its name on hover: the box shows the model beside it (2026-12-11).
+      button={
+        <span className="think-pick">
+          <AgentMark agent={value} />
+        </span>
+      }
+    >
+      {(close) => (
+        <AgentItems
+          agents={shown}
+          value={value}
+          onPick={(id) => {
+            close();
+            if (id !== value) onChange(id);
+          }}
+          onMore={() => {
+            close();
             openAgents();
-            return;
-          }
-          const next = shown.find((id) => id === e.target.value);
-          if (next) onChange(next);
-        }}
-      >
-        {shown.map((id) => (
-          <option key={id} value={id}>
-            {AGENTS[id].name}
-          </option>
-        ))}
-        <option value={MORE}>More agents…</option>
-      </select>
-    </label>
+          }}
+        />
+      )}
+    </PanelMenu>
   );
 }
-
-export const MORE = "__more_agents";
 
 /** Newly read choices, keeping what the person already picked where it is still offered. */
 export function withPicks(fresh: SessionOption[], now: SessionOption[]): SessionOption[] {

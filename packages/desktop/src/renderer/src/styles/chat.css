@@ -2795,8 +2795,20 @@ button.file-card-name:hover {
 }
 
 /* The agent picker sizes to its mark, so it is never cut. */
-.think-pickers .think-option:has(select[aria-label="Agent"]) {
+.think-pickers .think-agent {
   flex: none;
+}
+
+/* An agent in a menu: its mark as the picker shows it, its name, and a tick on the one picked. */
+.panel-menu-item.with-icon .agent-mark {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.panel-menu-tick {
+  margin-left: auto;
+  padding-left: 12px;
 }
 
 /* A part the person skipped: one quiet line in its set, with Undo. */
