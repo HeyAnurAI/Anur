@@ -114,7 +114,7 @@ export async function agentRows(
           ...base,
           ready: false,
           version,
-          fix: "Install Antigravity CLI, then run agy login",
+          fix: "Install Google's Antigravity CLI, then run agy login",
         };
       if (!version || !atLeast(version, AGY_MIN))
         return {

@@ -572,7 +572,7 @@ export function agy(opts: {
 }): AgentAdapter {
   return {
     id: "antigravity",
-    name: "Antigravity",
+    name: "Gemini",
     adapterVersion: "built-in",
     hookFlavor: "agy",
     // agy runs its start hook with the session's first prompt (spike, 2026-12-24).
@@ -582,13 +582,15 @@ export function agy(opts: {
       const found = await opts.locate();
       if (!found.agy)
         return {
-          fail: "Antigravity CLI isn't installed. Install it, sign in once with agy login, then try again.",
+          fail: "Gemini runs on Google's Antigravity CLI, which isn't installed. Install it, sign in once with agy login, then try again.",
         };
       if (!found.version || !atLeast(found.version, AGY_MIN))
-        return { fail: `Antigravity CLI ${AGY_MIN} or later is needed. Run agy update.` };
+        return {
+          fail: `Gemini needs Antigravity CLI ${AGY_MIN} or later. Run agy update.`,
+        };
       if (!(await opts.hookInstalled()))
         return {
-          fail: "Anur's hook isn't in Antigravity. Turn Antigravity on in Settings → Agents.",
+          fail: "Anur's hook isn't in Gemini. Turn Gemini on in Settings → Agents.",
         };
       await mkdir(path.join(opts.dir, "sessions"), { recursive: true });
       return {
@@ -607,7 +609,7 @@ export function agy(opts: {
     toolTitle: agyToolTitle,
     async bindSession(sessionId, guard) {
       if (!/^[\w.-]+$/.test(sessionId))
-        throw new Error(`Antigravity named a session oddly: ${sessionId}`);
+        throw new Error(`Gemini named a session oddly: ${sessionId}`);
       await writeFile(
         path.join(opts.dir, "sessions", `${sessionId}.json`),
         JSON.stringify({ config: guard.config }),

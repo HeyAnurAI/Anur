@@ -59,7 +59,7 @@ export function selfTest(
     const agy = flavor === "agy";
     const marker = kiro ? "ANUR_KIRO" : copilot ? "ANUR_COPILOT" : agy ? "ANUR_AGY" : null;
     const markerDir = path.join(root, flavor);
-    const who = kiro ? "a Kiro" : codex ? "a Codex" : agy ? "an Antigravity" : "a Copilot";
+    const who = kiro ? "a Kiro" : codex ? "a Codex" : agy ? "a Gemini" : "a Copilot";
     // Each session's thread is found in the marker's folder, or the one on Codex's line.
     const bound = marker !== null || codex;
     if (bound) {

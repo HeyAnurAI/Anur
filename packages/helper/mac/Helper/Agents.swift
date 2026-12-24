@@ -114,7 +114,7 @@ func agentName(_ id: String) -> String {
   case "copilot": return "Copilot"
   case "opencode": return "OpenCode"
   case "codex": return "Codex"
-  case "antigravity": return "Antigravity"
+  case "antigravity": return "Gemini"
   default: return "Claude Code"
   }
 }

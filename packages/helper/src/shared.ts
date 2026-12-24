@@ -51,7 +51,7 @@ export const AGENTS = [
   },
   { id: "opencode", name: "OpenCode", install: "https://opencode.ai", min: OPENCODE_MIN },
   { id: "codex", name: "Codex", install: "https://openai.com/codex", min: CODEX_MIN },
-  { id: "antigravity", name: "Antigravity", install: "https://antigravity.google", min: AGY_MIN },
+  { id: "antigravity", name: "Gemini", install: "https://antigravity.google", min: AGY_MIN },
 ];
 
 /** The map's tools a turn calls on most turns. */

@@ -30,7 +30,7 @@ export const AGY_MANIFEST = `${JSON.stringify({ name: "anur" }, null, 2)}\n`;
 
 /** agy's form: one named hook, its start a list of handlers, its tool calls under a matcher. */
 export const AGY_HOOK: GlobalHook = {
-  name: "Antigravity",
+  name: "Gemini",
   marker: "ANUR_AGY",
   flag: "--agy",
   file: agyHookFile,

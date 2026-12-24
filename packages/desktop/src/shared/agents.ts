@@ -167,7 +167,8 @@ export const AGENTS = {
     },
   },
   antigravity: {
-    name: "Antigravity",
+    // Shown by the name of its models, which people know it by (Harshit, 2026-12-24).
+    name: "Gemini",
     listed: "available",
     why: null,
     install: null,

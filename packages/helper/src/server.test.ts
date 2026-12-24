@@ -269,7 +269,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         { id: "copilot", name: "Copilot", state: "ready", version: "1.0.130" },
         { id: "opencode", name: "OpenCode", state: "ready", version: "1.19.9" },
         { id: "codex", name: "Codex", state: "ready", version: "0.174.0" },
-        { id: "antigravity", name: "Antigravity", state: "ready", version: "1.6.4" },
+        { id: "antigravity", name: "Gemini", state: "ready", version: "1.6.4" },
       ],
     });
     const old = await (

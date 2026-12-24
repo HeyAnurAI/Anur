@@ -52,7 +52,7 @@ describe("the thread check's self-test", HOOK_RUNS, () => {
     );
     // Antigravity lets a call run when its hook says nothing: that must fail the check.
     expect(selfTest(process.execPath, {}, lax, "agy")).toBe(
-      "the hook allowed an Antigravity session Anur doesn't know",
+      "the hook allowed a Gemini session Anur doesn't know",
     );
     expect(selfTest(process.execPath, {}, lax, "kiro")).toBe(
       "the hook allowed a Kiro session Anur doesn't know",

@@ -53,5 +53,5 @@ Call `anur_outline` on any Markdown file in the workspace. It should list the fi
 
 ## Notes
 
-- If the person uses Claude Code, Kiro, GitHub Copilot CLI, OpenCode, Grok CLI, Codex or Antigravity CLI, switching that agent on in Anur's Settings → Agents adds this same server for them.
+- If the person uses Claude Code, Kiro, GitHub Copilot CLI, OpenCode, Grok CLI, Codex or Gemini (Google's Antigravity CLI), switching that agent on in Anur's Settings → Agents adds this same server for them.
 - The server sends nothing off the computer. It talks to Anur over a local socket that only the person's account can open.

@@ -220,10 +220,10 @@ describe("the Antigravity adapter", () => {
       fail: expect.stringMatching(/isn't installed/) as unknown,
     });
     expect(await make("1.5.26").launch()).toMatchObject({
-      fail: expect.stringMatching(/1\.6\.4 or later/) as unknown,
+      fail: expect.stringMatching(/Antigravity CLI 1\.6\.4 or later/) as unknown,
     });
     expect(await make("1.6.4", false).launch()).toMatchObject({
-      fail: expect.stringMatching(/hook isn't in Antigravity/) as unknown,
+      fail: expect.stringMatching(/hook isn't in Gemini/) as unknown,
     });
   });
 

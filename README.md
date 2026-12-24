@@ -155,7 +155,7 @@ Anur drives the coding agent you already use, signed in with your own plan. It a
 | [GitHub Copilot CLI](https://github.com/features/copilot) | Yes         | Coming soon |
 | [OpenCode](https://opencode.ai)                           | Yes         | Coming soon |
 | [Codex](https://openai.com/codex)                         | Yes         | Coming soon |
-| [Antigravity CLI](https://antigravity.google)             | Yes         | Coming soon |
+| [Gemini](https://antigravity.google), on Antigravity CLI  | Yes         | Coming soon |
 | [Gemini CLI](https://github.com/google-gemini/gemini-cli) | Coming soon | Coming soon |
 
 Using another agent? [Ask for it](https://github.com/HeyAnurAI/Anur/issues), or add it: each agent is one entry in [`packages/desktop/src/shared/agents.ts`](packages/desktop/src/shared/agents.ts), and [the agent layer](docs/patterns.md#the-agent-layer) lists the steps.
