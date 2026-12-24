@@ -25,6 +25,12 @@ export type WebConnect = {
 export type WebHost = {
   /** Settings shows only what means something on the web, with these in place of the Mac's. */
   settings: WebSettings;
+  /**
+   * When what `settings` reads has changed, such as Anur Connect's agents after a switch:
+   * `stamp` differs then, and Settings is drawn again. Without it the switch only showed
+   * after a reload (2026-12-24).
+   */
+  changes?: { subscribe: (changed: () => void) => () => void; stamp: () => string };
   connect?: WebConnect;
 };
 
@@ -44,6 +50,13 @@ export function setWebHost(next: WebHost): void {
 export const webHost = (): WebHost | null => host;
 
 const never = () => () => undefined;
+const none = () => "";
+/** What Settings shows on the web, read again whenever the web says it changed; undefined in the Mac app. */
+export function useWebSettings(): WebSettings | undefined {
+  const changes = host?.changes;
+  useSyncExternalStore(changes ? changes.subscribe : never, changes ? changes.stamp : none);
+  return host?.settings;
+}
 /** The web's way to its agent while none is ready through Connect; null in the Mac app, or once one is. */
 export function useWebConnect(): WebConnect | null {
   const connect = host?.connect ?? null;
