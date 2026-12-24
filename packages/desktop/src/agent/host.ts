@@ -138,7 +138,7 @@ export class AgentHost {
   private readonly hookLogs = new Map<string, string>();
   /** Calls under way that their agent's hook sees first, for an agent that says which (`hooked`). */
   private readonly hookedCalls = new Set<string>();
-  /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot, OpenCode). */
+  /** Each session's working copies, and whether its agent's copies never ask (Grok, Copilot, OpenCode, Antigravity). */
   private readonly copiesOf = new Map<string, { dir: string; never: boolean }>();
   /** Each Kiro session's MCP servers and their state, as Kiro last reported them. */
   private readonly mcpStates = new Map<string, Map<string, string>>();
@@ -1221,7 +1221,11 @@ export class AgentHost {
 
 class ResumeFailed extends Error {}
 
-type Named = { title?: string | null; _meta?: Record<string, unknown> | null };
+type Named = {
+  title?: string | null;
+  _meta?: Record<string, unknown> | null;
+  rawInput?: unknown;
+};
 
 /** An MCP tool's own name ("mcp__anur__anur_report_run"), which Claude's adapter sends beside a title written for people. */
 export function mcpName(call: Named): string | null {
@@ -1233,15 +1237,20 @@ export function mcpName(call: Named): string | null {
 /**
  * Whether a call is to one of Anur's own tools. By its name where the agent sends one, else by
  * its title: Kiro's "@anur/…", Grok's "anur__…", and Claude's "anur: …" whole, since a shell
- * command's title is the command, and one may start with those words.
+ * command's title is the command, and one may start with those words. Antigravity's title
+ * names the tool alone ("MCP Tool anur_outline"), its input the server.
  */
 export function isOwnTool(call: Named): boolean {
   const name = mcpName(call);
   if (name) return name.startsWith("mcp__anur__");
   const title = call.title ?? "";
+  const input = call.rawInput as { ServerName?: unknown; ToolName?: unknown } | null | undefined;
   return (
     ["mcp__anur__", "@anur/", "anur__"].some((p) => title.startsWith(p)) ||
-    /^anur: \w+$/.test(title)
+    /^anur: \w+$/.test(title) ||
+    (input?.ServerName === "anur" &&
+      typeof input.ToolName === "string" &&
+      title === `MCP Tool ${input.ToolName}`)
   );
 }
 
@@ -1254,7 +1263,7 @@ export function touched(call: {
   const raw = call.rawInput;
   if (typeof raw === "string") return [...at, ...patchFiles(raw).map((f) => f.file)];
   const input = (raw ?? {}) as Record<string, unknown>;
-  const named = ["path", "file_path", "filePath", "target_file"]
+  const named = ["path", "file_path", "filePath", "target_file", "Path"]
     .map((k) => input[k])
     .filter((v): v is string => typeof v === "string");
   return [...at, ...named];

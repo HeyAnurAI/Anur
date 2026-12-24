@@ -3,6 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   MESSAGES,
+  agyAsClaude,
+  agyRedirected,
   asClaudeCall,
   decide,
   fromBash,
@@ -398,6 +400,30 @@ describe("Copilot's tools, read as Claude Code's", () => {
     expect(patchRedirected(patch, to)).toBe(
       patch.replace("Update File: plan.md", "Update File: /c/plan.md"),
     );
+  });
+});
+
+describe("Antigravity's tools, read as Claude Code's", () => {
+  const agy = (tool_name: string, tool_input: Record<string, unknown>) =>
+    decide(agyAsClaude({ tool_name, tool_input, cwd: config.folder }), config, resolve);
+
+  it("holds its file tools to the file rules by their Path, and its command to the shell rules", () => {
+    expect(agy("read_file", { Path: ".anur/docs/x.jsonl" })?.reason).toBe(MESSAGES.anur);
+    expect(agy("edit_file", { Path: "plan.md", Target: "a", Replacement: "b" })?.copy?.to).toBe(
+      path.join(config.copies, "plan.md"),
+    );
+    expect(agy("write_file", { Path: "src/app.ts", Content: "x" })).toBeNull();
+    expect(agy("run_command", { CommandLine: "git clean -xfd" })?.reason).toBe(MESSAGES.gitClean);
+    // Only the field to change goes back: agy merges it into the call.
+    expect(agyRedirected("/c/plan.md")).toEqual({ Path: "/c/plan.md" });
+  });
+
+  it("holds its other tools, a sub-agent's prompt included, to naming nothing in .anur/", () => {
+    const secret = path.join(config.anurDir, "docs/x.jsonl");
+    expect(agy("call_mcp_tool", { ServerName: "fs", Arguments: { file: secret } })?.reason).toBe(
+      MESSAGES.anur,
+    );
+    expect(agy("invoke_subagent", { Prompt: "Summarise the plan." })).toBeNull();
   });
 });
 

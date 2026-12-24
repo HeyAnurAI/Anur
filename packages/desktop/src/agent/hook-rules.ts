@@ -177,6 +177,33 @@ export const opencodeRedirected = (input: Record<string, unknown>, copy: string)
 export const copilotRedirected = (input: Record<string, unknown>, copy: string) =>
   typeof input.path === "string" ? { ...input, path: copy } : redirected(input, copy);
 
+/**
+ * Antigravity's tools as the Claude Code tools the rules know (spike on agy 1.6.4,
+ * 2026-12-24): its file tools name their file in `Path`, its shell's command is
+ * `CommandLine`. It has no search tool: it searches in the shell.
+ */
+export function agyAsClaude(call: ToolCall): ToolCall {
+  const input = call.tool_input;
+  const names: Record<string, string> = {
+    read_file: "Read",
+    edit_file: "Edit",
+    write_file: "Write",
+    run_command: "Bash",
+  };
+  const name = names[call.tool_name];
+  if (!name) return call;
+  if (name === "Bash")
+    return typeof input.CommandLine === "string"
+      ? { ...call, tool_name: name, tool_input: { ...input, command: input.CommandLine } }
+      : call;
+  return typeof input.Path === "string"
+    ? { ...call, tool_name: name, tool_input: { ...input, file_path: input.Path } }
+    : call;
+}
+
+/** What Antigravity's hook hands back to point a call at the working copy: only the field to change. */
+export const agyRedirected = (copy: string) => ({ Path: copy });
+
 const PATCH_FILE = /^\*\*\* (Update File|Add File|Delete File|Move to): (.+)$/;
 
 /** The files a patch (Codex's and Copilot's apply_patch) touches, each as written in it. */

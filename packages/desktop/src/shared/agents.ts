@@ -5,6 +5,7 @@
  *
  * An agent runs threads only once it passes its own thread check (Context,
  * "Which agents can run threads"): Gemini CLI waits for its hooks to run over ACP.
+ * Google's Antigravity CLI (`agy`), which runs the same Gemini models, passes it.
  */
 
 export const AGENT_IDS = [
@@ -14,6 +15,7 @@ export const AGENT_IDS = [
   "copilot",
   "opencode",
   "codex",
+  "antigravity",
   "gemini-cli",
 ] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -164,6 +166,25 @@ export const AGENTS = {
       tools: "installed",
     },
   },
+  antigravity: {
+    // Shown by the name of its models, which people know it by (Harshit, 2026-12-24).
+    name: "Gemini",
+    listed: "available",
+    why: null,
+    install: null,
+    // Its hook is told no mode, and changes a call only while allowing it.
+    copiesNeverAsk: true,
+    decisions: {
+      // A rule in Anur's own plugin, always on (agy 1.6.4's own docs; spike, 2026-12-24).
+      everywhere: {
+        home: { env: null, under: "home", dir: ".gemini" },
+        file: "config/plugins/anur/rules/anur-decisions.md",
+        kind: "own",
+        head: "---\ntrigger: always_on\n---\n\n",
+      },
+      tools: "installed",
+    },
+  },
   "gemini-cli": {
     name: "Gemini CLI",
     listed: "hidden",
@@ -229,6 +250,12 @@ export const OPENCODE_MIN = "1.19.6";
  * 0.174.0 through codex-acp 2.16.1 (2026-12-22).
  */
 export const CODEX_MIN = "0.174.0";
+
+/**
+ * Antigravity CLI's minimum: its plugin hooks over ACP, which refuse a call and
+ * change one, were spiked on 1.6.4 (2026-12-24).
+ */
+export const AGY_MIN = "1.6.4";
 
 /** Whether an agent's threads always run in its auto mode. */
 export const autoOnly = (id: AgentId): boolean =>

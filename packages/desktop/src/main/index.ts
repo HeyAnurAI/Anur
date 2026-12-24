@@ -110,6 +110,7 @@ import {
   findOpencode,
   loginPath,
 } from "../agent/find-claude.ts";
+import { agyDir } from "../agent/agy-hook.ts";
 import { copilotDir } from "../agent/copilot-hook.ts";
 import { SKILL_FILES } from "./claude-skill/skill-files.ts";
 import { opensOutside } from "@anur/core";
@@ -202,6 +203,7 @@ import type { FolderRead } from "./index-process/protocol.ts";
 import { loadRead, saveRead } from "./system-saved.ts";
 import { TaskHooks, taskHooksRun } from "./claude-plugin/task-hooks.ts";
 import { CodexInstall } from "./agents/codex-install.ts";
+import { AgyInstall } from "./agents/agy-install.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
 import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
@@ -745,6 +747,19 @@ async function startClaudeSkill(): Promise<void> {
       warn: (m) => {
         logLine("warn", "agents", m);
       },
+    }),
+    antigravity: new AgyInstall({
+      dir: agyDir(app.getPath("userData")),
+      node: process.execPath,
+      hook: hookEntry(here),
+      mcp: {
+        type: "stdio",
+        command: process.execPath,
+        args: [path.join(here, "mcp-server.js")],
+        env: { ELECTRON_RUN_AS_NODE: "1", ANUR_TERMINAL: terminalFile },
+      },
+      skillFiles: SKILL_FILES,
+      release: isRelease,
     }),
     grok: new GrokInstall({
       grok: async () => findGrok(await loginPath()),

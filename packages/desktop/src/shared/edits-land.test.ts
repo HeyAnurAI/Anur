@@ -42,4 +42,23 @@ describe("whether edits land as they come", () => {
     expect(editsLand(codex("agent-full-access"))).toBe(true);
     expect(editsLand(codex("read-only"))).toBe(false);
   });
+
+  it("reads Antigravity's modes: accept edits and auto land, its default and plan propose", () => {
+    const agy = (current: string) => [
+      {
+        id: "mode",
+        name: "Mode",
+        current,
+        choices: ["default", "accept-edits", "auto", "plan"].map((value) => ({
+          value,
+          name: value,
+          description: null,
+        })),
+      },
+    ];
+    expect(editsLand(agy("accept-edits"))).toBe(true);
+    expect(editsLand(agy("auto"))).toBe(true);
+    expect(editsLand(agy("default"))).toBe(false);
+    expect(editsLand(agy("plan"))).toBe(false);
+  });
 });

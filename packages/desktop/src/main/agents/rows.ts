@@ -1,4 +1,5 @@
 import {
+  AGY_MIN,
   atLeast,
   CODEX_MIN,
   COPILOT_MIN,
@@ -8,9 +9,11 @@ import {
 } from "../../agent/adapters.ts";
 import {
   type ClaudeLook,
+  agyVersion,
   claudeVersion,
   codexVersion,
   copilotVersion,
+  findAgy,
   findCodex,
   findCopilot,
   findGrok,
@@ -100,6 +103,25 @@ export async function agentRows(
           ready: false,
           version,
           fix: `Needs Codex ${CODEX_MIN} or later. Run codex update`,
+        };
+      return { ...base, ready: true, version, fix: null };
+    }
+    if (id === "antigravity") {
+      const agy = await findAgy(pathEnv);
+      const version = agy ? await agyVersion(agy) : null;
+      if (!agy)
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: "Install Google's Antigravity CLI, then run agy login",
+        };
+      if (!version || !atLeast(version, AGY_MIN))
+        return {
+          ...base,
+          ready: false,
+          version,
+          fix: `Needs Antigravity CLI ${AGY_MIN} or later. Run agy update`,
         };
       return { ...base, ready: true, version, fix: null };
     }

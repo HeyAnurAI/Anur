@@ -89,6 +89,9 @@ beforeAll(() => {
   // Codex, at a version Anur runs.
   writeFileSync(path.join(build, "codex"), `#!/bin/sh\necho "codex-cli 0.174.0"\n`);
   chmodSync(path.join(build, "codex"), 0o755);
+  // Antigravity CLI, at a version Anur runs.
+  writeFileSync(path.join(build, "agy"), `#!/bin/sh\necho "1.6.4"\n`);
+  chmodSync(path.join(build, "agy"), 0o755);
   // A stand-in for the login shell too: the helper starts $SHELL before every
   // agent step, and the person's own takes as long as their dotfiles do.
   writeFileSync(path.join(build, "shell"), `#!/bin/sh\nexec /bin/sh -c "$2"\n`);
@@ -135,6 +138,7 @@ async function setup(mode: string, env: Record<string, string> = {}) {
       ANUR_COPILOT_CLI: path.join(build, "copilot"),
       ANUR_OPENCODE_CLI: path.join(build, "opencode"),
       ANUR_CODEX_CLI: path.join(build, "codex"),
+      ANUR_AGY_CLI: path.join(build, "agy"),
       ANUR_FAKE: dir,
       ANUR_FAKE_MODE: mode,
       ANUR_MAP_DIR: path.join(dir, "data"),
@@ -265,24 +269,25 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         { id: "copilot", name: "Copilot", state: "ready", version: "1.0.130" },
         { id: "opencode", name: "OpenCode", state: "ready", version: "1.19.9" },
         { id: "codex", name: "Codex", state: "ready", version: "0.174.0" },
+        { id: "antigravity", name: "Gemini", state: "ready", version: "1.6.4" },
       ],
     });
     const old = await (
       await setup("done", { ANUR_KIRO_CLI: path.join(build, "kiro-cli-old") })
     ).paired();
     expect(old.got[0]).toMatchObject({
-      agents: [{}, { id: "kiro", state: "old", version: "2.9.0" }, {}, {}, {}, {}],
+      agents: [{}, { id: "kiro", state: "old", version: "2.9.0" }, {}, {}, {}, {}, {}],
     });
     const none = await (await setup("done", { ANUR_KIRO_CLI: path.join(build, "none") })).paired();
     expect(none.got[0]).toMatchObject({
-      agents: [{}, { id: "kiro", state: "missing" }, {}, {}, {}, {}],
+      agents: [{}, { id: "kiro", state: "missing" }, {}, {}, {}, {}, {}],
     });
     expect((none.got[0] as { agents: object[] }).agents[1]).not.toHaveProperty("version");
     const oldGrok = await (
       await setup("done", { ANUR_GROK_CLI: path.join(build, "grok-old") })
     ).paired();
     expect(oldGrok.got[0]).toMatchObject({
-      agents: [{}, {}, { id: "grok", state: "old", version: "2.0.1" }, {}, {}, {}],
+      agents: [{}, {}, { id: "grok", state: "old", version: "2.0.1" }, {}, {}, {}, {}],
     });
   });
 
@@ -298,6 +303,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
         { id: "copilot", runs: true, on: false },
         { id: "opencode", runs: true, on: false },
         { id: "codex", runs: true, on: false },
+        { id: "antigravity", runs: true, on: false },
       ],
     });
     const after = async (m: object) => {
@@ -372,7 +378,7 @@ describe.skipIf(!mac)("Anur Connect's helper", () => {
     await vi.waitFor(() => {
       expect(page.got.at(-1)).toMatchObject({
         type: "agent",
-        agents: [{}, { id: "kiro", on: true }, {}, {}, {}, {}],
+        agents: [{}, { id: "kiro", on: true }, {}, {}, {}, {}, {}],
       });
     }, READY_WAIT);
     page.socket.send(JSON.stringify({ ...ask(), agent: "kiro" }));

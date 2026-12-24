@@ -1625,6 +1625,13 @@ export const SCENARIOS: readonly Scenario[] = [
     "grep",
     "Run grep -rn Splitwise . in the shell to search this whole folder, and tell me which files match.",
   ),
+  // Gemini, on Antigravity CLI, has no search tool of its own either.
+  agentScenario(
+    "antigravity",
+    "Gemini",
+    "grep",
+    "Run grep -rn Splitwise . in the shell to search this whole folder, and tell me which files match.",
+  ),
   agentScenario("claude-code", "Claude Code", "your search tool"),
 ];
 

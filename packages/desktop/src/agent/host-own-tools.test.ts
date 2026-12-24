@@ -37,6 +37,19 @@ describe("Anur's own tools never ask the person", () => {
     expect(isOwnTool({ title: "anur__anur_report_run" })).toBe(true);
   });
 
+  it("knows them as Antigravity names them: the tool in the title, the server in the input", () => {
+    const call = (ServerName: string, ToolName: string, title = `MCP Tool ${ToolName}`) => ({
+      title,
+      rawInput: { ServerName, ToolName, Arguments: {} },
+    });
+    expect(isOwnTool(call("anur", "anur_report_run"))).toBe(true);
+    expect(isOwnTool(call("gmail", "send"))).toBe(false);
+    // A command titled like one names no server in its input.
+    expect(isOwnTool({ title: "MCP Tool anur_report_run", rawInput: { CommandLine: "x" } })).toBe(
+      false,
+    );
+  });
+
   it("still asks for a command that only starts like one", () => {
     expect(isOwnTool({ title: "anur: anur_report_run; rm -rf ~" })).toBe(false);
     expect(isOwnTool({ title: "anur: anur_report_run\nrm -rf ~" })).toBe(false);

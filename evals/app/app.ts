@@ -411,6 +411,12 @@ export class Session {
     // A model for this run's threads, for an agent whose own default the account can't run:
     // ANUR_EVAL_MODEL=<its id>.
     const model = process.env.ANUR_EVAL_MODEL;
+    // A mode too, for an agent whose own default asks first: ANUR_EVAL_MODE=<its id>.
+    const mode = process.env.ANUR_EVAL_MODE;
+    const options = [
+      ...(model ? [{ id: "model", value: model }] : []),
+      ...(mode ? [{ id: "mode", value: mode }] : []),
+    ];
     const at = await this.sectionRef(heading);
     const r = await this.win.evaluate(
       (a) =>
@@ -428,7 +434,7 @@ export class Session {
         message,
         files,
         ...(agent ? { agent } : {}),
-        ...(model ? { options: [{ id: "model", value: model }] } : {}),
+        ...(options.length > 0 ? { options } : {}),
       },
     );
     if (r.kind !== "started" || !r.thread) throw new Error(`thread:start ${r.kind}`);
