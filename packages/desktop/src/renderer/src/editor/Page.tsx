@@ -15,7 +15,7 @@ import {
   type SectionTree,
 } from "@anur/core";
 import { useEffect, useRef, useState } from "react";
-import type { Response } from "../../../shared/ipc-contract.ts";
+import type { Response, ThreadView } from "../../../shared/ipc-contract.ts";
 import { anur } from "../bridge.ts";
 import { TERMINAL_EDIT, UNSAVED_EDIT } from "../../../shared/agents.ts";
 import { CloseIcon } from "../regions/Icons.tsx";
@@ -78,6 +78,13 @@ import {
   type PreviewActions,
 } from "./previews/preview-widget.ts";
 import { ownSaves } from "./previews/own-saves.ts";
+import {
+  optionActions,
+  optionDecorations,
+  optionExtension,
+  setOptionThreads,
+  type OptionActions,
+} from "./options/option-row.ts";
 import { holdsWork } from "../quiet.ts";
 import { handover } from "./handover.ts";
 import { titleTyped } from "./title-typed.ts";
@@ -189,6 +196,8 @@ export function Page({
   const preview = useRef(new Compartment());
   /** The folder's docs, so links to missing docs show faded (8.5). */
   const known = useRef(new Compartment());
+  /** The chats' option rows (option-row.ts): on the page as read, never in Source. */
+  const optionRows = useRef(new Compartment());
   const sourceNow = useRef(source);
   sourceNow.current = source;
   // Read when a doc opens; a folder's list changing doesn't reopen the doc.
@@ -590,6 +599,17 @@ export function Page({
       const part = preview?.parts.find((x) => sectionKey(x.path) === sectionKey(path));
       return part ? { thread, part } : null;
     };
+    /** A chat's option on the page does what its box on the map does: the chat panel hears both. */
+    const optionActs: OptionActions = {
+      press: (thread, option, act) => {
+        window.dispatchEvent(
+          new CustomEvent("anur:map-choice", { detail: { thread, option, act } }),
+        );
+      },
+      open: (thread) => {
+        window.dispatchEvent(new CustomEvent("anur:open-thread", { detail: { thread } }));
+      },
+    };
     const onUsePreview = (e: Event) => {
       const at = partOf(e);
       if (at) void applyPreviewPart(at.thread, at.part);
@@ -733,6 +753,42 @@ export function Page({
     const offPreviews = anur.on("preview:changed", ({ path }) => {
       if (path === doc.path) void loadPreviews();
     });
+    /**
+     * The doc's chats, whose open options show under their sections (option-row.ts). Listed
+     * once, then kept from main's events, as the chat panel keeps its own.
+     */
+    let chats: ThreadView[] = [];
+    const drawOptions = () => {
+      if (!closed) editor.dispatch({ effects: setOptionThreads.of(chats) });
+    };
+    const loadOptions = () => {
+      if (!threadsOn) return;
+      void anur
+        .call("thread:list", { path: doc.path, text: editor.state.doc.toString() })
+        .then(({ threads }) => {
+          chats = threads.filter((t) => !t.closed);
+          drawOptions();
+        });
+    };
+    const offChats = threadsOn
+      ? anur.on("thread:event", (e) => {
+          if (e.kind !== "thread" || e.path !== doc.path) return;
+          const at = chats.findIndex((t) => t.id === e.thread.id);
+          const rest = chats.filter((t) => t.id !== e.thread.id);
+          chats = e.thread.closed
+            ? rest
+            : at < 0
+              ? [...rest, e.thread]
+              : chats.map((t) => (t.id === e.thread.id ? e.thread : t));
+          drawOptions();
+        })
+      : () => undefined;
+    const onChatDeleted = (e: Event) => {
+      const { thread } = (e as CustomEvent<{ thread: string }>).detail;
+      chats = chats.filter((t) => t.id !== thread);
+      drawOptions();
+    };
+    window.addEventListener("anur:thread-deleted", onChatDeleted);
     // A new map shows as its chat writes it: off the undo stack and never saved, the page
     // held while it shows; when the Write ends the doc goes back, and the edit lands as any does.
     const offDraft = anur.on("preview:draft", ({ path, thread, text }) => {
@@ -836,7 +892,15 @@ export function Page({
           pagePath.of(doc.path),
           // Widths people dragged its tables' columns to, kept beside the doc.
           ...(markdownDoc ? [tableWidthsOf(doc.path)] : []),
-          ...(threadsOn ? [previewExtension, previewActions.of(actions)] : []),
+          ...(threadsOn
+            ? [
+                previewExtension,
+                previewActions.of(actions),
+                optionExtension,
+                optionActions.of(optionActs),
+                optionRows.current.of(sourceNow.current ? [] : optionDecorations),
+              ]
+            : []),
           EditorView.contentAttributes.of({
             "aria-label": `Page: ${fileName}`,
             spellcheck: "true",
@@ -1143,6 +1207,7 @@ export function Page({
     view.current = editor;
     if (markdownDoc) restoreFolds(editor, doc.path);
     void loadPreviews();
+    loadOptions();
     setConflicts(markdownDoc ? conflictsIn(doc.text).length : 0);
     onView(editor);
     startupMark("page shown");
@@ -1198,6 +1263,7 @@ export function Page({
           });
           // Edits that came while it was behind land now, as they would have.
           void loadPreviews();
+          loadOptions();
           // Main makes it the open doc again; one it stopped watching, as after a move, is read again.
           void anur.call("doc:shown", { path: doc.path }).then(({ kept }) => {
             if (kept || closed) return;
@@ -1230,6 +1296,8 @@ export function Page({
       dropHold();
       for (const off of asked) off();
       offPreviews();
+      offChats();
+      window.removeEventListener("anur:thread-deleted", onChatDeleted);
       offDraft();
       offReplace();
       offRelink();
@@ -1306,7 +1374,12 @@ export function Page({
 
   // ⌘E: switch between live preview and source without reopening the doc.
   useEffect(() => {
-    view.current?.dispatch({ effects: preview.current.reconfigure(previewFor(source, lines)) });
+    view.current?.dispatch({
+      effects: [
+        preview.current.reconfigure(previewFor(source, lines)),
+        optionRows.current.reconfigure(source ? [] : optionDecorations),
+      ],
+    });
     // Back from source, the marks are read again.
     if (!source) loadMarksNow.current();
   }, [source, lines]);

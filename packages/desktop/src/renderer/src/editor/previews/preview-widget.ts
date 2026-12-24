@@ -77,7 +77,7 @@ export const previewState = StateField.define<State>({
  * title section after the file, and parts are found by heading path.
  */
 let cached: { doc: unknown; file: string; tree: SectionTree } | null = null;
-function treeOf(state: EditorState): SectionTree {
+export function treeOf(state: EditorState): SectionTree {
   const file = state.facet(pagePath).split("/").pop() ?? "";
   if (cached?.doc !== state.doc || cached.file !== file)
     cached = {
@@ -375,7 +375,7 @@ function drawTable(el: HTMLElement, rows: string[]) {
 }
 
 /** The proposed text, drawn as the page draws it: headings, lists, tables and inline styles. */
-function drawMarkdown(el: HTMLElement, text: string) {
+export function drawMarkdown(el: HTMLElement, text: string) {
   for (const block of text.split(/\n{2,}/)) {
     if (!block.trim()) continue;
     const lines = block.split("\n");
