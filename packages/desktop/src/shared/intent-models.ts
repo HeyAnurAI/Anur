@@ -14,5 +14,6 @@ export const INTENT_MODEL: Record<AgentId, string | null> = {
   copilot: null,
   opencode: null,
   codex: null,
+  antigravity: null,
   "gemini-cli": null,
 };

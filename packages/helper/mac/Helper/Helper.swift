@@ -271,7 +271,7 @@ final class Helper {
     voice = VoiceHost(hostDir: hostDir)
     hasVoice = FileManager.default.fileExists(atPath: hostDir.appendingPathComponent("voice-host.js").path)
     switches = AgentSwitches(dir, first: shared.agent["id"] ?? "claude-code")
-    // Kiro's and Copilot's guards back in place if they were left on (34.5).
+    // Kiro's, Copilot's and Antigravity's guards back in place if they were left on (34.5).
     for id in HostAgent.globalGuards where switches.on.contains(id) { host.guardAgent(id, true) }
     pairing = Pairing(token: token, origin: origin, subprotocol: shared.subprotocol, codeMs: shared.codeMs)
     sessions = OwnSessions(dir)
@@ -336,7 +336,9 @@ final class Helper {
   private func status() { onStatus(Status(pages: pageCount, agent: lastAgent)) }
 
   /// The agents Connect can run chats on, through the Mac app's agent host (34.11, 34.5).
-  private let runnable = ["claude-code", "kiro", "grok", "copilot", "opencode", "codex"]
+  private let runnable = [
+    "claude-code", "kiro", "grok", "copilot", "opencode", "codex", "antigravity",
+  ]
 
   /// The agents as the page lists them: every one, and the one new chats start on.
   private func agentMessage(_ agent: [String: Any], _ agents: [[String: Any]]) -> [String: Any] {
@@ -552,7 +554,7 @@ final class Helper {
       case .setAgent(let id, let on):
         // Only an agent Connect can run chats on is switched; the others wait for it (34.5).
         if self.runnable.contains(id) { self.switches.set(id, on) }
-        // Kiro and Copilot run a chat only with Anur's guard in their hooks: kept while on.
+        // Kiro, Copilot and Antigravity run a chat only with Anur's guard in their hooks: kept while on.
         self.host.guardAgent(id, self.switches.on.contains(id))
         self.readAgent { send(self.agentMessage($0, $1)) }
       case .probe(let agent, let picks, let request):

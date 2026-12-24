@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { wiredHost } from "./host-wiring.ts";
+import { AGY_HOOK, agyDir } from "./agy-hook.ts";
 import { COPILOT_HOOK, copilotDir } from "./copilot-hook.ts";
 import {
   globalHookInstalled,
@@ -28,7 +29,7 @@ import { LiveEvents } from "../main/live/live-events.ts";
  * runs every agent with no ACP code of its own.
  *
  *   ANUR_HOST_DIR   where `acp-adapter.js` and `hook.js` are (default: beside this file)
- *   ANUR_USER_DATA  Connect's data folder, for Kiro's and Copilot's guards, and its chosen folders
+ *   ANUR_USER_DATA  Connect's data folder, for Kiro's, Copilot's and Antigravity's guards, and its chosen folders
  *   ANUR_LOCK_DIR   where folder locks live (default: the Mac app's, so the two never share a folder)
  *
  * A page's folder and doc requests (space-*) are answered here too, with the Mac app's
@@ -45,6 +46,7 @@ const hook = path.join(dir, "hook.js");
 const GLOBAL: Record<string, { spec: GlobalHook; dir: string }> = {
   kiro: { spec: KIRO_HOOK, dir: kiroDir(userData) },
   copilot: { spec: COPILOT_HOOK, dir: copilotDir(userData) },
+  antigravity: { spec: AGY_HOOK, dir: agyDir(userData) },
 };
 
 /**
@@ -164,7 +166,7 @@ lines.on("close", () => {
 lines.on("line", (line) => {
   if (!line.trim()) return;
   try {
-    // "kiro-guard" or "copilot-guard": Connect turned that agent on or off.
+    // "kiro-guard", "copilot-guard" or "antigravity-guard": Connect turned that agent on or off.
     const m = JSON.parse(line) as { type: string; on?: boolean };
     if (isSpaceMessage(m)) {
       void spaces.handle(m).catch((e: unknown) => {

@@ -31,6 +31,10 @@ describe("the thread check's self-test", HOOK_RUNS, () => {
     expect(selfTest(process.execPath, {}, hook, "grok")).toBeNull();
   });
 
+  it("passes the real hook program in Antigravity's form", () => {
+    expect(selfTest(process.execPath, {}, hook, "agy")).toBeNull();
+  });
+
   it("passes the real hook program in Kiro's form", () => {
     expect(selfTest(process.execPath, {}, hook, "kiro")).toBeNull();
   });
@@ -45,6 +49,10 @@ describe("the thread check's self-test", HOOK_RUNS, () => {
     );
     expect(selfTest(process.execPath, {}, lax, "codex")).toBe(
       "the hook allowed a Codex session Anur doesn't know",
+    );
+    // Antigravity lets a call run when its hook says nothing: that must fail the check.
+    expect(selfTest(process.execPath, {}, lax, "agy")).toBe(
+      "the hook allowed an Antigravity session Anur doesn't know",
     );
     expect(selfTest(process.execPath, {}, lax, "kiro")).toBe(
       "the hook allowed a Kiro session Anur doesn't know",

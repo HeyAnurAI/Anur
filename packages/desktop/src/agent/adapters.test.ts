@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { THREAD_SESSION_ENV } from "@anur/system";
 import { mkdtemp, readFile } from "node:fs/promises";
 import {
+  AGY_COPIES_NOTE,
+  agy,
+  agyToolTitle,
   atLeast,
   BARE_SYSTEM,
   claudeCode,
@@ -195,6 +198,74 @@ describe("the Kiro adapter", () => {
     expect(launch.args).toEqual(["acp", "--agent-engine", "v3", "--auth-method", "cli"]);
     expect(launch.env.ANUR_KIRO).toBe(dir);
     expect(make("3.5.0").clientMeta).toEqual({ kiro: { hooks: { enabled: true, v2: true } } });
+  });
+});
+
+describe("the Antigravity adapter", () => {
+  const make = (version: string | null, installed = true, dir = "/data/agy") =>
+    agy({
+      dir,
+      locate: () => Promise.resolve({ agy: version ? "/x/agy" : null, version, path: "/usr/bin" }),
+      hookInstalled: () => Promise.resolve(installed),
+    });
+  const guard = {
+    hook: { command: "/x/node", args: ["/x/hook.js", "/t/hook.json"] },
+    config: "/t/hook.json",
+    anurDir: "/v/.anur",
+    copies: "/copies/t1",
+  };
+
+  it("needs Antigravity CLI 1.6.4 or later, and Anur's hook in it", async () => {
+    expect(await make(null).launch()).toMatchObject({
+      fail: expect.stringMatching(/isn't installed/) as unknown,
+    });
+    expect(await make("1.5.26").launch()).toMatchObject({
+      fail: expect.stringMatching(/1\.6\.4 or later/) as unknown,
+    });
+    expect(await make("1.6.4", false).launch()).toMatchObject({
+      fail: expect.stringMatching(/hook isn't in Antigravity/) as unknown,
+    });
+  });
+
+  it("starts agy's own ACP server, marked so only its sessions meet Anur's hook", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "anur-agy-"));
+    const launch = await make("1.6.4", true, dir).launch();
+    if ("fail" in launch) throw new Error(launch.fail);
+    expect([launch.command, ...launch.args]).toEqual(["/x/agy", "acp"]);
+    expect(launch.env).toMatchObject({ ANUR_AGY: dir, [THREAD_SESSION_ENV]: "1" });
+    await make("1.6.4", true, dir).bindSession?.("s-1", guard);
+    expect(JSON.parse(await readFile(path.join(dir, "sessions", "s-1.json"), "utf8"))).toEqual({
+      config: "/t/hook.json",
+    });
+    await expect(make("1.6.4", true, dir).bindSession?.("../x", guard)).rejects.toThrow(/oddly/);
+  });
+
+  it("opens each session with its working copies in reach and told not to speak of the hook", () => {
+    const a = make("1.6.4");
+    expect(a.sessionParams?.(guard)).toEqual({ additionalDirectories: ["/copies/t1"] });
+    expect(a.sessionMeta(guard)).toEqual({
+      antigravity: { systemPrompt: { append: AGY_COPIES_NOTE } },
+    });
+    expect(a.sessionMeta(guard, null, { system: "Map rules." })).toEqual({
+      antigravity: { systemPrompt: { append: `${AGY_COPIES_NOTE}\n\nMap rules.` } },
+    });
+    expect(a.startsOnPrompt).toBe(true);
+  });
+});
+
+describe("Antigravity's step titles", () => {
+  it("read as Claude Code's, by what the call's input names", () => {
+    expect(agyToolTitle("File notes.md", { Path: "/v/notes.md" })).toBe("Read /v/notes.md");
+    expect(agyToolTitle("File notes.md", { Path: "/v/notes.md", Target: "a" })).toBe(
+      "Edit /v/notes.md",
+    );
+    expect(agyToolTitle("File new.md", { Path: "/v/new.md", Content: "x" })).toBe(
+      "Write /v/new.md",
+    );
+    expect(
+      agyToolTitle("MCP Tool anur_outline", { ServerName: "anur", ToolName: "anur_outline" }),
+    ).toBe("mcp__anur__anur_outline");
+    expect(agyToolTitle("ls -la", { CommandLine: "ls -la" })).toBe("ls -la");
   });
 });
 

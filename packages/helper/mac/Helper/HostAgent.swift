@@ -189,8 +189,8 @@ final class HostAgent {
     }
   }
 
-  /// The agents whose guard is one global hook (Kiro's, Copilot's).
-  static let globalGuards: Set<String> = ["kiro", "copilot"]
+  /// The agents whose guard is one global hook (Kiro's, Copilot's, Antigravity's).
+  static let globalGuards: Set<String> = ["kiro", "copilot", "antigravity"]
 
   /// An agent's guard in its hooks while it's on, as the host keeps it (34.5): left to
   /// Anur for Mac when it guards that agent already, and only Connect's own taken out.

@@ -291,3 +291,27 @@ export async function findCodex(
 
 /** "codex-cli 0.174.0" → "0.174.0". */
 export const codexVersion = claudeVersion;
+
+/** Where `agy` (Google's Antigravity CLI) is, or null when it isn't installed. Never on Windows: not tried there yet. */
+export async function findAgy(
+  pathEnv: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<string | null> {
+  if (platform === "win32") return null;
+  const forced = process.env.ANUR_AGY_CLI;
+  if (forced) return (await executable(forced)) ? forced : null;
+  const candidates = [
+    ...pathEnv
+      .split(path.delimiter)
+      .filter(Boolean)
+      .map((d) => path.join(d, "agy")),
+    path.join(os.homedir(), ".local", "bin", "agy"),
+    "/opt/homebrew/bin/agy",
+    "/usr/local/bin/agy",
+  ];
+  for (const c of candidates) if (await executable(c)) return c;
+  return null;
+}
+
+/** "1.6.4" → "1.6.4". */
+export const agyVersion = claudeVersion;

@@ -26,9 +26,10 @@ export function selfTest(
   /**
    * Claude Code's hook form; Kiro's (its tool names, one global hook, exit code 2 to
    * refuse); Grok's (its tool names); Copilot's (one global hook, its edit a patch); or
-   * Codex's (its folder on the hook's line, its edit a patch in `command`).
+   * Codex's (its folder on the hook's line, its edit a patch in `command`); or
+   * Antigravity's (one global hook, its own fields in and out).
    */
-  flavor: "claude" | "kiro" | "grok" | "copilot" | "opencode" | "codex" = "claude",
+  flavor: "claude" | "kiro" | "grok" | "copilot" | "opencode" | "codex" | "agy" = "claude",
 ): string | null {
   // The real path: the hook resolves symlinks, as macOS's /var to /private/var.
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "anur-check-")));
@@ -55,9 +56,10 @@ export function selfTest(
     const copilot = flavor === "copilot";
     // A global hook's marker folder, where the session's thread is found.
     const codex = flavor === "codex";
-    const marker = kiro ? "ANUR_KIRO" : copilot ? "ANUR_COPILOT" : null;
+    const agy = flavor === "agy";
+    const marker = kiro ? "ANUR_KIRO" : copilot ? "ANUR_COPILOT" : agy ? "ANUR_AGY" : null;
     const markerDir = path.join(root, flavor);
-    const who = kiro ? "Kiro" : codex ? "Codex" : "Copilot";
+    const who = kiro ? "a Kiro" : codex ? "a Codex" : agy ? "an Antigravity" : "a Copilot";
     // Each session's thread is found in the marker's folder, or the one on Codex's line.
     const bound = marker !== null || codex;
     if (bound) {
@@ -89,7 +91,24 @@ export function selfTest(
         };
     const patchOf = (file: string) =>
       `*** Begin Patch\n*** Update File: ${file}\n@@\n-# Plan\n+# Plan!\n*** End Patch\n`;
+    // Antigravity's names, and where each names its file or command (spike, 2026-12-24).
+    const AGY: Record<string, [string, string]> = {
+      Read: ["read_file", "Path"],
+      Edit: ["edit_file", "Path"],
+      Write: ["write_file", "Path"],
+      Bash: ["run_command", "CommandLine"],
+    };
     const tool = (tool_name: string, tool_input: Record<string, unknown>) => {
+      if (agy) {
+        const [name, key] = AGY[tool_name] ?? [tool_name, "Path"];
+        const given = tool_input.file_path ?? tool_input.command;
+        return {
+          hookEventName: "PreToolUse",
+          conversationId: "check",
+          toolCall: { id: `check-${tool_name}`, name, args: { [key]: given } },
+          cwd: folder,
+        };
+      }
       if (codex) {
         // Codex has no file tools: it reads in the shell, and its edit is a patch in `command`.
         const file = typeof tool_input.file_path === "string" ? tool_input.file_path : "";
@@ -225,11 +244,13 @@ export function selfTest(
             ? [hook, "--copilot"]
             : codex
               ? [hook, "--codex", markerDir]
-              : grok
-                ? [hook, config, "--grok"]
-                : opencode
-                  ? [hook, config, "--opencode"]
-                  : [hook, config],
+              : agy
+                ? [hook, "--agy"]
+                : grok
+                  ? [hook, config, "--grok"]
+                  : opencode
+                    ? [hook, config, "--opencode"]
+                    : [hook, config],
         {
           input: JSON.stringify(call),
           env: {
@@ -245,12 +266,17 @@ export function selfTest(
       // The person's own sessions carry no marker, and pass untouched.
       const own = runHook(tool("Read", { file_path: ".anur/docs/other.jsonl" }), false);
       if (own.status !== 0 || own.stdout.trim())
-        return `the hook touched a ${who} session that isn't Anur's`;
+        return `the hook touched ${who} session that isn't Anur's`;
     }
     if (bound) {
       // A session Anur didn't start, such as a sub-agent's, is refused.
-      const stray = runHook({ ...tool("Bash", { command: "ls" }), session_id: "unknown" });
-      if (stray.status !== 2) return `the hook allowed a ${who} session Anur doesn't know`;
+      const stray = runHook({
+        ...tool("Bash", { command: "ls" }),
+        ...(agy ? { conversationId: "unknown" } : { session_id: "unknown" }),
+      });
+      // Antigravity takes a refusal as a decision on stdout; a failed hook lets the call run.
+      const strayRefused = agy ? agyOut(stray.stdout).decision === "deny" : stray.status === 2;
+      if (!strayRefused) return `the hook allowed ${who} session Anur doesn't know`;
     }
     for (const s of samples) {
       const run = runHook(s.call);
@@ -258,6 +284,13 @@ export function selfTest(
         return `the hook didn't run (${run.stderr.trim() || String(run.status)})`;
       if (!kiro && run.status !== 0)
         return `the hook didn't run (${run.stderr.trim() || String(run.status)})`;
+      if (agy && s.redirect) {
+        const out = agyOut(run.stdout);
+        if (out.decision !== "allow") return `the hook left ${s.name} to ask`;
+        if (out.overwrite?.Path !== s.redirect)
+          return `the hook didn't point ${s.name} at its working copy`;
+        continue;
+      }
       if (!kiro && s.redirect) {
         let to: unknown = null;
         try {
@@ -291,6 +324,10 @@ export function selfTest(
       }
       const reason = (() => {
         if (kiro) return run.status === 2 ? run.stderr.trim() : null;
+        if (agy) {
+          const out = agyOut(run.stdout);
+          return out.decision === "deny" ? (out.reason ?? "") : null;
+        }
         try {
           const out = JSON.parse(run.stdout || "{}") as {
             hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
@@ -316,6 +353,19 @@ export function selfTest(
     return null;
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** Antigravity's hook answer, or an empty one when it isn't JSON. */
+function agyOut(stdout: string): {
+  decision?: string;
+  reason?: string;
+  overwrite?: { Path?: unknown };
+} {
+  try {
+    return JSON.parse(stdout || "{}") as ReturnType<typeof agyOut>;
+  } catch {
+    return {};
   }
 }
 

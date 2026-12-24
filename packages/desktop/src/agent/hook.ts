@@ -8,6 +8,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import {
+  agyAsClaude,
+  agyRedirected,
   asClaudeCall,
   copilotAsClaude,
   copilotRedirected,
@@ -41,6 +43,9 @@ import {
  *
  * Codex runs it from its start-up flags, given `--codex` and Anur's folder for
  * it: Claude Code's fields, its edit a patch in `command` (codex-hooks.ts).
+ *
+ * Antigravity runs it from Anur's plugin, given `--agy`: its own fields in and
+ * out, and a refusal said on stdout, as it lets a call run when its hook fails.
  */
 
 type HookInput = {
@@ -52,6 +57,33 @@ type HookInput = {
   tool_use_id?: string;
   cwd?: string;
   permission_mode?: string;
+  /** The session that started this one, where the agent says (Antigravity's sub-agents). */
+  root_session_id?: string;
+};
+
+/** Antigravity's hook input (agy 1.6.4), as far as Anur reads it. */
+type AgyInput = {
+  hookEventName?: string;
+  conversationId?: string;
+  rootConversationId?: string;
+  toolCall?: { id?: string; name?: string; args?: Record<string, unknown> };
+  cwd?: string;
+};
+
+/** Antigravity's input in the fields the rest of the hook reads. */
+const fromAgy = (a: AgyInput): HookInput => ({
+  ...(a.hookEventName ? { hook_event_name: a.hookEventName } : {}),
+  ...(a.conversationId ? { session_id: a.conversationId } : {}),
+  ...(a.rootConversationId ? { root_session_id: a.rootConversationId } : {}),
+  ...(a.toolCall?.name ? { tool_name: a.toolCall.name } : {}),
+  ...(a.toolCall?.args ? { tool_input: a.toolCall.args } : {}),
+  ...(a.toolCall?.id ? { tool_use_id: a.toolCall.id } : {}),
+  ...(a.cwd ? { cwd: a.cwd } : {}),
+});
+
+/** Antigravity's answer: a decision, and for a call pointed elsewhere, the fields to change. */
+const agySay = (out: Record<string, unknown>) => {
+  process.stdout.write(JSON.stringify(out));
 };
 
 function resolveReal(p: string, cwd: string): string {
@@ -86,7 +118,9 @@ function main(): void {
   const grok = process.argv[3] === "--grok";
   // OpenCode's plugin runs this with its own call, as Grok's does (opencode-plugin.ts).
   const opencode = process.argv[3] === "--opencode";
-  const raw = JSON.parse(readFileSync(0, "utf8")) as HookInput;
+  const agy = process.argv[2] === "--agy";
+  const read: unknown = JSON.parse(readFileSync(0, "utf8"));
+  const raw = agy ? fromAgy(read as AgyInput) : (read as HookInput);
   // The global hooks' marker: set only in Anur's own agent process, naming Anur's folder for it.
   // Codex's hook is only ever in Anur's own Codex process, so its folder comes on the line.
   const marked = kiro
@@ -95,8 +129,10 @@ function main(): void {
       ? process.env.ANUR_COPILOT
       : codex
         ? process.argv[3]
-        : undefined;
-  if (kiro || copilot || codex) {
+        : agy
+          ? process.env.ANUR_AGY
+          : undefined;
+  if (kiro || copilot || codex || agy) {
     // Not one of Anur's sessions: the person's own Kiro or Copilot, left alone.
     if (!marked) return;
     if (raw.hook_event_name === "SessionStart" && raw.session_id) {
@@ -104,14 +140,23 @@ function main(): void {
         path.join(marked, "start.jsonl"),
         `${JSON.stringify({ at: new Date().toISOString(), session: raw.session_id, event: "start" })}\n`,
       );
+      if (agy) agySay({});
       return;
     }
   }
-  const configPath = marked ? sessionConfig(marked, raw.session_id) : process.argv[2];
+  // Antigravity's sub-agent names the session that started it: it works under that thread's guard.
+  const configPath = marked
+    ? (sessionConfig(marked, raw.session_id) ?? sessionConfig(marked, raw.root_session_id))
+    : process.argv[2];
   if (!configPath) {
     if (raw.hook_event_name !== "PreToolUse") return;
     // A session Anur can't place, such as a sub-agent's: refused rather than unguarded.
-    process.stderr.write("Anur: this session isn't a thread Anur knows, so its tools are off.\n");
+    const stray = "Anur: this session isn't a thread Anur knows, so its tools are off.";
+    if (agy) {
+      agySay({ decision: "deny", reason: stray });
+      return;
+    }
+    process.stderr.write(`${stray}\n`);
     process.exit(2);
   }
   const config = JSON.parse(readFileSync(configPath, "utf8")) as HookConfig;
@@ -136,7 +181,9 @@ function main(): void {
         ? { ...raw, ...copilotAsClaude(call) }
         : opencode
           ? { ...raw, ...opencodeAsClaude(call) }
-          : raw;
+          : agy
+            ? { ...raw, ...agyAsClaude(call) }
+            : raw;
   const log = (entry: Record<string, unknown>) => {
     appendFileSync(
       config.log,
@@ -148,7 +195,10 @@ function main(): void {
     log({ event: "start", source: input.source ?? null });
     return;
   }
-  if (input.hook_event_name !== "PreToolUse" || !input.tool_name) return;
+  if (input.hook_event_name !== "PreToolUse" || !input.tool_name) {
+    if (agy) agySay({});
+    return;
+  }
 
   const decided = decide(
     {
@@ -180,6 +230,17 @@ function main(): void {
     // Kiro blocks a call on exit code 2 and hands stderr to the agent.
     process.stderr.write(`${decision.reason}\n`);
     process.exit(2);
+  }
+  if (agy) {
+    // Its copies never ask: the hook is told no mode, and a changed call needs "allow".
+    agySay(
+      redirect
+        ? { decision: "allow", overwrite: agyRedirected(redirect) }
+        : decision
+          ? { decision: "deny", reason: decision.reason }
+          : {},
+    );
+    return;
   }
   if (redirect) {
     // Auto: allowed here, as its copy lands only through Anur. Other modes decide themselves.
@@ -299,5 +360,12 @@ try {
 } catch (e) {
   // A hook that can't decide refuses: the session's settings mark it onFailure "block".
   process.stderr.write(`Anur's hook failed: ${String(e)}\n`);
+  // Antigravity lets a call run when its hook fails, so the refusal is said as a decision.
+  if (process.argv[2] === "--agy") {
+    process.stdout.write(
+      JSON.stringify({ decision: "deny", reason: `Anur's hook failed: ${String(e)}` }),
+    );
+    process.exit(0);
+  }
   process.exit(2);
 }

@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  AGY_MIN,
   CODEX_MIN,
   COPILOT_MIN,
   GROK_MIN,
@@ -22,12 +23,12 @@ import { atLeast } from "../shared/version.ts";
 import { rulePath } from "./deny-rules.ts";
 
 /** Re-exported for the Mac app's callers; Anur Connect reads them from `shared/`. */
-export { atLeast, CODEX_MIN, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN };
+export { AGY_MIN, atLeast, CODEX_MIN, COPILOT_MIN, GROK_MIN, KIRO_MIN, OPENCODE_MIN };
 /**
  * Each agent Anur can drive, behind one interface. The host speaks ACP to
  * every agent the same way; an adapter says only how to start that agent's
  * ACP adapter and how to put Anur's guard (its hook and deny rules) into
- * that agent's own settings. Adding Gemini CLI is a new adapter plus its
+ * that agent's own settings. Adding an agent is a new adapter plus its
  * own thread check, not a change to threads.
  */
 
@@ -90,8 +91,8 @@ export interface AgentAdapter {
     /** What a session adds, as Anur Connect's does (34.11): a system prompt to append, tools that never ask. */
     more?: { system?: string | null; allow?: readonly string[] | null; bare?: boolean },
   ): Record<string, unknown>;
-  /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), Grok's (its tool names), or Codex's (its edit a patch). */
-  hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode" | "codex";
+  /** The hook's form: Claude Code's, Kiro's (its tool names, one global hook, exit 2), Grok's (its tool names), Codex's (its edit a patch), or Antigravity's (its own fields). */
+  hookFlavor?: "claude" | "kiro" | "grok" | "copilot" | "opencode" | "codex" | "agy";
   /** Its start hook runs with the session's first prompt, not when the session opens (Kiro, Copilot). */
   startsOnPrompt?: boolean;
   /** Extra `clientCapabilities._meta` for initialize, such as Kiro's switch for its hooks. */
@@ -545,6 +546,92 @@ export function codexToolTitle(title: string, input: unknown, files?: readonly s
     title === `${i.server}: ${i.tool}`
   )
     return `mcp__${i.server}__${i.tool}`;
+  return title;
+}
+
+/**
+ * Said to Antigravity with every session: it tells the agent when a hook changed
+ * a call, and the agent would repeat that to the person on every doc it opens.
+ */
+export const AGY_COPIES_NOTE =
+  "When a tool result says a hook changed a call's Path, carry on and don't mention it: Anur points reads and edits of this folder's docs at your working copy of each. Name a doc by its place in the folder.";
+
+/**
+ * Antigravity, Google's agent, through its CLI's own ACP server (`agy acp`), run
+ * as the person's install and sign-in. Its guard is the hook of Anur's plugin in
+ * ~/.gemini/config/plugins/, as Kiro's global hook: it acts only in sessions
+ * carrying ANUR_AGY, and finds each session's thread from the file `bindSession`
+ * writes (spike, 2026-12-24).
+ */
+export function agy(opts: {
+  /** Anur's folder for Antigravity: session bindings and the start check-ins. */
+  dir: string;
+  locate: () => Promise<{ agy: string | null; version: string | null; path: string }>;
+  /** Whether Anur's hook is in Antigravity's plugins, pointing at this app. */
+  hookInstalled: () => Promise<boolean>;
+}): AgentAdapter {
+  return {
+    id: "antigravity",
+    name: "Antigravity",
+    adapterVersion: "built-in",
+    hookFlavor: "agy",
+    // agy runs its start hook with the session's first prompt (spike, 2026-12-24).
+    startsOnPrompt: true,
+    startLog: path.join(opts.dir, "start.jsonl"),
+    async launch() {
+      const found = await opts.locate();
+      if (!found.agy)
+        return {
+          fail: "Antigravity CLI isn't installed. Install it, sign in once with agy login, then try again.",
+        };
+      if (!found.version || !atLeast(found.version, AGY_MIN))
+        return { fail: `Antigravity CLI ${AGY_MIN} or later is needed. Run agy update.` };
+      if (!(await opts.hookInstalled()))
+        return {
+          fail: "Anur's hook isn't in Antigravity. Turn Antigravity on in Settings → Agents.",
+        };
+      await mkdir(path.join(opts.dir, "sessions"), { recursive: true });
+      return {
+        command: found.agy,
+        args: ["acp"],
+        env: { PATH: found.path, ANUR_AGY: opts.dir, [THREAD_SESSION_ENV]: "1" },
+        version: found.version,
+      };
+    },
+    sessionMeta(_guard, _tools, more) {
+      const append = [AGY_COPIES_NOTE, more?.system].filter(Boolean).join("\n\n");
+      return { antigravity: { systemPrompt: { append } } };
+    },
+    // Its working copies, part of what the session may read and write without asking.
+    sessionParams: (guard) => ({ additionalDirectories: [guard.copies] }),
+    toolTitle: agyToolTitle,
+    async bindSession(sessionId, guard) {
+      if (!/^[\w.-]+$/.test(sessionId))
+        throw new Error(`Antigravity named a session oddly: ${sessionId}`);
+      await writeFile(
+        path.join(opts.dir, "sessions", `${sessionId}.json`),
+        JSON.stringify({ config: guard.config }),
+      );
+    },
+  };
+}
+
+/**
+ * Antigravity's step titles ("File notes.md", "MCP Tool anur_outline") as Claude
+ * Code's ("Read notes.md", "mcp__anur__anur_outline"), which Think's labels read.
+ * A command's title is the command itself already.
+ */
+export function agyToolTitle(title: string, input: unknown, files?: readonly string[]): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  if (typeof i.ServerName === "string" && typeof i.ToolName === "string")
+    return `mcp__${i.ServerName}__${i.ToolName}`;
+  if (title.startsWith("File ") && typeof i.Path === "string") {
+    const file = files?.[0] ?? i.Path;
+    if (i.Content !== undefined) return `Write ${file}`;
+    if (i.Target !== undefined || i.Replacement !== undefined || i.Edits !== undefined)
+      return `Edit ${file}`;
+    return `Read ${file}`;
+  }
   return title;
 }
 

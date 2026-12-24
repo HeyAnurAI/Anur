@@ -1,13 +1,16 @@
 import path from "node:path";
 import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
 import codexAdapterPackage from "@agentclientprotocol/codex-acp/package.json" with { type: "json" };
-import { claudeCode, codex, copilot, grok, kiro, opencode } from "./adapters.ts";
+import { agy, claudeCode, codex, copilot, grok, kiro, opencode } from "./adapters.ts";
+import { agyDir, agyGuarded } from "./agy-hook.ts";
 import { codexDir } from "./codex-hooks.ts";
 import { copilotDir, copilotGuarded } from "./copilot-hook.ts";
 import {
+  agyVersion,
   claudeVersion,
   codexVersion,
   copilotVersion,
+  findAgy,
   findClaude,
   findCodex,
   findCopilot,
@@ -123,6 +126,16 @@ export function wiredHost(
           const found = await findCodex(pathEnv);
           return { codex: found, version: found ? await codexVersion(found) : null, path: pathEnv };
         },
+      }),
+      antigravity: agy({
+        dir: agyDir(at.userData),
+        locate: async () => {
+          const pathEnv = await loginPath();
+          const found = await findAgy(pathEnv);
+          return { agy: found, version: found ? await agyVersion(found) : null, path: pathEnv };
+        },
+        hookInstalled: () =>
+          agyGuarded(agyDir(at.userData), at.appExec ?? at.node, hook, at.release, at.nodeEnv),
       }),
       grok: grok({
         locate: async () => {

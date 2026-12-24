@@ -292,7 +292,7 @@ function placed(file: string | null, block: string | null): string | null {
 
 /**
  * The team's block in a repo's two instruction files (2026-12-10), so every
- * agent reads it once: `AGENTS.md` (Kiro, OpenCode, Copilot, Grok, Codex) and
+ * agent reads it once: `AGENTS.md` (Kiro, OpenCode, Copilot, Grok, Codex, Antigravity) and
  * `CLAUDE.md` (Claude Code). Null means the file shouldn't exist: never made,
  * or taken away once Anur's block was all it held. The rules:
  * - The block goes in `AGENTS.md` when it exists, or when neither file has

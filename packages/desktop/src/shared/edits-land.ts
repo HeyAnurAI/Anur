@@ -10,9 +10,11 @@ import type { SessionOption } from "./ipc-contract.ts";
 // OpenCode's "build" edits without asking, as its plan mode doesn't edit (2026-12-08).
 // Codex's "workspace-write", "agent" and "agent-full-access" edit the folder without
 // asking; its "read-only" asks first (2026-12-22).
+// Antigravity's "accept-edits" edits the folder without asking, as its "auto" does (2026-12-24).
 const LANDS = new Set([
   "auto",
   "acceptEdits",
+  "accept-edits",
   "bypassPermissions",
   "dontAsk",
   "build",

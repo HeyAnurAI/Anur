@@ -92,6 +92,20 @@ func findCodex(_ pathEnv: String) -> String? {
   return candidates.first { fm.isExecutableFile(atPath: $0) }
 }
 
+/// Where `agy` (Google's Antigravity CLI) is, or nil, looked for as the Mac app does (`findAgy`).
+func findAgy(_ pathEnv: String) -> String? {
+  let fm = FileManager.default
+  if let forced = ProcessInfo.processInfo.environment["ANUR_AGY_CLI"] {
+    return fm.isExecutableFile(atPath: forced) ? forced : nil
+  }
+  let home = fm.homeDirectoryForCurrentUser.path
+  let candidates =
+    pathEnv.split(separator: ":").map { "\($0)/agy" } + [
+      "\(home)/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy",
+    ]
+  return candidates.first { fm.isExecutableFile(atPath: $0) }
+}
+
 /// An agent's name as the page shows it.
 func agentName(_ id: String) -> String {
   switch id {
@@ -100,6 +114,7 @@ func agentName(_ id: String) -> String {
   case "copilot": return "Copilot"
   case "opencode": return "OpenCode"
   case "codex": return "Codex"
+  case "antigravity": return "Antigravity"
   default: return "Claude Code"
   }
 }
@@ -112,7 +127,7 @@ func otherAgents(_ shared: Shared, running: String) -> [[String: Any]] {
     var info: [String: Any] = ["id": entry["id"] ?? "", "name": entry["name"] ?? "", "install": entry["install"] ?? ""]
     let finders: [String: (String) -> String?] = [
       "kiro": findKiro, "grok": findGrok, "copilot": findCopilot, "opencode": findOpencode,
-      "codex": findCodex,
+      "codex": findCodex, "antigravity": findAgy,
     ]
     let command = finders[entry["id"] ?? ""]?(path)
     guard let command else {

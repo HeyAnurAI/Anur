@@ -6,6 +6,7 @@ import { z } from "zod";
 import { RUN_ACTION } from "../../desktop/src/shared/run-action-tool.ts";
 import { THINKING_TOOLS } from "../../desktop/src/agent/thinking-tools.ts";
 import {
+  AGY_MIN,
   CODEX_MIN,
   COPILOT_MIN,
   GROK_MIN,
@@ -50,6 +51,7 @@ export const AGENTS = [
   },
   { id: "opencode", name: "OpenCode", install: "https://opencode.ai", min: OPENCODE_MIN },
   { id: "codex", name: "Codex", install: "https://openai.com/codex", min: CODEX_MIN },
+  { id: "antigravity", name: "Antigravity", install: "https://antigravity.google", min: AGY_MIN },
 ];
 
 /** The map's tools a turn calls on most turns. */
