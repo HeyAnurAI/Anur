@@ -70,7 +70,7 @@ import {
   swap as tabSwap,
   type ChatTabs,
 } from "./chat-tabs.ts";
-import { ChatTabStrip } from "./ChatTabStrip.tsx";
+import { ChatTabStrip, type SideTab } from "./ChatTabStrip.tsx";
 import {
   cardFollows,
   exploresPath,
@@ -195,6 +195,25 @@ import { waitingEdits } from "../layout/waiting-edits.ts";
 /** The last open-thread request acted on: Think remounts with the tab, and a request opens once. */
 let handledRequest = 0;
 
+/**
+ * What shows beside this panel's own tabs, so a space chat stays in sight across files
+ * (2026-12-24; Mock - Space Chat Across Tabs, B): the space's open chats while a file's
+ * chats show, or the file in front while a space chat shows.
+ */
+export type BesideTabs = {
+  space: {
+    ids: readonly string[];
+    text: () => string;
+    open: (id: string) => void;
+    close: (id: string) => void;
+  } | null;
+  /** `shown`: the person has been to this file's chats, so they have a tab here. */
+  file: { path: string; shown: boolean; open: () => void } | null;
+};
+
+/** The chat in front of each file's own tabs when last seen, for its tab beside a space chat. */
+const frontSeen = new Map<string, { title: string; chat: ThreadView | null }>();
+
 /** Past this share of the window grown since the first turn, a chat's ring says it has grown long (4.9). */
 const START_FRESH_AT = 0.4;
 
@@ -300,7 +319,10 @@ export function Think({
   about = null,
   onStarted,
   steps = true,
+  beside = null,
 }: {
+  /** The other side's tabs, drawn in this panel's strip (Mock - Space Chat Across Tabs). */
+  beside?: BesideTabs | null;
   /**
    * This panel steps the window's plans (Design - Several Plans), every plan of the folder.
    * The main panel and the system map's never show together, so both do; a panel shown beside
@@ -393,6 +415,13 @@ export function Think({
     reload,
     loading,
   } = useThreads(docPath, docText);
+  // The space's open chats, while a file's chats show: listed here only for their tabs.
+  const spaceIds = beside?.space?.ids ?? [];
+  const spaceText = beside?.space?.text;
+  const { threads: spaceChats } = useThreads(
+    spaceIds.length > 0 ? FOLDER_DOC : null,
+    spaceText ?? (() => ""),
+  );
   // A kept option stays kept, its box deleted or not; ⌘Z on the Keep takes it back (map-delete.ts).
   const threads = listed;
   // On the whole folder, a file with no map lists only the chats started about it,
@@ -835,6 +864,12 @@ export function Think({
     threads.find((t) => t.id === open) ??
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
+  // What this file's front tab holds, for its tab beside a space chat once the panel is there.
+  const threadTitle = thread?.title ?? null;
+  useEffect(() => {
+    if (!docPath || docPath === FOLDER_DOC) return;
+    frontSeen.set(docPath, { title: threadTitle?.trim() || "New chat", chat: thread ?? null });
+  }, [docPath, open, threadTitle]);
   const isDraft = thread !== null && thread === draft;
   // Each thread opens where it was left. While a reply streams, the panel keeps
   // its end in view, unless the person scrolled up.
@@ -963,11 +998,21 @@ export function Think({
   // "Keep discussing" on a preview: open that thread, wherever the cursor is.
   useEffect(() => {
     if (!request || request.n <= handledRequest) return;
-    handledRequest = request.n;
     const id = request.thread;
+    // A file's chat asked for while a space chat shows, as from its box on the map: the
+    // panel goes to the file's chats, which open it.
+    const file = beside?.file;
+    if (file && !id.startsWith("starting:") && !id.startsWith("draft:")) {
+      if (loading) return;
+      if (!threads.some((t) => t.id === id)) {
+        file.open();
+        return;
+      }
+    }
+    handledRequest = request.n;
     if (request.behind) setTabs((st) => openBehind(st, id));
     else setOpen(id);
-  }, [request]);
+  }, [request, loading, threads]);
 
   // Moving the cursor to another section shows its threads, unless the open
   // thread is still running. Opening a thread from elsewhere doesn't close it.
@@ -2815,18 +2860,61 @@ export function Think({
     [threads, starting, draft],
   );
   const newChatTab = () => {
+    // Beside a space chat, + is a new chat on the file in front: the space chat keeps its tab.
+    if (beside?.file) {
+      beside.file.open();
+      window.setTimeout(() => {
+        window.dispatchEvent(new CustomEvent("anur:open-panel", { detail: { handled: false } }));
+        document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
+      }, 80);
+      return;
+    }
     setTabs((st) => openNew(st));
     requestAnimationFrame(() => {
       document.querySelector<HTMLTextAreaElement>(".think .think-input")?.focus();
     });
   };
+  const lead: SideTab[] = spaceIds.flatMap((id) => {
+    const t = spaceChats.find((x) => x.id === id);
+    if (!t) return [];
+    return [
+      {
+        key: id,
+        name: t.title.trim() || "New chat",
+        mark: "space" as const,
+        state: t.busy ? "running" : prompts.some((p) => p.thread === id) ? "needs-you" : null,
+        onOpen: () => beside?.space?.open(id),
+        onClose: () => beside?.space?.close(id),
+      },
+    ];
+  });
+  // The file's chats, while a space chat shows: one tab, named as its front tab was last seen.
+  const fileSeen = beside?.file?.shown ? frontSeen.get(beside.file.path) : undefined;
+  const trail: SideTab[] =
+    beside?.file?.shown && open !== null
+      ? [
+          {
+            key: beside.file.path,
+            name: fileSeen?.title ?? "New chat",
+            mark: fileSeen?.chat ?? null,
+            state: null,
+            onOpen: beside.file.open,
+          },
+        ]
+      : [];
   // With one chat the strip would only repeat its title: it shows from the second, as Safari's
   // tab bar does. The chat's own row then carries + for another.
   const oneTab = tabs.tabs.length < 2;
+  // A space chat with a file in front always has its strip: its mark says which chat this is,
+  // and + is the way to the file's own.
+  const besideShown = lead.length > 0 || (!!beside?.file && open !== null);
   const tabStrip =
-    stripShown(tabs) && !oneTab ? (
+    (stripShown(tabs) && !oneTab) || besideShown ? (
       <ChatTabStrip
         tabs={tabs}
+        lead={lead}
+        trail={trail}
+        space={docPath === FOLDER_DOC}
         chatOf={chatOf}
         stateOf={stateOf}
         finished={finished}
@@ -3095,7 +3183,7 @@ export function Think({
             >
               {thread.title}
             </h2>
-            {oneTab && writable && !isDraft ? (
+            {oneTab && !besideShown && writable && !isDraft ? (
               <button
                 type="button"
                 className="icon-button think-new-tab"

@@ -129,6 +129,13 @@ import { track } from "./usage.ts";
 import { CommandPalette } from "./regions/CommandPalette.tsx";
 import { Think } from "./regions/Think.tsx";
 import { SCOPE_EVENT, type Scope } from "./regions/ThinkScope.tsx";
+import {
+  forget as chatTabForget,
+  loadTabs as loadChatTabs,
+  openNew as chatTabOpen,
+  saveTabs as saveChatTabs,
+} from "./regions/chat-tabs.ts";
+import { askBringsBack, staysOnSpace } from "./layout/space-chat.ts";
 import { setPeople } from "./layout/people.ts";
 import { Settings, type SettingsSection } from "./regions/Settings.tsx";
 import { ConnectWindow } from "./regions/ConnectWindow.tsx";
@@ -331,6 +338,9 @@ export function App() {
   );
   /** What a new thread in Think is about: this section, this doc, or the whole folder. */
   const [scope, setScope] = useState<Scope>("section");
+  /** The scope as it is now, for handlers made once. */
+  const scopeAt = useRef(scope);
+  scopeAt.current = scope;
   /** The section the outline marks: the cursor's, the map's pick, or the one scrolled to. */
   const [outlineAt, setOutlineAt] = useState(0);
   const outlineAtNow = useRef(outlineAt);
@@ -1326,7 +1336,7 @@ export function App() {
     [sections],
   );
   /** Think on a section, ready to type: the right panel open, its box in focus. */
-  const thinkOn = useCallback((index: number | null) => {
+  const thinkOn = useCallback((index: number | null, fresh = true) => {
     // A chat to type in shows in the Chat tab, even with Style or View showing.
     setPanelFace("chat");
     if (index !== null) {
@@ -1339,6 +1349,7 @@ export function App() {
       saveOpen(window.localStorage, next);
       return next;
     });
+    if (!fresh) return;
     // After Think has shown the section's new-thread box.
     window.setTimeout(() => {
       document.querySelector<HTMLElement>(".think .think-back")?.click();
@@ -1379,8 +1390,10 @@ export function App() {
   }, [thinkOn]);
   /** The ◆ in the tab bar: Think on the whole space, ready to ask. */
   const ask = useCallback(() => {
+    // From a file's chats, the space chat left open comes back as it was; else a box to ask anew.
+    const back = askBringsBack(scopeAt.current, loadChatTabs(window.localStorage, FOLDER_DOC));
     window.dispatchEvent(new CustomEvent(SCOPE_EVENT, { detail: { scope: "folder" } }));
-    thinkOn(null);
+    thinkOn(null, !back);
   }, [thinkOn]);
   /**
    * The page's sections as its text is now, for an edit made on the map: the
@@ -2104,19 +2117,59 @@ export function App() {
     selected && !doc && !isWebLink(selected) && (opensInTab(selected) || isDrawing(selected))
       ? selected
       : null;
+  /** Whether the panel has a chat open in front, as it last said (`anur:chat-open`). */
+  const chatOpen = useRef(false);
   useEffect(() => {
+    const on = (e: Event) => {
+      chatOpen.current = (e as CustomEvent<boolean>).detail;
+    };
+    window.addEventListener("anur:chat-open", on);
+    return () => {
+      window.removeEventListener("anur:chat-open", on);
+    };
+  }, []);
+  useEffect(() => {
+    // A space chat that has started stays as files change (Mock - Space Chat Across Tabs, B):
+    // it belongs to no file. An ask box with nothing sent follows the file.
+    if (staysOnSpace(scopeAt.current, chatOpen.current)) return;
     setScope("section");
   }, [docShown, fileShown]);
+  /** The person has been to a file's chats from a space chat: they have a tab beside it. */
+  const [fileTab, setFileTab] = useState(false);
+  /** Read again: the space's open chat tabs changed outside its own panel. */
+  const [spaceTabsRead, setSpaceTabsRead] = useState(0);
   useEffect(() => {
     const onScope = (e: Event) => {
       setScope((e as CustomEvent<{ scope: Scope }>).detail.scope);
     };
     window.addEventListener(SCOPE_EVENT, onScope);
+    // A box's chats or a new chat asked for on the map: the file's chats, whatever showed.
+    const toFile = () => {
+      if (scopeAt.current !== "folder") return;
+      setFileTab(true);
+      setScope("section");
+    };
+    window.addEventListener("anur:open-panel", toFile);
+    window.addEventListener("anur:map-new-thread", toFile);
     return () => {
       window.removeEventListener(SCOPE_EVENT, onScope);
+      window.removeEventListener("anur:open-panel", toFile);
+      window.removeEventListener("anur:map-new-thread", toFile);
     };
   }, []);
   const wholeFolder = !!folder && (scope === "folder" || !doc || !sections);
+  /** The space's chats open as tabs, as its panel left them: they show beside a file's chats. */
+  const spaceTabs = useMemo(
+    () =>
+      wholeFolder
+        ? []
+        : loadChatTabs(window.localStorage, FOLDER_DOC).tabs.flatMap((t) => (t ? [t] : [])),
+    // Read as the panel leaves the space's chats, and when one of their tabs is closed here.
+    [wholeFolder, spaceTabsRead, docShown],
+  );
+  useEffect(() => {
+    if (!wholeFolder && spaceTabs.length === 0) setFileTab(false);
+  }, [wholeFolder, spaceTabs]);
   const scopeBox = doc
     ? (sections?.sections[cursorSection] ?? sections?.sections[0] ?? null)
     : null;
@@ -2904,6 +2957,51 @@ export function App() {
               ) : null}
               <Think
                 key={wholeFolder ? "folder" : "doc"}
+                beside={
+                  wholeFolder
+                    ? {
+                        space: null,
+                        file:
+                          scope === "folder" && doc && sections
+                            ? {
+                                path: doc.path,
+                                shown: fileTab,
+                                open: () => {
+                                  setFileTab(true);
+                                  setScope("section");
+                                },
+                              }
+                            : null,
+                      }
+                    : {
+                        file: null,
+                        space:
+                          spaceTabs.length > 0
+                            ? {
+                                ids: spaceTabs,
+                                text: () => folderText,
+                                open: (id) => {
+                                  const tabs = loadChatTabs(window.localStorage, FOLDER_DOC);
+                                  saveChatTabs(
+                                    window.localStorage,
+                                    FOLDER_DOC,
+                                    chatTabOpen(tabs, id),
+                                  );
+                                  setScope("folder");
+                                },
+                                close: (id) => {
+                                  const tabs = loadChatTabs(window.localStorage, FOLDER_DOC);
+                                  saveChatTabs(
+                                    window.localStorage,
+                                    FOLDER_DOC,
+                                    chatTabForget(tabs, id),
+                                  );
+                                  setSpaceTabsRead((n) => n + 1);
+                                },
+                              }
+                            : null,
+                      }
+                }
                 alwaysPrivate={!!selected && isWebLink(selected)}
                 about={wholeFolder ? aboutFile : null}
                 onStarted={wholeFolder ? handWebTab : undefined}
