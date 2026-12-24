@@ -21,6 +21,7 @@ import {
   patchFiles,
   patchRedirected,
   redirected,
+  startOf,
   type HookConfig,
 } from "./hook-rules.ts";
 
@@ -174,12 +175,7 @@ function main(): void {
     refused: redirect ? null : (decision?.reason ?? null),
     ...(redirect ? { redirected: redirect } : {}),
   });
-  if (decision?.copy && !existsSync(decision.copy.to)) {
-    mkdirSync(path.dirname(decision.copy.to), { recursive: true });
-    // A doc that doesn't exist yet is a new one: there's nothing to copy, and
-    // what the agent writes there is added to the folder (15.6).
-    if (existsSync(decision.copy.from)) copyFileSync(decision.copy.from, decision.copy.to);
-  }
+  if (decision?.copy) makeCopy(decision.copy, config);
   if (decision && kiro) {
     // Kiro blocks a call on exit code 2 and hands stderr to the agent.
     process.stderr.write(`${decision.reason}\n`);
@@ -222,6 +218,23 @@ function main(): void {
 }
 
 /**
+ * A doc's working copy, made once, and the text it was made from kept beside it: the
+ * merge back needs it to tell the agent's edits from changes the doc has had since.
+ */
+function makeCopy(copy: { from: string; to: string }, config: HookConfig): void {
+  if (existsSync(copy.to)) return;
+  mkdirSync(path.dirname(copy.to), { recursive: true });
+  // A doc that doesn't exist yet is a new one: there's nothing to copy, and
+  // what the agent writes there is added to the folder (15.6).
+  if (!existsSync(copy.from)) return;
+  copyFileSync(copy.from, copy.to);
+  const start = startOf(config, copy.to);
+  if (!start) return;
+  mkdirSync(path.dirname(start), { recursive: true });
+  copyFileSync(copy.to, start);
+}
+
+/**
  * A patch (Copilot's edit, Codex's): every file it names is decided as an edit,
  * or a write for one it adds. One refused refuses the patch; docs are pointed at
  * their working copies, made first, and the rest of the patch is unchanged.
@@ -253,10 +266,7 @@ function patch(
       const f = files[i];
       if (!d?.copy || !f) continue;
       to.set(f.file, d.copy.to);
-      if (!existsSync(d.copy.to)) {
-        mkdirSync(path.dirname(d.copy.to), { recursive: true });
-        if (existsSync(d.copy.from)) copyFileSync(d.copy.from, d.copy.to);
-      }
+      makeCopy(d.copy, config);
     }
   appendFileSync(
     config.log,

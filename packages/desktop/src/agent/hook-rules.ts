@@ -29,6 +29,8 @@ export type HookConfig = {
   copies: string;
   /** Every thread's working copies; the others' are off limits. */
   copiesRoot: string;
+  /** Where each working copy's text as it was made is kept, for merging it back; none where unset. */
+  starts?: string;
   /** The person's own deny rules for docs, held to apply to their working copies too (3.3). */
   denies?: DenyRule[];
   /**
@@ -284,6 +286,10 @@ export function redirected(input: Record<string, unknown>, copy: string): Record
 export const copyAllowed = (mode: string | undefined): boolean => mode === "auto";
 
 /** The message that sends the agent to a doc's working copy, for agents whose hooks can't redirect (Kiro). */
+/** Where the text a working copy was made from is kept; null where the host keeps none. */
+export const startOf = (config: Pick<HookConfig, "copies" | "starts">, copy: string) =>
+  config.starts ? path.join(config.starts, path.relative(config.copies, copy)) : null;
+
 export const toCopy = (rel: string, copy: string) =>
   `Anur: in a thread, docs are read and edited in your working copy, never in the folder, so the person can review your edits before they land. Your working copy of ${rel} is at ${copy}. Use that path instead, with the same tool. A new doc written there is added to the folder when your turn ends, so name it by its place in the folder.`;
 

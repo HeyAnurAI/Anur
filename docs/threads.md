@@ -76,6 +76,8 @@ The right panel holds several chats as tabs, so chats running together are one c
 | An edit lands once; an agent's copy merges like git, newer text winning a clash                                                                           | A Build's older copy brought back three removed sections, four times over                              | `partsFromCopy` in core, `useAsTheyLand` in `editor/Page.tsx` (30.42)            |
 | A split or replaced page is removed, to the Trash, with Undo in the thread                                                                                | A split left the old page beside the two new ones                                                      | `anur_remove_doc`, the hook's `removeDoc` (30.43)                                |
 | A page made for a section removed while the thread ran isn't kept; Keep it brings it in                                                                   | A Build made notes for pages removed while it ran                                                      | `main/threads/stale-page.ts` (30.43)                                             |
+| A copy of any doc is merged from the text it was made from                                                                                                | A space chat's shell write landed, then its untouched copy of the page put the old text back           | `startsOf` in `main/threads/threads.ts`, `makeCopy` in `agent/hook.ts`           |
+| A list of proposals read while the page saves a landing is never set                                                                                      | In Auto a landed edit came back as a proposal, Use this over text already in the doc                   | `editor/previews/own-saves.ts`                                                   |
 
 - A thread is listed under every section it proposed work on, so a Build that proposed on another section showed there too. With 30.39 a Build proposes nothing, which closed that.
 
@@ -85,6 +87,8 @@ The right panel holds several chats as tabs, so chats running together are one c
 - Replay a real session as a person would, recorded, before changing how threads start or move (see "Checking a change in the real app" in `docs/patterns.md`).
 
 ## History
+
+- 2026-12-24: a chat's edit to a page it had read no longer goes back to the old text when the turn ends, and an edit that landed in Auto no longer comes back as a proposal. Found in a space chat: the page showed the new plan, lost it five seconds later, and offered Use this over the old text.
 
 - 2026-12-12: the right panel holds chats as tabs. Before, a chat started from the map, or Execute, replaced the chat you were in, and getting back to a running chat was ←, find it in the list, open it, then the same to return.
 

@@ -77,6 +77,7 @@ import {
   showPreview,
   type PreviewActions,
 } from "./previews/preview-widget.ts";
+import { ownSaves } from "./previews/own-saves.ts";
 import { holdsWork } from "../quiet.ts";
 import { handover } from "./handover.ts";
 import { titleTyped } from "./title-typed.ts";
@@ -258,12 +259,18 @@ export function Page({
     /** A chat's new map showing as it's written, and the text to go back to when it ends. */
     let drafting: { thread: string; base: string } | null = null;
     /** The doc's previews from its threads, shown in place (3.8). */
-    const loadPreviews = () => {
+    /** The page's own saves of its previews: a list read around one is older than the page. */
+    const saves = ownSaves();
+    const loadPreviews = (): Promise<void> => {
       if (!threadsOn) return Promise.resolve();
+      const list = saves.asked();
       return anur
         .call("preview:list", { path: doc.path, text: editor.state.doc.toString() })
         .then(({ previews }) => {
           if (closed) return;
+          // Read while the page saved an edit it landed: set, the edit would come back as a
+          // proposal. Listed again once the saves are in.
+          if (!list.fresh()) return saves.settled().then(loadPreviews);
           editor.dispatch({ effects: setPreviews.of(previews) });
           if (!shownNow.current) return;
           followVoice(previews);
@@ -388,12 +395,14 @@ export function Page({
       return parts;
     };
     const savePreview = (thread: string, parts: PreviewPart[]) =>
-      anur.call("preview:update", {
-        path: doc.path,
-        text: editor.state.doc.toString(),
-        thread,
-        parts,
-      });
+      saves.save(() =>
+        anur.call("preview:update", {
+          path: doc.path,
+          text: editor.state.doc.toString(),
+          thread,
+          parts,
+        }),
+      );
 
     /**
      * Apply (3.9): the part's changes merged onto the section as it is now,

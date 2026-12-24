@@ -54,6 +54,7 @@ The guard is a command hook plus deny rules in the session's settings (`packages
 
 - Paths are read as the shell sees them: `~`, `$HOME` and `${HOME}` are the home folder, and `Application\ Support` is one name. Matching ignores letter case, as macOS does.
 - Working copies live outside the folder, in app support at `agent/copies/<thread>/`. Every thread gets its own.
+- The hook keeps the text each copy was made from at `agent/starts/<thread>/`, by the same path. The merge back starts from it, so a doc changed since (the person's typing, another chat's edit, the agent's own shell write) keeps that change. A shell write that stayed is copied into the thread's untouched copy, so its next read shows it.
 - The thread check runs before and during every turn: sample calls in a throwaway folder, a start hook that checks in, and every tool call the agent reports done must be in the hook's log. A miss stops the turn.
 
 ## Web chats through Anur Connect
@@ -82,6 +83,7 @@ The hook reads commands as text, so a determined agent can reach around it. Each
 
 ## History
 
+- 2026-12-24: a working copy of a doc other than the thread's own is merged from the text it was made from, not from the doc as it is now. Found in a space chat in Auto: the agent read a page, rewrote it from the shell, and as the turn ended its untouched copy put the old text back.
 - 2026-12-05: a thread names the folder's other notes, and section search matches a word only where a word starts. Found by `evals/across-notes/`: asked from a home note, a thread answered "zero books" from it alone; "SSO" matched "lesson".
 - 2026-11-20: agents see the folder's standard plugins and run their actions; Git syncs after a turn that pushed. Found when an agent asked to push a folder to GitHub did it with `gh` and reported `.anur/` left out, while the Git plugin would have committed it.
 - 2026-11-19 (30.14): the shell and MCP arguments can no longer read another thread's working copy. Found when a run's agent searched the app's support folder with `find`; live-tested with `cat "$HOME/…"`, refused.
