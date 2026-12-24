@@ -12,7 +12,7 @@ import { BROWSER_SPACE, BROWSER_SPACE_NAME, browserSpace, indexedKeep } from "./
 import { openSaved, type Saved } from "./saved.ts";
 import mark from "../../../brand/favicon.svg";
 import { createSession } from "./session.ts";
-import { webSettingsOf } from "./web-settings.tsx";
+import { webSettingsHost } from "./web-settings.tsx";
 import { setWebHost } from "../../desktop/src/renderer/src/web-host.ts";
 import { startWebUsage } from "./usage.ts";
 import "@fontsource-variable/source-serif-4/opsz.css";
@@ -39,10 +39,12 @@ const session = createSession(null, () => undefined);
 const { emit } = installBridge(session, startWebUsage());
 // Where the interface differs on the web (web-host.ts): Settings shows only what means
 // something here, read afresh each time it draws, and every chat is private.
+const settings = webSettingsHost(session);
 setWebHost({
   get settings() {
-    return webSettingsOf(session, session.get().link);
+    return settings.settings;
   },
+  changes: settings.changes,
   connect: webConnect(session),
 });
 /**

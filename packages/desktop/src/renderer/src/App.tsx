@@ -55,7 +55,7 @@ import { isDrawing, isViewable, isWebPage, opensInTab } from "./layout/file-tree
 import { DrawingView } from "./regions/DrawingView.tsx";
 import { KeepsScroll } from "./regions/KeepsScroll.tsx";
 import { useFileActions } from "./layout/file-actions.ts";
-import { useWebConnect, onMac, webHost } from "./web-host.ts";
+import { useWebConnect, useWebSettings, onMac } from "./web-host.ts";
 import { WebPageView } from "./regions/WebPageView.tsx";
 import type { Move } from "./layout/file-history.ts";
 import { ImageView } from "./regions/ImageView.tsx";
@@ -207,7 +207,7 @@ export function App() {
   /** The settings section shown, or null when settings are closed (2.25). */
   const [settings, setSettings] = useState<SettingsSection | null>(null);
   /** On the web map, what Settings shows there in place of the Mac's own (web-host.ts). */
-  const webSettings = webHost()?.settings;
+  const webSettings = useWebSettings();
   const closeSettings = useCallback(() => {
     setSettings(null);
   }, []);

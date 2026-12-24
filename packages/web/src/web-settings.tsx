@@ -8,6 +8,7 @@ import { track } from "../../desktop/src/renderer/src/usage.ts";
 import { AgentsList } from "./Agents.tsx";
 import type { Link } from "./connection.ts";
 import type { Session } from "./session.ts";
+import { settingsHost } from "./settings-host.ts";
 
 /** How the link to Anur Connect stands, in a word or two, as the bar says it. */
 export function status(link: Link): string {
@@ -79,3 +80,7 @@ export function webSettingsOf(session: Session, link: Link): WebSettings {
       : {}),
   };
 }
+
+/** Settings for the interface's web host (web-host.ts), following the link to Anur Connect. */
+export const webSettingsHost = (session: Session) =>
+  settingsHost(session, (link) => webSettingsOf(session, link));
