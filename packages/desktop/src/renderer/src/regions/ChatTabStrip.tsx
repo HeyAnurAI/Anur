@@ -9,7 +9,7 @@ import type { ThreadView } from "../../../shared/ipc-contract.ts";
 import { replyPreview } from "../layout/reply-preview.ts";
 import { keyLabel } from "../keys.ts";
 import { AgentMark } from "./AgentMark.tsx";
-import { ChevronDownIcon, CloseIcon, PlusIcon } from "./Icons.tsx";
+import { AnurIcon, ChevronDownIcon, CloseIcon, PlusIcon } from "./Icons.tsx";
 import { PanelMenu } from "./PanelMenu.tsx";
 import { TAB_MIN, fitTabs, type ChatTabs } from "./chat-tabs.ts";
 import { startedOn, type ThreadState } from "./ThreadList.tsx";
@@ -22,6 +22,20 @@ const STATE_WORD = {
   "needs-you": "needs you",
   finished: "finished",
 } as const;
+
+/**
+ * A tab that isn't one of this panel's own (Mock - Space Chat Across Tabs): a space chat
+ * beside a file's chats, or the file's chats beside a space chat. A click goes to it.
+ */
+export type SideTab = {
+  key: string;
+  name: string;
+  /** The space's mark, or its chat's agent; none draws the + of a new chat. */
+  mark: "space" | ThreadView | null;
+  state: TabState;
+  onOpen: () => void;
+  onClose?: () => void;
+};
 
 /** The chevron's room in the strip, with its count and the space before it. */
 const MORE = 46;
@@ -41,7 +55,15 @@ export function ChatTabStrip({
   onClose,
   onNew,
   onReopen,
+  lead = [],
+  trail = [],
+  space = false,
 }: {
+  /** Tabs ahead of this panel's own, and after them: never in front here. */
+  lead?: readonly SideTab[];
+  trail?: readonly SideTab[];
+  /** These are the space's chats: each tab carries the space's mark, as Ask the space does. */
+  space?: boolean;
   tabs: ChatTabs;
   chatOf: (id: string) => ThreadView | null;
   stateOf: (t: ThreadView) => ThreadState;
@@ -89,6 +111,7 @@ export function ChatTabStrip({
     return twin && box ? `${box} · ${title}` : title;
   };
 
+  const sideKey = [...lead, ...trail].map((t) => `${t.key}:${t.name}:${t.state ?? ""}`).join("|");
   // Which fit: each tab measured at its own width, in a row no one sees.
   const key = tabs.tabs.map((id) => `${id ?? ""}:${name(id)}:${state(id) ?? ""}`).join("|");
   useLayoutEffect(() => {
@@ -100,8 +123,18 @@ export function ChatTabStrip({
       // The strip's width, less its padding and its + button with the space before it.
       const pad = getComputedStyle(el);
       const plus = el.querySelector<HTMLElement>(".chat-tabs-new")?.offsetWidth ?? 26;
+      // The tabs beside its own shrink as its own do: each takes TAB_MIN at least.
+      const side = [...el.querySelectorAll<HTMLElement>(".chat-tab.side")].reduce(
+        (w, c) => w + Math.min(c.scrollWidth, TAB_MIN) + GAP,
+        0,
+      );
       const room =
-        el.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight) - plus - GAP;
+        el.clientWidth -
+        parseFloat(pad.paddingLeft) -
+        parseFloat(pad.paddingRight) -
+        plus -
+        GAP -
+        side;
       setWidths(widths);
       setShown(fitTabs(widths, room, tabs.front, MORE, TAB_MIN, GAP));
     };
@@ -111,7 +144,7 @@ export function ChatTabStrip({
     return () => {
       ro.disconnect();
     };
-  }, [key, tabs.front]);
+  }, [key, tabs.front, sideKey]);
 
   const tab = (id: string | null, i: number, measuring: boolean): ReactNode => {
     const t = id ? chatOf(id) : null;
@@ -161,7 +194,7 @@ export function ChatTabStrip({
       >
         {t ? (
           <span className="chat-tab-agent">
-            <AgentMark agent={startedOn(t)} />
+            {space ? <AnurIcon /> : <AgentMark agent={startedOn(t)} />}
           </span>
         ) : id === null ? (
           <span className="chat-tab-agent chat-tab-plus">
@@ -193,6 +226,56 @@ export function ChatTabStrip({
     );
   };
 
+  const sideTab = (t: SideTab): ReactNode => (
+    <div
+      key={`side:${t.key}`}
+      className={`chat-tab side${t.state ? ` ${t.state}` : ""}`}
+      style={{ minWidth: TAB_MIN }}
+      role="tab"
+      aria-selected={false}
+      tabIndex={-1}
+      title={t.mark === "space" ? `${t.name}: a chat about the whole space` : t.name}
+      onClick={t.onOpen}
+      onAuxClick={(e) => {
+        if (e.button === 1) t.onClose?.();
+      }}
+    >
+      <span className={`chat-tab-agent${t.mark === null ? " chat-tab-plus" : ""}`}>
+        {t.mark === "space" ? (
+          <AnurIcon />
+        ) : t.mark ? (
+          <AgentMark agent={startedOn(t.mark)} />
+        ) : (
+          <PlusIcon />
+        )}
+      </span>
+      <span className="chat-tab-name">{t.name}</span>
+      {t.state ? (
+        <span
+          className={`chat-tab-state ${t.state}`}
+          aria-label={STATE_WORD[t.state]}
+          title={STATE_WORD[t.state]}
+        >
+          {t.state === "finished" ? "✓" : null}
+        </span>
+      ) : null}
+      {t.onClose ? (
+        <button
+          type="button"
+          className="chat-tab-close"
+          aria-label={`Close ${t.name}`}
+          title={t.state === "running" ? "Close the tab; the chat keeps running" : "Close the tab"}
+          tabIndex={-1}
+          onClick={(e) => {
+            e.stopPropagation();
+            t.onClose?.();
+          }}
+        >
+          <CloseIcon />
+        </button>
+      ) : null}
+    </div>
+  );
   const rest = tabs.tabs.map((_, i) => i).filter((i) => !shown.includes(i));
   // Those that need the person first, in the order they were opened.
   const listed = [...rest].sort(
@@ -213,7 +296,9 @@ export function ChatTabStrip({
   return (
     <div className="chat-tabs" ref={strip}>
       <div className="chat-tabs-row" role="tablist" aria-label="Open chats">
+        {lead.map(sideTab)}
         {shown.map((i) => tab(tabs.tabs[i] ?? null, i, false))}
+        {trail.map(sideTab)}
       </div>
       {rest.length > 0 || closedChats.length > 0 ? (
         <PanelMenu

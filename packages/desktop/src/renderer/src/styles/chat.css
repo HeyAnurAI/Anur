@@ -3506,6 +3506,10 @@ a.md-link:hover {
   border-bottom: 0;
   background: var(--sheet);
 }
+/* A tab of the space's beside a file's chats, or a file's beside the space's: a click goes there. */
+.chat-tab.side {
+  cursor: pointer;
+}
 /* The first tab's left side is the panel's own edge: no second line beside it. */
 .chat-tabs-row > .chat-tab:first-child::before {
   border-left: 0;
