@@ -1537,6 +1537,78 @@ describe("Threads", () => {
       const pricingThreads = path.join(folder, ".anur", "docs", at?.doc ?? "", "threads");
       expect(existsSync(pricingThreads)).toBe(false);
     });
+
+    /** As the hook does on the agent's first read of a doc: its copy, and the text it was made from. */
+    const hookCopies = async (support: string, thread: string, rel: string, text: string) => {
+      for (const kind of ["copies", "starts"]) {
+        const file = path.join(support, "agent", kind, thread, rel);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, text);
+      }
+    };
+
+    it("keeps what its shell wrote to a doc it had read: the copy it left alone undoes nothing", async () => {
+      const { folder, support, threads: t, sent, tell, reply } = await landing(false);
+      await writeFile(path.join(folder, "pricing.md"), other);
+      const r = await t.start("plan.md", DOC, risks, "Fix the price in pricing.md.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await hookCopies(support, r.thread.id, "pricing.md", other);
+      const prompt = sent.filter((m) => m.type === "prompt").at(-1);
+      if (prompt?.type !== "prompt") throw new Error("nothing was asked");
+      const command = "sed -i '' 's/£4/£3/' pricing.md";
+      await tell(r.thread.id, {
+        type: "tool",
+        thread: r.thread.id,
+        turn: prompt.turn,
+        toolUse: "u1",
+        title: command,
+        kind: "execute",
+        status: "completed",
+        input: { command },
+        name: "Bash",
+      });
+      await writeFile(path.join(folder, "pricing.md"), other.replace("£4", "£3"));
+      const once = [["auto-used", "pricing.md", [["Pricing", "Plans"]]]];
+      await eventually(async () => {
+        expect(await changes(t, r.thread.id)).toEqual(once);
+      });
+      await reply(r.thread.id, "Done.");
+      // The turn's merge runs as it ends: the copy, still the old text, proposes nothing.
+      await new Promise((res) => setTimeout(res, 500));
+      expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toContain("£3");
+      expect(await changes(t, r.thread.id)).toEqual(once);
+      expect(await t.listPreviews("pricing.md", other.replace("£4", "£3"))).toEqual([]);
+      // Its copy follows what it wrote, so its next read of the doc isn't the old text.
+      expect(
+        await readFile(path.join(support, "agent", "copies", r.thread.id, "pricing.md"), "utf8"),
+      ).toContain("£3");
+    }, 15_000);
+
+    it("merges a copy onto a doc changed since it was made, keeping the change", async () => {
+      const { folder, support, threads: t, reply } = await landing(false);
+      const two = `${other}\n## Trial\n\nSeven days.\n`;
+      await writeFile(path.join(folder, "pricing.md"), two);
+      const r = await t.start("plan.md", DOC, risks, "Fix the price in pricing.md.");
+      if (r.kind !== "started") throw new Error(r.reason);
+      await hookCopies(support, r.thread.id, "pricing.md", two);
+      // The person's typing since, saved; then the agent's edit, on its older copy.
+      await writeFile(path.join(folder, "pricing.md"), two.replace("Seven", "Fourteen"));
+      await writeFile(
+        path.join(support, "agent", "copies", r.thread.id, "pricing.md"),
+        two.replace("£4", "£3"),
+      );
+      await reply(r.thread.id, "Done.");
+      await eventually(async () => {
+        if (!(await changes(t, r.thread.id)).some(([kind]) => kind === "auto-used"))
+          throw new Error("not landed yet");
+      });
+      expect(await readFile(path.join(folder, "pricing.md"), "utf8")).toBe(
+        two.replace("£4", "£3").replace("Seven", "Fourteen"),
+      );
+      expect(await changes(t, r.thread.id)).toEqual([
+        ["auto-used", "pricing.md", [["Pricing", "Plans"]]],
+      ]);
+    });
   });
 
   it("sets an Execute's box by how its agent reports the run: waiting on the person is ⛔ (31.6, 31.16)", async () => {

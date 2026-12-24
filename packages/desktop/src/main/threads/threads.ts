@@ -608,6 +608,7 @@ export class Threads {
         sections: touched.length > 0 ? touched : [[change.rel]],
         undo,
       });
+      await this.copyFollows(thread, live, change);
       await this.refresh(live.rel, live.docText, thread);
       return true;
     }
@@ -627,6 +628,23 @@ export class Threads {
   }
 
   /**
+   * A write the thread made straight to a doc and that stayed: its working copy of the doc,
+   * where it hasn't edited it, follows, so what it reads there next is what it wrote.
+   */
+  private async copyFollows(thread: string, live: Live, change: DocChange): Promise<void> {
+    const copy = path.join(this.copiesOf(thread), change.rel);
+    const text = await readFile(copy, "utf8").catch(() => null);
+    if (text === null || text !== change.before) return;
+    if (change.rel === live.rel) live.copyStart = change.after;
+    else {
+      const start = path.join(this.startsOf(thread), change.rel);
+      await mkdir(path.dirname(start), { recursive: true });
+      await writeFile(start, change.after);
+    }
+    await writeFile(copy, change.after);
+  }
+
+  /**
    * A doc written straight to disk while these threads' turns ran. With one
    * thread running, the write is most likely its own: adopted as its edit.
    * Anything else (a new file, git, another app) is left as it landed.
@@ -643,6 +661,11 @@ export class Threads {
 
   private copiesOf(thread: string) {
     return path.join(this.copiesRoot, thread);
+  }
+
+  /** Each working copy's text as the hook made it, by the same path: outside the copies, so never merged as one. */
+  private startsOf(thread: string) {
+    return path.join(this.d.appSupport, "agent", "starts", thread);
   }
 
   /** Docs whose `.anur/` was found by looking, as a thread's after a restart. */
@@ -1834,6 +1857,7 @@ export class Threads {
         log: path.join(dir, `${thread}.log.jsonl`),
         copies: this.copiesOf(thread),
         copiesRoot: this.copiesRoot,
+        starts: this.startsOf(thread),
         denies: await this.ownDenyRules(),
       }),
     );
@@ -2146,6 +2170,7 @@ export class Threads {
     live.watching = null;
     live.merged.clear();
     await rm(dir, { recursive: true, force: true });
+    await rm(this.startsOf(thread), { recursive: true, force: true });
     // The whole folder's doc isn't a file either: docs it edits are copied in as it reads them.
     if (live.rel === FOLDER_DOC) {
       await mkdir(dir, { recursive: true });
@@ -2178,7 +2203,7 @@ export class Threads {
       const copy = await readFile(path.join(dir, rel), "utf8").catch(() => null);
       if (copy === null || !rel.toLowerCase().endsWith(".md")) continue;
       const own = rel === live.rel;
-      // The thread's own doc: the page's text. Another doc: the file, as the hook copied it.
+      // The thread's own doc: the page's text. Another doc: the file as it is now.
       const decided = own
         ? live.docText
         : await readFile(path.join(this.d.folder, rel), "utf8").catch(() => null);
@@ -2220,7 +2245,12 @@ export class Threads {
         live.merged.set(rel, await this.keepCreated(thread, live, rel, copy));
         continue;
       }
-      const start = own ? (live.copyStart ?? decided) : decided;
+      // Another doc's copy is merged from the text the hook made it from: the doc may have
+      // changed since, and from the doc as it is now a stale copy would read as undoing that.
+      const start = own
+        ? (live.copyStart ?? decided)
+        : ((await readFile(path.join(this.startsOf(thread), rel), "utf8").catch(() => null)) ??
+          decided);
       const last = live.merged.get(rel);
       if (copy === start || last === copy) continue;
       live.merged.set(rel, copy);
@@ -5590,6 +5620,7 @@ export class Threads {
     }
     await rm(dir, { recursive: true, force: true });
     await rm(this.copiesOf(thread), { recursive: true, force: true });
+    await rm(this.startsOf(thread), { recursive: true, force: true });
     for (const root of [this.anurOf(doc), this.privateOf(this.anurOf(doc))]) {
       const previews = path.join(root, anurPaths.doc(doc), "previews");
       for (const dev of await readdir(previews).catch(() => [] as string[]))
