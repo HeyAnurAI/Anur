@@ -31,6 +31,7 @@ a thread's agent
 - Kept decisions and findings carried nearest first, capped (see [`what-counts-as-a-decision.md`](what-counts-as-a-decision.md)). A rule for how the agent works reaches only the chats of the person who said it, under "How you work here"; never a teammate's ("Rules for the agent are personal").
 - Inputs the person added, and the sections the section links to.
 - Never another thread's chat. Decided text is the doc, so it isn't pollution; discussion is.
+- Never another chat's options. They show to the person on the map and on the page, drawn from the chat's record and never written into the doc, so a chat learns of one only once it is kept (`threads.test.ts`, "tells no other chat a chat's options"). A voice chat is told what is on screen, options included (2026-12-09).
 - The standard plugins on in the folder, such as Git: what each does, its status, and the actions `anur_plugin_action` may run (`main/threads/plugin-actions.ts`). An agent gets a plugin's declared actions only, never a choice that's the person's, such as Git's Continue anyway in iCloud Drive.
 - With Git on, an agent pushes through it, since `.anur/` is off limits to the agent and Git commits it. A turn that pushed, through Git or by hand (`git push`, `gh repo create --push`), ends with a Git sync, so `.anur/` and the turn's own last lines follow. Nothing is refused: a push by hand still works.
 

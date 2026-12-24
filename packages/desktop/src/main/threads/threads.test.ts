@@ -2325,6 +2325,43 @@ describe("Threads", () => {
     });
   });
 
+  it("tells no other chat a chat's options, and never writes them to the doc: they are for the person's eye", async () => {
+    const { folder, threads: t, sent, reply } = await setup();
+    await writeFile(path.join(folder, "plan.md"), DOC);
+    const a = await t.start("plan.md", DOC, risks, "How could we cut the risk?");
+    if (a.kind !== "started") throw new Error(a.reason);
+    const tool = (
+      t as unknown as { tool: (th: string, n: string, args: unknown) => Promise<unknown> }
+    ).tool.bind(t);
+    await tool(a.thread.id, "anur_offer_options", {
+      options: [
+        { title: "Zebra crossing pilot", text: "Run a quokka-sized pilot first." },
+        { title: "Heron fallback", text: "Keep the old flow as a fallback." },
+      ],
+    });
+    await reply(a.thread.id, "Two ways.");
+    const offered = (await t.list("plan.md", DOC))
+      .find((x) => x.id === a.thread.id)
+      ?.items.find((i) => i.kind === "options");
+    expect(offered?.kind === "options" && offered.options.map((o) => o.title)).toEqual([
+      "Zebra crossing pilot",
+      "Heron fallback",
+    ]);
+    // Waiting on the map and the page, the doc on disk is as it was.
+    expect(await readFile(path.join(folder, "plan.md"), "utf8")).toBe(DOC);
+    // A new chat on the same section, and one on the whole doc: neither is told of them.
+    const before = sent.length;
+    const b = await t.start("plan.md", DOC, risks, "What else is risky?");
+    const c = await t.start("plan.md", DOC, { index: 0, path: ["Plan"] }, "Sum this up.");
+    if (b.kind !== "started" || c.kind !== "started") throw new Error("not started");
+    const told = sent
+      .slice(before)
+      .flatMap((m) => (m.type === "prompt" ? [m.text] : []))
+      .join("\n");
+    expect(told).toContain("What else is risky?");
+    for (const word of ["Zebra", "quokka", "Heron", "fallback"]) expect(told).not.toContain(word);
+  });
+
   it("carries a kept finding to new threads on the section, and never an unkept one", async () => {
     const { threads: t, sent, reply } = await setup();
     const a = await t.start("plan.md", DOC, risks, "What does the host cost?");
