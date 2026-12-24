@@ -768,9 +768,7 @@ export function Page({
         .then(({ threads }) => {
           chats = threads.filter((t) => !t.closed);
           drawOptions();
-        })
-        // A list that can't be read draws no options: nothing else on the page waits on it.
-        .catch(() => undefined);
+        });
     };
     const offChats = threadsOn
       ? anur.on("thread:event", (e) => {
