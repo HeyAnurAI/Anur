@@ -23,6 +23,8 @@ Object.assign(window, {
         "doc:open": { kind: "doc", ...(req.path === "A.md" ? docA : docB) },
         "journal:list": { entries: [] },
         "preview:list": { previews: [] },
+        // The doc's chats, whose options the page draws: none here.
+        "thread:list": { threads: [] },
         "recovery:read": { entry: null },
         "map:read": { ids: [] },
         "doc:shown": { kept: true },
