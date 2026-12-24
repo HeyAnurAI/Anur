@@ -394,23 +394,27 @@
   border-radius: 8px;
 }
 
-/* The agent's name over a native select, as the message box's picker is. */
+/* The agent's name, opening the menu of agents the message box's picker opens. */
 .rail-agent {
-  position: relative;
+  border-right: 1px solid var(--rule);
+}
+
+.rail-agent.lone,
+.rail-agent .panel-menu-button {
   display: flex;
   align-items: center;
   gap: 7px;
   height: 32px;
   padding: 0 10px;
-  border-right: 1px solid var(--rule);
   border-radius: 8px 0 0 8px;
   font-size: 13px;
   color: var(--ink2);
-  cursor: pointer;
 }
 
-.rail-agent:hover {
-  background: var(--hover);
+.rail-agent .agent-mark {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 
 .rail-agent .chev {
@@ -423,15 +427,10 @@
   height: 12px;
 }
 
-.rail-agent select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.rail-agent select:disabled {
-  cursor: default;
+/* From the row's left edge, over the rows below. */
+.rail-agent .panel-menu {
+  right: auto;
+  left: 0;
 }
 
 .rail-exec {

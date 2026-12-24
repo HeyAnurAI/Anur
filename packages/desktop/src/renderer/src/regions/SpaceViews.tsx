@@ -32,11 +32,11 @@ import {
 } from "../layout/space-views.ts";
 import { DueMark, PriorityMark, StatusIcon } from "../layout/marks.tsx";
 import { AgentMark } from "./AgentMark.tsx";
-import { openAgents } from "./AgentPicker.tsx";
+import { AgentItems, openAgents } from "./AgentPicker.tsx";
 import { ChevronDownIcon, DocIcon, SearchIcon } from "./Icons.tsx";
 import { PrivateMark } from "./PrivateMark.tsx";
 import { chatMenu, openRecent } from "./ThinkScope.tsx";
-import { PointMenu } from "./PanelMenu.tsx";
+import { PanelMenu, PointMenu } from "./PanelMenu.tsx";
 import { IssueTag, useTrackers, type TrackerView } from "./IssueOnMap.tsx";
 import { openWebLink } from "./open-link.ts";
 import { issueKey } from "@anur/core";
@@ -604,35 +604,42 @@ function RunControls({ task, ...p }: { task: TaskRow } & RowProps) {
     );
   return (
     <span className="rail-run">
-      <label className="rail-agent" title={`Run on ${AGENTS[agent].name}`}>
-        <AgentMark agent={agent} />
-        <span>{AGENTS[agent].name}</span>
-        {p.agents.length > 1 ? (
-          <span className="chev">
-            <ChevronDownIcon />
-          </span>
-        ) : null}
-        <select
-          aria-label={`Agent for ${task.path.at(-1) ?? "task"}`}
-          value={agent}
-          disabled={p.agents.length <= 1}
-          onChange={(e) => {
-            if (e.target.value === "__more") {
-              openAgents();
-              return;
-            }
-            const next = p.agents.find((a) => a === e.target.value);
-            if (next) p.pick(task, next);
-          }}
+      {p.agents.length > 1 ? (
+        <PanelMenu
+          label={`Agent for ${task.path.at(-1) ?? "task"}`}
+          title={`Run on ${AGENTS[agent].name}`}
+          className="rail-agent"
+          button={
+            <>
+              <AgentMark agent={agent} />
+              <span>{AGENTS[agent].name}</span>
+              <span className="chev">
+                <ChevronDownIcon />
+              </span>
+            </>
+          }
         >
-          {p.agents.map((a) => (
-            <option key={a} value={a}>
-              {AGENTS[a].name}
-            </option>
-          ))}
-          <option value="__more">More agents…</option>
-        </select>
-      </label>
+          {(close) => (
+            <AgentItems
+              agents={p.agents}
+              value={agent}
+              onPick={(next) => {
+                close();
+                if (next !== agent) p.pick(task, next);
+              }}
+              onMore={() => {
+                close();
+                openAgents();
+              }}
+            />
+          )}
+        </PanelMenu>
+      ) : (
+        <span className="rail-agent lone" title={`Run on ${AGENTS[agent].name}`}>
+          <AgentMark agent={agent} />
+          <span>{AGENTS[agent].name}</span>
+        </span>
+      )}
       <button
         type="button"
         className="rail-exec"

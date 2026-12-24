@@ -96,7 +96,7 @@ export function AgentChoices({
   return (
     <>
       {agents.length > 1 || !lone ? (
-        <AgentPicker value={agent} agents={agents} disabled={disabled} onChange={onAgent} />
+        <AgentPicker value={agent} agents={agents} disabled={disabled} up={up} onChange={onAgent} />
       ) : (
         <span className="think-pick think-pick-only" title={AGENTS[agent].name}>
           <AgentMark agent={agent} />
