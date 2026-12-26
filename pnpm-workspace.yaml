@@ -13,6 +13,7 @@ allowBuilds:
 patchedDependencies:
   "@agentclientprotocol/claude-agent-acp@0.117.1": patches/@agentclientprotocol__claude-agent-acp@0.117.1.patch
 minimumReleaseAgeExclude:
+  - "@heyanurai/agents"
   - "@heyanurai/voice"
 # Fixed releases, for packages whose own dependencies still pin one with a known
 # vulnerability. Drop a line once the package on its left asks for a fixed one.

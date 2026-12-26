@@ -123,7 +123,7 @@ function handle(m: Rpc): void {
         result: {
           protocolVersion: 1,
           agentCapabilities: {
-            loadSession: false,
+            loadSession: process.env.FAKE_SAVED === "1",
             ...(process.env.FAKE_DELETES === "1" ? { sessionCapabilities: { delete: {} } } : {}),
           },
           agentInfo: { name: "fake-agent", version: "0.0.0" },
