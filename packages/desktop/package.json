@@ -66,6 +66,7 @@
   },
   "productName": "Anur",
   "dependencies": {
+    "@heyanurai/agents": "0.1.1",
     "fflate": "0.8.4",
     "html-to-image": "1.11.13",
     "marked": "18.4.2",
