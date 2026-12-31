@@ -40,7 +40,11 @@ export function checkPrompt(
 /** The script counts a label as correct when "yes" is in the reply, lowercased. */
 export const isYes = (reply: string) => reply.toLowerCase().includes("yes");
 
-/** One judge grade flips about 1 in 9 answers between runs, so each answer is graded this many times. */
+/**
+ * Each answer is graded this many times. A judge left among the person's own connectors
+ * split its grades on about 1 answer in 11 (2026-12-07); one kept apart from them, on about
+ * 1 in 50 (2026-12-31). The count stays at three so a pass that goes wrong shows in its splits.
+ */
 export const GRADES = 3;
 
 /** Right when most of the grades say yes. */

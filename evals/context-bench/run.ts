@@ -3,7 +3,7 @@
  * chats against one long chat and full context, on one seeded doc, scored by
  * text match, with each turn's tokens from Claude Code's own usage.
  *
- *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--turns 95] [--model sonnet]
+ *   node evals/context-bench/run.ts [--runs 1] [--ways a,b] [--checkpoints 6,15,30] [--turns 95] [--model claude-sonnet-5-5]
  *
  * --turns past 95 adds more pasted notes and questions: the dilution run.
  * --changes has the person change three decisions at turns 100–120.
@@ -17,6 +17,8 @@
  * and anur-outline, anur-full, anur-fetch when named.
  * mem0 needs MEM0_API_KEY in the environment; without it, that way is left out.
  * It runs the person's own Claude Code, so every run spends their tokens.
+ * Every chat runs apart from the person's own setup (../alone.ts), and the model
+ * is asked for by full name (../models.ts), so a later run compares with this one.
  *
  * Claude Code's session fork searches every saved transcript and doesn't
  * finish on a Mac with many, so each checkpoint replays its turns into fresh
@@ -42,6 +44,8 @@ import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-cla
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { THINKING_TOOLS } from "../../packages/desktop/src/agent/thinking-tools.ts";
+import { alone } from "../alone.ts";
+import { aliasNote, gotModel, SONNET } from "../models.ts";
 import { tempDir } from "../temp.ts";
 import { mem0 } from "./mem0.ts";
 import { Decisions, type Paths, type Recorded } from "./decisions.ts";
@@ -76,7 +80,7 @@ const { values: args } = parseArgs({
     locals: { type: "boolean", default: false },
     planted: { type: "boolean", default: false },
     scenario: { type: "string", default: "launch" },
-    model: { type: "string", default: "sonnet" },
+    model: { type: "string", default: SONNET },
   },
 });
 const CHANGED = args.changes;
@@ -207,7 +211,9 @@ async function connect(model: string) {
     async session(mcp: Mcp = null, tools: readonly string[] | null = null) {
       const s = await conn.agent.request(acp.methods.agent.session.new, {
         cwd,
-        ...(tools ? { _meta: { claudeCode: { options: { tools: [...tools] } } } } : {}),
+        // Apart from the person's own setup: their connectors' tools were about 600k
+        // tokens on every prompt (2026-12-31), and their decisions reached every way.
+        ...alone(tools ? { tools: [...tools] } : {}),
         mcpServers: mcp
           ? [
               {
@@ -228,19 +234,21 @@ async function connect(model: string) {
         configId: "model",
         value: model,
       });
-      const picked = (set.configOptions as { id: string; currentValue?: unknown }[]).find(
-        (o) => o.id === "model",
-      )?.currentValue;
-      if (picked !== model) throw new Error(`Model ${model} wasn't set: ${String(picked)}`);
-      // The model the alias stands for, as Claude Code names it.
+      // The model the chat got, as Claude Code names it.
       const option = (
         set.configOptions as {
           id: string;
+          currentValue?: unknown;
           options?: { value?: string; name?: string; description?: string }[];
         }[]
       ).find((o) => o.id === "model");
-      const named = option?.options?.find((o) => o.value === model);
-      const modelName = [named?.name, named?.description].filter(Boolean).join(" · ") || model;
+      const picked = option?.currentValue;
+      const named = option?.options?.find((o) => o.value === picked);
+      const got = [named?.name, named?.description].filter(Boolean).join(" · ");
+      if (!gotModel(model, picked, got))
+        throw new Error(`Model ${model} wasn't set: ${String(picked)} (${got})`);
+      const modelName = got || model;
+      if (models.size === 0) process.stderr.write(aliasNote(model, modelName));
       models.add(modelName);
       let used = NONE;
       let last = NONE;
@@ -603,7 +611,8 @@ const claudePath = await findClaude(await loginPath());
 const provenance = {
   startedAt: new Date().toISOString(),
   args: process.argv.slice(2),
-  modelAlias: args.model,
+  modelAsked: args.model,
+  setup: "every chat apart from the person's own Claude Code setup (evals/alone.ts)",
   commit: sh("git", ["rev-parse", "HEAD"]),
   uncommittedChanges: (sh("git", ["status", "--porcelain"]) ?? "") !== "",
   claudeCode: claudePath ? sh(claudePath, ["--version"]) : null,

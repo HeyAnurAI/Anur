@@ -9,6 +9,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
+import { alone } from "../alone.ts";
+import { aliasNote, gotModel } from "../models.ts";
 import { tempDir } from "../temp.ts";
 
 type Acp =
@@ -73,29 +75,29 @@ export async function connect(model: string, allow: RegExp) {
   });
   const cwd = await tempDir("anur-lme-");
   let modelName = model;
+  let noted = false;
   return {
     modelName: () => modelName,
-    /** `alone`: no MCP server but `mcp`, not even the person's own (their live Anur, connectors). */
+    /**
+     * Every chat is kept from the person's own MCP servers (their live Anur, their
+     * connectors): only `mcp` reaches it. Left in, a judge read about 600k tokens of
+     * their connectors' tools with every answer it graded, and graded less steadily
+     * (2026-12-31). `settings`: still read their Claude Code settings and the folder's
+     * `CLAUDE.md`, for a way that measures Claude Code as it runs in a folder; without
+     * it the chat has none of them either (`evals/alone.ts`).
+     */
     async session(
       mcp: Mcp = null,
       tools: readonly string[] | null = null,
       at = cwd,
-      alone = false,
+      settings = false,
     ) {
+      const options = tools ? { tools: [...tools] } : {};
       const s = await conn.agent.request(acp.methods.agent.session.new, {
         cwd: at,
-        ...(tools || alone
-          ? {
-              _meta: {
-                claudeCode: {
-                  options: {
-                    ...(tools ? { tools: [...tools] } : {}),
-                    ...(alone ? { strictMcpConfig: true } : {}),
-                  },
-                },
-              },
-            }
-          : {}),
+        ...(settings
+          ? { _meta: { claudeCode: { options: { ...options, strictMcpConfig: true } } } }
+          : alone(options)),
         mcpServers: mcp
           ? [
               {
@@ -122,10 +124,13 @@ export async function connect(model: string, allow: RegExp) {
           options?: { value?: string; name?: string; description?: string }[];
         }[]
       ).find((o) => o.id === "model");
-      if (option?.currentValue !== model)
-        throw new Error(`Model ${model} wasn't set: ${String(option?.currentValue)}`);
-      const named = option.options?.find((o) => o.value === model);
-      modelName = [named?.name, named?.description].filter(Boolean).join(" · ") || model;
+      const named = option?.options?.find((o) => o.value === option.currentValue);
+      const got = [named?.name, named?.description].filter(Boolean).join(" · ");
+      if (!gotModel(model, option?.currentValue, got))
+        throw new Error(`Model ${model} wasn't set: ${String(option?.currentValue)} (${got})`);
+      modelName = got || model;
+      if (!noted) process.stderr.write(aliasNote(model, modelName));
+      noted = true;
       let used = NONE;
       return {
         id: s.sessionId,
