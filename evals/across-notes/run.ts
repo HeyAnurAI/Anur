@@ -3,15 +3,16 @@
  * on a copy of its folder.
  *
  *   node evals/across-notes/run.ts [--ways claude-code,anur] [--ids 0,3]
- *     [--model haiku] [--judge sonnet] [--jobs 3] [--repeat 1]
+ *     [--model claude-haiku-5-5] [--judge claude-sonnet-5-5] [--jobs 3] [--repeat 1]
  *
  * claude-code: Claude Code alone in the folder, with the thinking chat's
  * tools (Read, Grep, Glob...), asked the question.
  * anur: a thread on the folder's home note, as the app starts one: the
  * note's bundle, the same tools, and Anur's search (words and meaning) and
  * read tools, answered as the app answers them.
- * A judge (Sonnet) checks each answer against the expected one. Every run
- * spends the person's own Claude Code tokens.
+ * A judge (Sonnet) checks each answer against the expected one, in a chat
+ * apart from the person's own setup. Both models are asked for by full name
+ * (../models.ts). Every run spends the person's own Claude Code tokens.
  */
 import { execFileSync } from "node:child_process";
 import { appendFile, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -36,6 +37,7 @@ import { VectorStore } from "../../packages/desktop/src/main/meaning/store.ts";
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSections } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { add, connect, context, NONE, type Usage } from "../longmemeval/agent.ts";
+import { HAIKU, SONNET } from "../models.ts";
 import { tempDir } from "../temp.ts";
 import { QUESTIONS, type Question } from "./questions.ts";
 
@@ -54,8 +56,8 @@ const { values: args } = parseArgs({
   options: {
     ways: { type: "string", default: "claude-code,anur" },
     ids: { type: "string" },
-    model: { type: "string", default: "haiku" },
-    judge: { type: "string", default: "sonnet" },
+    model: { type: "string", default: HAIKU },
+    judge: { type: "string", default: SONNET },
     jobs: { type: "string", default: "3" },
     repeat: { type: "string", default: "1" },
   },
@@ -272,6 +274,8 @@ await writeFile(
         claudeCode: sh("claude", ["--version"]),
         model: agent.modelName(),
         judge: judge.modelName(),
+        modelAsked: args.model,
+        judgeAsked: args.judge,
         questions: picked.map(({ n }) => n),
         repeat: Number(args.repeat),
       },

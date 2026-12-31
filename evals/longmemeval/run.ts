@@ -4,7 +4,7 @@
  *
  *   node evals/longmemeval/run.ts --data <longmemeval_s_cleaned.json> [--per-type 5]
  *     [--ids a,b] [--exclude used.txt] [--ways full-context,anur,anur-meaning]
- *     [--model haiku] [--judge sonnet] [--jobs 3]
+ *     [--model claude-haiku-5-5] [--judge claude-sonnet-5-5] [--jobs 3]
  *
  * The data: longmemeval_s_cleaned.json from
  * https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned. A sample is
@@ -21,6 +21,9 @@
  * Both get the app's thinking-chat tool list, so Claude Code's own tools cost
  * the same either way. It runs the person's own Claude Code: every run spends
  * their tokens. BENCH_MAX_TOKENS stops it past that many.
+ * Every chat, the judge's too, runs apart from the person's own setup (agent.ts),
+ * and both models are asked for by full name (../models.ts), so a later run
+ * answers and grades as this one did.
  */
 import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -44,6 +47,7 @@ import {
   type Instance,
 } from "./data.ts";
 import { checkPrompt, GRADES, majority } from "./judge.ts";
+import { HAIKU, SONNET } from "../models.ts";
 import { RUN, ingest, memoriesFor, paperPrompt, publishedPrompt, visible } from "./mem0.ts";
 import {
   MODEL_ID,
@@ -92,8 +96,8 @@ const { values: args } = parseArgs({
     // A file of question IDs already used (one a line, or any text holding them): they're left out.
     exclude: { type: "string" },
     ways: { type: "string", default: "full-context,anur" },
-    model: { type: "string", default: "haiku" },
-    judge: { type: "string", default: "sonnet" },
+    model: { type: "string", default: HAIKU },
+    judge: { type: "string", default: SONNET },
     jobs: { type: "string", default: "3" },
   },
 });
@@ -401,6 +405,9 @@ await writeFile(
         claudeCode: sh("claude", ["--version"]),
         model: agent.modelName(),
         judge: judge.modelName(),
+        modelAsked: args.model,
+        judgeAsked: args.judge,
+        setup: "every chat apart from the person's own Claude Code setup (evals/alone.ts)",
         judgePrompts: "src/evaluation/evaluate_qa.py, word for word; the paper's judge is GPT-4o",
         judgeGrades: `${String(GRADES)} an answer, the majority counts`,
         answerPrompt: "full-context: src/generation full-history, json, direct reading",
