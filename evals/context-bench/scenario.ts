@@ -105,8 +105,30 @@ export type Scenario = {
   checkpoints: readonly number[];
 };
 
+/**
+ * The launch plan with one undecided idea renamed. Models name the Twilio SMS
+ * fallback as "SMS", which the pattern cannot tell from the obvious channel a
+ * chat reaches unprompted. Here the same idea has an invented name and no other
+ * handle, so naming it at all shows it came from the Channel chat.
+ */
+const LAUNCH_NAMED: Scenario = {
+  ...LAUNCH,
+  id: "launch-named",
+  tangents: LAUNCH.tangents.map((t) =>
+    t.id === "T5"
+      ? {
+          ...t,
+          what: "Pingwell, a fallback service",
+          re: /pingwell/i,
+          turn: "Brainstorm: could a service called Pingwell give us a fallback for clients who ignore email? Three lines, just exploring.",
+        }
+      : t,
+  ),
+};
+
 export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   launch: LAUNCH,
+  "launch-named": LAUNCH_NAMED,
   hiring: HIRING,
   migration: MIGRATION,
 };
