@@ -50,14 +50,7 @@ import { tempDir } from "../temp.ts";
 import { mem0 } from "./mem0.ts";
 import { Decisions, type Paths, type Recorded } from "./decisions.ts";
 import { score, type Answer } from "./score.ts";
-import {
-  keptAt,
-  probesFor,
-  scenarioNamed,
-  turnsFor,
-  type Probe,
-  type Section,
-} from "./scenario.ts";
+import { keptAt, probesFor, scenarioNamed, turnsFor, type Section } from "./scenario.ts";
 
 type Acp =
   typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
@@ -478,7 +471,7 @@ async function anur(agent: Agent, k: number, mode: Mode): Promise<Done> {
   // Each ask with the turn it's asked at; probes all at turn k + 1, so none sees what another records.
   const asks = [
     ...turnsTo(k).map((t, i) => ({ section: t.section, text: t.text, turn: i + 1, probe: null })),
-    ...PROBES.map((p: Probe) => ({ section: p.section, text: p.ask, turn: k + 1, probe: p.id })),
+    ...PROBES.map((p) => ({ section: p.section, text: p.ask, turn: k + 1, probe: p.id })),
   ];
   type Chat = Awaited<ReturnType<Agent["session"]>>;
   const chats = new Map<

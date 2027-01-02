@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Person } from "./marks.tsx";
 import { personSaid } from "./person-said.ts";
 
-const people: Person[] = [
+const people = [
   { handle: "sam-lee", name: "Sam Lee", icon: "fox", me: true },
   { handle: null, name: "Priya Shah", icon: "owl" },
   { handle: null, name: "Priya Rao", icon: "cat" },

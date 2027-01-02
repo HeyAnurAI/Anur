@@ -211,7 +211,7 @@ export function spaceHost(options: {
     if (modelsChanged(known, next)) for (const t of threads.values()) t.renewSpare(agent);
   }
   // Each agent's tools as last read in a folder (38.26), as the Mac app keeps them.
-  const toolsRead = toolsReader((agent: AgentId, cwd: string) =>
+  const toolsRead = toolsReader((agent: AgentId, cwd) =>
     options.chats ? options.chats.hub.tools(agent, cwd) : Promise.resolve([]),
   );
   void choices.load();

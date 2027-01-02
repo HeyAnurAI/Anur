@@ -356,7 +356,7 @@ export function installBridge(
       return { ok: true };
     },
     // The browser's own print, in a frame nobody sees: Save as PDF is in its dialog.
-    "doc:export-pdf": ({ html }: { name: string; html: string }) =>
+    "doc:export-pdf": ({ html }: { html: string }) =>
       printPage(html)
         ? { kind: "saved" as const, path: "" }
         : { kind: "failed" as const, reason: "The browser didn't open its print dialog." },

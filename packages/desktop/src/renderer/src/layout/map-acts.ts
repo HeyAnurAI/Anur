@@ -64,7 +64,7 @@ export function choicePress(
   if (set.several)
     return set.added.includes(option)
       ? null
-      : { kind: "use", how: "subsection", heading: set.heading ?? null };
+      : { kind: "use", how: "subsection", heading: set.heading };
   if (set.used === option || set.added.includes(option)) return null;
   // Kept once one is picked: beside it, each in its own subsection, never in its place (Harshit, 2026-12-03).
   return set.used

@@ -53,7 +53,7 @@ export function checkHomeFor(
 /** The person's environment as it was, for the one thing a check may run as them: a real agent's turn. */
 export const realEnv: Readonly<NodeJS.ProcessEnv> = { ...process.env };
 
-export const checkHome: CheckHome | null = applyCheckHome();
+export const checkHome = applyCheckHome();
 
 function applyCheckHome(): CheckHome | null {
   const c = checkHomeFor(process.env, process.platform, () =>

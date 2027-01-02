@@ -11,7 +11,7 @@ allowBuilds:
   # Its install script only fetches GPU builds; the Mac library ships in the package.
   onnxruntime-node: false
 patchedDependencies:
-  "@agentclientprotocol/claude-agent-acp@0.117.1": patches/@agentclientprotocol__claude-agent-acp@0.117.1.patch
+  "@agentclientprotocol/claude-agent-acp@0.120.1": patches/@agentclientprotocol__claude-agent-acp@0.120.1.patch
 minimumReleaseAgeExclude:
   - "@heyanurai/agents"
   - "@heyanurai/voice"

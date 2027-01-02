@@ -320,6 +320,6 @@ const hiddenWhileSelecting = ViewPlugin.fromClass(
 );
 
 /** The page's bar: styles, a link, headings and lists. */
-export const formatBar: Extension = bar(true);
+export const formatBar = bar(true);
 /** A table cell's bar: styles and a link. */
-export const cellFormatBar: Extension = bar(false);
+export const cellFormatBar = bar(false);

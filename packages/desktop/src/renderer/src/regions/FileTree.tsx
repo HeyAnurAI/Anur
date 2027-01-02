@@ -347,7 +347,7 @@ export function FileTree({
             { separator: true },
             ...clipItems,
             { separator: true },
-            ...whereItems("folder", root ?? null),
+            ...whereItems("folder", root),
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ]
@@ -372,12 +372,12 @@ export function FileTree({
             { separator: true },
             ...clipItems,
             { separator: true },
-            ...whereItems(node.kind, root ?? null),
+            ...whereItems(node.kind, root),
             { separator: true },
             { id: "trash", label: "Move to Trash", enabled: editable },
           ];
     void anur.call("menu:popup", { items }).then(({ id }) => {
-      if (runWhere(id, node.path, root ?? null)) return;
+      if (runWhere(id, node.path, root)) return;
       if (id === "new-doc") void make("doc", node.path);
       else if (id === "new-folder") void make("folder", node.path);
       else if (id === "rename") setEditing(node.path);

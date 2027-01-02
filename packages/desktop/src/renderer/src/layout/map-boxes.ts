@@ -633,7 +633,7 @@ export function mapBoxes({
         } else if ((f.heading && !f.several && named) || isRun) {
           const did = `d:${t.id}:${f.options[0]?.id ?? f.heading ?? t.id}`;
           const at = isRun ? id : tid;
-          const label = f.heading ?? null;
+          const label = f.heading;
           nodes.push({
             id: did,
             parent: at,
@@ -720,7 +720,7 @@ export function mapBoxes({
           x === f
             ? x.options.map((o) => ({ o, under: null as string | null }))
             : x.within
-              ? x.options.map((o) => ({ o, under: x.within ?? null }))
+              ? x.options.map((o) => ({ o, under: x.within }))
               : [],
         );
         // An earlier ask of the same choice: only what was explored stays.

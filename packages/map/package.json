@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "happy-dom": "21.0.4",
-    "vite": "8.4.4"
+    "vite": "8.4.6"
   },
   "publishConfig": {
     "access": "public",
