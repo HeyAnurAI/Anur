@@ -469,6 +469,8 @@ export function installBridge(
             if (channel === "folder:current") return null;
             // A Connect from before 38.26 doesn't know it: no check before start.
             if (channel === "agent:tools") return { tools: [] };
+            // Nor this, from before 2027-01-02: the `/` list has Anur's own actions alone.
+            if (channel === "agent:commands") return { commands: [] };
             throw e;
           }),
       ]),

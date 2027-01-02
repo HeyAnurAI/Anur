@@ -5,6 +5,10 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
+  claudeCode,
+  codex,
+  kiro,
+  type Command,
   AgentError,
   Agents,
   type AgentDefinition,
@@ -31,7 +35,7 @@ import type {
   ToolState,
 } from "./protocol.ts";
 import { selfTest } from "./self-test.ts";
-import { usageLimit } from "@anur/core";
+import { usageLimit, type AgentCommand } from "@anur/core";
 
 /**
  * The agent host (task 3.1): Anur as an ACP client of the person's own
@@ -145,6 +149,9 @@ export class AgentHost {
       case "tools":
         void this.tools(m.agent, m.cwd, m.request);
         return;
+      case "commands":
+        void this.commands(m.agent, m.cwd, m.request);
+        return;
       case "auth":
         void this.auth(m.agent);
         return;
@@ -155,7 +162,7 @@ export class AgentHost {
         this.signingIn.get(m.agent)?.abort();
         return;
       case "prompt":
-        void this.prompt(m.spec, m.turn, m.text);
+        void this.prompt(m.spec, m.turn, m.text, m.command);
         return;
       case "cancel":
         this.turns.get(m.thread)?.cancel();
@@ -184,6 +191,7 @@ export class AgentHost {
   /** An adapter as the library runs it, with Anur's checks at each step. */
   private definition(adapter: AgentAdapter): AgentDefinition<AgentId> {
     const fail = (why: string) => new AgentError("failed", why);
+    const own = readCommand.get(adapter.id);
     return {
       id: adapter.id,
       name: adapter.name,
@@ -215,6 +223,7 @@ export class AgentHost {
         const own = adapter.hookFlavor === "kiro" ? kiroContext(u) : null;
         return own ? { type: "context", ...own, raw: u } : undefined;
       },
+      ...(own ? { readCommand: own } : {}),
       session: ({ context }) => {
         const held = context as Held | undefined;
         if (!held) return {};
@@ -363,6 +372,7 @@ export class AgentHost {
       session.on((e) => {
         this.onEvent(spec.thread, l, e);
       });
+      if (session.commands.length > 0) this.sayCommands(l);
       return l;
     })().finally(() => this.opening.delete(spec.thread));
     this.opening.set(spec.thread, opening);
@@ -371,6 +381,18 @@ export class AgentHost {
 
   private sayOptions(thread: string, session: Session): void {
     this.send({ type: "options", thread, options: optionsOf(rawChoices(session)) });
+  }
+
+  /** What the session's agent offers, for its folder. A bare session has none of the person's own. */
+  private sayCommands(l: Live): void {
+    if (!("spec" in l.held) || l.held.spec.bare) return;
+    const { cwd } = l.held.spec;
+    this.send({
+      type: "agent-commands",
+      agent: l.agent,
+      cwd,
+      commands: commandsOf(l.session.commands),
+    });
   }
 
   private sayOpened(thread: string, l: Live, resumed: boolean): void {
@@ -517,6 +539,14 @@ export class AgentHost {
     }
   }
 
+  /** The commands and skills the agent offers in a folder, from a throwaway session with nothing sent. */
+  private async commands(agent: AgentId, cwd: string, request: string): Promise<void> {
+    const listed = (await this.connect(agent))
+      ? await this.agents.commands(agent, { cwd }).catch(() => [])
+      : [];
+    this.send({ type: "agent-commands", agent, cwd, commands: commandsOf(listed), request });
+  }
+
   /** Whether the agent is signed in, with the sign-ins it offers. */
   private async auth(agent: AgentId): Promise<void> {
     if (!(await this.connect(agent))) return;
@@ -586,7 +616,12 @@ export class AgentHost {
   /** Each thread's turn as the library has it, to cancel. */
   private readonly turns = new Map<string, LibraryTurn>();
 
-  private async prompt(spec: SessionSpec, turn: string, text: string): Promise<void> {
+  private async prompt(
+    spec: SessionSpec,
+    turn: string,
+    text: string,
+    command?: { invoke: string; input: string },
+  ): Promise<void> {
     const { thread, agent } = spec;
     const fail = (message: string) => {
       this.send({ type: "error", thread, turn, message });
@@ -617,7 +652,13 @@ export class AgentHost {
       if (said) this.send({ type: "context", ...t, ...said });
       // A compaction while no turn ran, as when idle: said with this turn, before its prompt is read.
       if (this.compactedIdle.delete(thread)) this.send({ type: "compacted", ...t });
-      const sent = l.session.send(text);
+      // The agent reads a command from the start of its own part: what it is told goes before it.
+      const sent = command
+        ? l.session.run(command.invoke, {
+            input: command.input,
+            ...(text ? { context: text } : {}),
+          })
+        : l.session.send(text);
       this.turns.set(thread, sent);
       const { stopReason, usage } = await sent.result;
       if (this.running.get(thread) === t) this.send({ type: "turn-end", ...t, stopReason, usage });
@@ -671,6 +712,9 @@ export class AgentHost {
         return;
       case "choices":
         this.sayOptions(thread, l.session);
+        return;
+      case "commands":
+        this.sayCommands(l);
         return;
       case "compaction": {
         // A step in the chat, and the bundle again next turn.
@@ -824,6 +868,21 @@ export class AgentHost {
 const rawOf = (choices: readonly Choice[]) =>
   choices.map((c) => ({ ...c.raw, options: c.values.map((v) => v.raw) }));
 const rawChoices = (session: Session) => rawOf(session.choices);
+
+/** How each agent's list reads, where it has its own way: the library's own definitions know. */
+const readCommand = new Map<AgentId, NonNullable<AgentDefinition["readCommand"]>>(
+  [claudeCode(), codex(), kiro()].flatMap((d) => (d.readCommand ? [[d.id, d.readCommand]] : [])),
+);
+
+const commandsOf = (commands: readonly Command[]): AgentCommand[] =>
+  commands.map(({ name, invoke, description, hint, kind, from }) => ({
+    name,
+    invoke,
+    description,
+    hint,
+    kind,
+    from,
+  }));
 
 /** Anur's own MCP server for the session, as the library takes one. */
 const serversOf = ({ mcp }: SessionSpec): McpServer[] => {

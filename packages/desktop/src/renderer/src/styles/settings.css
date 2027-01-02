@@ -1668,3 +1668,109 @@ button.settings-attachment-path {
 .settings-link:hover {
   color: var(--ink);
 }
+
+/* An agent's skills, under its row in Settings → Agents. */
+.agent-skills-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.agent-skills-open:hover {
+  color: var(--ink);
+}
+
+.agent-skills-open[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.settings-row:has(+ .agent-skills) {
+  border-bottom: 0;
+}
+
+.agent-skills {
+  /* Under the agent's name, past its mark. */
+  padding: 0 0 12px 56px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.agent-skills ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-skill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.agent-skill:hover,
+.agent-skill:focus-within,
+.agent-skill.asking {
+  background: var(--hover);
+}
+
+.agent-skill.asking {
+  padding: 6px;
+}
+
+.agent-skill-name {
+  flex: 0 0 180px;
+  color: var(--ink2);
+}
+
+.agent-skill-says {
+  flex: 1;
+  min-width: 0;
+  color: var(--graphite);
+}
+
+.agent-skill-from {
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.agent-skill-ask {
+  flex: 1;
+}
+
+.agent-skill-bin {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--graphite);
+  opacity: 0;
+}
+
+button.agent-skill-bin {
+  cursor: pointer;
+}
+
+.agent-skill:hover button.agent-skill-bin,
+button.agent-skill-bin:focus-visible {
+  opacity: 1;
+}
+
+button.agent-skill-bin:hover {
+  background: var(--pressed);
+  color: var(--ink);
+}

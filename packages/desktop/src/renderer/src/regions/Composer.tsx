@@ -1,7 +1,17 @@
 /**
  * Think's box for writing to the agent: text, attachments and the queue of messages waiting their turn.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { AgentCommand } from "@anur/core";
+import type { AgentId } from "../../../shared/agents.ts";
+import {
+  pickHolds,
+  runsName,
+  slashItems,
+  type SlashAction,
+  type SlashItem,
+} from "../layout/slash-list.ts";
+import { SlashList } from "./SlashList.tsx";
 import { loadDraft, saveDraft } from "./think-memory.ts";
 import { anur } from "../bridge.ts";
 import { Icon, type Attachment, type Queued, FileCard } from "./think-parts.tsx";
@@ -20,6 +30,7 @@ export function Composer({
   busy,
   disabled,
   onSend,
+  slash,
   onStop,
   sendLabel,
   pickers,
@@ -48,7 +59,7 @@ export function Composer({
   /** Messages sent while the agent works, waiting their turn (as in Claude chat). */
   queue?: readonly Queued[];
   /** Given: Enter while busy queues the message instead of doing nothing. */
-  onQueue?: (text: string) => void;
+  onQueue?: (text: string, command?: string) => void;
   onUnqueue?: (i: number) => void;
   /** A queued message sent ahead of the rest, at once: what the agent is doing stops for it. */
   onSendNow?: (i: number) => void;
@@ -57,7 +68,14 @@ export function Composer({
   placeholder: string;
   busy: boolean;
   disabled: boolean;
-  onSend: (text: string) => Promise<boolean>;
+  /** `command` is the agent's own, picked from the `/` list, by what runs it. */
+  onSend: (text: string, command?: string) => Promise<boolean>;
+  /** The `/` list: whose commands and skills it offers, after the actions Anur can run here. */
+  slash?: {
+    agent: AgentId;
+    actions: readonly SlashAction[];
+    commands: readonly AgentCommand[];
+  };
   onStop?: () => void;
   sendLabel: string;
   /** Agent, mode and model, on the send button's line, as in the Claude app. */
@@ -152,16 +170,65 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${String(Math.min(el.scrollHeight, 220))}px`;
   }, [text, dictating]);
+  // The `/` list: open while the message is a slash and the start of a name.
+  const listId = useId();
+  const [slashAt, setSlashAt] = useState(0);
+  /** Shut by Escape, or with the box not in use, until the text changes. */
+  const [slashShut, setSlashShut] = useState(true);
+  const picked = useRef<{ word: string; invoke: string } | null>(null);
+  const offered = useMemo(
+    () => (slash && !slashShut ? slashItems(text, slash.actions, slash.commands) : []),
+    [slash?.actions, slash?.commands, slashShut, text],
+  );
+  const lit = Math.min(slashAt, Math.max(0, offered.length - 1));
+  const pick = (item: SlashItem) => {
+    picked.current = item.by === "agent" ? { word: item.word, invoke: item.invoke } : null;
+    setText(`${item.word} `);
+    box.current?.focus();
+  };
+  /** The keys the list takes while it's open; true when it took this one. */
+  const slashKey = (key: string): boolean => {
+    const item = offered[lit];
+    if (!item) return false;
+    if (key === "ArrowDown") setSlashAt((lit + 1) % offered.length);
+    else if (key === "ArrowUp") setSlashAt((lit + offered.length - 1) % offered.length);
+    else if (key === "Escape") setSlashShut(true);
+    else if (key === "Tab") pick(item);
+    else if (key === "Enter") {
+      // Typed in full, there is nothing left to pick: it goes, as in a terminal.
+      if (item.word === text) {
+        picked.current = item.by === "agent" ? { word: item.word, invoke: item.invoke } : null;
+        return false;
+      }
+      pick(item);
+    } else return false;
+    return true;
+  };
+  /** The agent's own, picked from the list, while its name still starts the message. */
+  const pickedIn = (t: string): string | undefined => {
+    const p = picked.current;
+    return p && pickHolds(t, p.word) ? p.invoke : undefined;
+  };
+  const runs = slash ? runsName(text, slash.actions, slash.commands, pickedIn(text)) : null;
+  // A text field has one colour for all its text, so a copy behind it shows the name in its own.
+  const copy = useRef<HTMLDivElement>(null);
+  const alignCopy = () => {
+    if (copy.current && box.current) copy.current.scrollTop = box.current.scrollTop;
+  };
+  useLayoutEffect(alignCopy);
   // A send not yet answered: Enter again must not send the same words twice.
   const sending = useRef(false);
   const send = () => {
     const t = text.trim();
     if (!t || disabled || sending.current) return;
+    const p = picked.current;
+    const command = pickedIn(t);
+    picked.current = null;
     // Sent as it reads now: words still being heard don't come back into the emptied box.
     endDictation(true);
     if (busy) {
       if (!onQueue) return;
-      onQueue(t);
+      onQueue(t, command);
       setText("");
       return;
     }
@@ -170,13 +237,14 @@ export function Composer({
     // The box empties at once, so the Enter is seen to have worked.
     sending.current = true;
     setText("");
-    void onSend(t)
+    void onSend(t, command)
       .catch(() => false)
       .then((ok) => {
         sending.current = false;
         if (ok) return;
         // Not sent: the words come back, ahead of anything typed since.
         setText((now) => (now.trim() ? `${t}\n\n${now}` : t));
+        if (p && command) picked.current = p;
         if (draftKey) saveDraft(window.localStorage, draftKey, t);
       });
   };
@@ -262,43 +330,76 @@ export function Composer({
             ))}
           </ul>
         ) : null}
-        <textarea
-          autoComplete="off"
-          ref={box}
-          onPaste={(e) => {
-            // Files copied in Finder paste as attachments; text pastes as text.
-            const all = [...e.clipboardData.files];
-            const files = all.map((f) => anur.pathOf(f)).filter(Boolean);
-            if (files.length && onAttach) {
+        {slash && offered.length > 0 ? (
+          <SlashList id={listId} items={offered} at={lit} agent={slash.agent} onPick={pick} />
+        ) : null}
+        <div className="think-field">
+          {runs ? (
+            <div className="think-input think-field-copy" aria-hidden="true" ref={copy}>
+              {text.slice(0, runs.from)}
+              <span className="think-runs">{text.slice(runs.from, runs.to)}</span>
+              {/* A last empty line has height only with something on it. */}
+              {`${text.slice(runs.to)}\u200b`}
+            </div>
+          ) : null}
+          <textarea
+            autoComplete="off"
+            ref={box}
+            onScroll={alignCopy}
+            onPaste={(e) => {
+              // Files copied in Finder paste as attachments; text pastes as text.
+              const all = [...e.clipboardData.files];
+              const files = all.map((f) => anur.pathOf(f)).filter(Boolean);
+              if (files.length && onAttach) {
+                e.preventDefault();
+                onAttach(files);
+                return;
+              }
+              // A copied image, such as a screenshot, has no file behind it: it is attached too.
+              // Copied along with text, as cells from a sheet are, the text is what pastes.
+              const images = all.filter((f) => f.type.startsWith("image/"));
+              if (!images.length || !onAttachImage || e.clipboardData.getData("text/plain")) return;
               e.preventDefault();
-              onAttach(files);
-              return;
-            }
-            // A copied image, such as a screenshot, has no file behind it: it is attached too.
-            // Copied along with text, as cells from a sheet are, the text is what pastes.
-            const images = all.filter((f) => f.type.startsWith("image/"));
-            if (!images.length || !onAttachImage || e.clipboardData.getData("text/plain")) return;
-            e.preventDefault();
-            images.forEach(onAttachImage);
-          }}
-          className="think-input"
-          placeholder={placeholder}
-          aria-label={placeholder}
-          value={text}
-          rows={2}
-          disabled={disabled}
-          onChange={(e) => {
-            // Typing ends dictation: the box is the person's own again.
-            endDictation(true);
-            setText(e.target.value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
+              images.forEach(onAttachImage);
+            }}
+            className={`think-input${runs ? " think-input-over" : ""}`}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            value={text}
+            rows={2}
+            disabled={disabled}
+            onChange={(e) => {
+              // Typing ends dictation: the box is the person's own again.
+              endDictation(true);
+              setText(e.target.value);
+              setSlashShut(false);
+              setSlashAt(0);
+            }}
+            onBlur={() => {
+              setSlashShut(true);
+            }}
+            {...(offered.length > 0
+              ? {
+                  role: "combobox",
+                  "aria-expanded": true,
+                  "aria-controls": listId,
+                  "aria-activedescendant": `${listId}-${String(lit)}`,
+                }
+              : {})}
+            onKeyDown={(e) => {
+              if (!e.nativeEvent.isComposing && !e.shiftKey && slashKey(e.key)) {
+                e.preventDefault();
+                // Escape shuts the list alone, never what the agent is doing.
+                e.stopPropagation();
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+        </div>
         <div className="think-composer-foot">
           {onAttach ? (
             <button

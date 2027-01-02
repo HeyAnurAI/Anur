@@ -40,6 +40,9 @@ import {
   budgetFor,
   applyPart,
   agentCommand,
+  commandOf,
+  type AgentCommand,
+  isSkill,
   FORGETS,
   buildBundle,
   bundleChange,
@@ -391,7 +394,12 @@ type Live = {
   /** Whether the agent was last told its edits land at once; unset until told (30.38). */
   toldLands?: boolean;
   /** The text a turn was asked with, kept to retry it when a session can't resume. */
-  pending: { message: string; docText: string } | null;
+  pending: {
+    message: string;
+    docText: string;
+    /** The agent's command it runs, once known. */
+    command?: { command: AgentCommand; input: string };
+  } | null;
   /** The doc's text as the page last sent it: the editor's, unsaved typing included. */
   docText: string;
   /** The working copy's text when the turn started, to find what the agent changed. */
@@ -1351,6 +1359,8 @@ export class Threads {
     privately: boolean | "locked" = false,
     /** On the whole folder: the file with no map it's about, whose chat it is (a path, or a website). */
     about?: string,
+    /** The agent's command picked from the `/` list, by what runs it. */
+    command?: string,
   ): Promise<{ kind: "started"; thread: ThreadView } | { kind: "refused"; reason: string }> {
     if (purpose && this.d.features?.().actions === false)
       return { kind: "refused", reason: "Build and check is off in Settings → Core plugins." };
@@ -1425,7 +1435,7 @@ export class Threads {
         ].join("\n\n");
         this.picked.set(thread, agent ?? this.d.defaultAgent());
         for (const o of options) this.setOption(thread, o.id, o.value);
-        await this.send(thread, rel, text, message, at.doc, undefined, shownBranch);
+        await this.send(thread, rel, text, message, at.doc, undefined, shownBranch, false);
         void this.ensureSpare();
         const v = await this.view(at, rel, text, thread);
         return v
@@ -1461,7 +1471,17 @@ export class Threads {
     this.picked.set(thread, agent ?? this.d.defaultAgent());
     // Picks made before the first message: the host sets them as the session opens.
     for (const o of options) this.setOption(thread, o.id, o.value);
-    await this.send(thread, rel, text, message, at.doc, undefined, shown);
+    await this.send(
+      thread,
+      rel,
+      text,
+      message,
+      at.doc,
+      undefined,
+      shown,
+      // Words Anur wrote, or said aloud, are never a command of the agent's.
+      start || byVoice || explore ? false : command,
+    );
     void this.ensureSpare();
     const v = await this.view(at, rel, text, thread);
     return v
@@ -1479,6 +1499,8 @@ export class Threads {
     exploring?: string,
     /** What the thread shows as the person's message, when Anur wrote the one sent (an action). */
     shown?: string,
+    /** The agent's command picked from the `/` list, by what runs it; false when it can be none. */
+    picked?: string | false,
   ): Promise<{ kind: "sent" } | { kind: "refused"; reason: string }> {
     // One sent while a reply runs goes once it ends, never refused.
     while (this.live.get(thread)?.turn)
@@ -1493,7 +1515,8 @@ export class Threads {
     if (!start) return { kind: "refused", reason: "That chat isn't in this doc." };
     let live = this.live.get(thread);
     // Another send took the turn meanwhile: this one waits its turn again.
-    if (live?.turn) return this.send(thread, rel, text, message, knownDoc, exploring, shown);
+    if (live?.turn)
+      return this.send(thread, rel, text, message, knownDoc, exploring, shown, picked);
     live ??= {
       threadId: thread,
       doc,
@@ -1601,20 +1624,26 @@ export class Threads {
     const attachedNow = lines
       .slice(lastSaid + 1)
       .filter((l) => l.kind === "added-input" && l.thread === thread && l.source !== "link");
-    const withFiles = attachedNow.length
-      ? `${await this.attachedBlock(attachedNow, live.carried)}\n\n${message}`
-      : message;
+    const files = attachedNow.length ? await this.attachedBlock(attachedNow, live.carried) : null;
+    // One of the agent's own commands or skills: it goes in a part of its own, last, so the agent
+    // runs it, and what it is given is only the words after it (2027-01-02).
+    const command =
+      picked === false
+        ? null
+        : commandOf(message, this.d.hub.commands(agent, live.cwd ?? this.d.folder) ?? [], picked);
+    if (command) live.pending.command = command;
     const prompt = this.promptFor(
       at,
       start.section,
       rel,
       text,
-      withFiles,
+      files ? `${files}\n\n${message}` : message,
       live,
       resume === null ? lines : null,
       view,
+      command ? { skill: isSkill(command.command), name: command.command.name, files } : null,
     );
-    if (!prompt) {
+    if (prompt === null) {
       await this.endTurn(thread, live, "error: The section this chat is on is gone.");
       return { kind: "sent" };
     }
@@ -1632,7 +1661,13 @@ export class Threads {
     // Stopped while it was being prepared: nothing goes to the agent.
     if (live.turn !== turn) return { kind: "sent" };
     live.sent = true;
-    this.d.hub.send({ type: "prompt", spec, turn, text: prompt });
+    this.d.hub.send({
+      type: "prompt",
+      spec,
+      turn,
+      text: prompt,
+      ...(command ? { command: { invoke: command.command.invoke, input: command.input } } : {}),
+    });
     this.later(this.refresh(rel, text, thread));
     if (this.d.namesChats) this.later(this.nameFromFirst(thread, live, message));
     return { kind: "sent" };
@@ -1748,12 +1783,22 @@ export class Threads {
     live: Live,
     rebuildFrom: KnownThreadLine[] | null,
     view: AgentView | null = null,
+    /** The agent's command the message runs: this then gives only what goes before it. */
+    runs: { skill: boolean; name: string; files: string | null } | null = null,
   ): string | null {
     const index = indexIn(at, section);
     if (index < 0) return null;
+    // One of the agent's own, such as /compact, in a chat it knows: alone, as below.
+    if (runs && !runs.skill && !rebuildFrom) {
+      if (FORGETS.has(runs.name)) {
+        live.lastPieces = null;
+        void this.forgetSent(live.threadId);
+      }
+      return runs.files ?? "";
+    }
     // A command for the agent (/compact, /clear) runs only as the whole message: it goes alone,
     // and what Anur would have said waits for the next turn, nothing marked as sent.
-    const command = rebuildFrom ? null : agentCommand(message);
+    const command = rebuildFrom || runs ? null : agentCommand(message);
     if (command) {
       if (FORGETS.has(command)) {
         live.lastPieces = null;
@@ -1829,6 +1874,7 @@ export class Threads {
       parts.push(landingNote(lands));
       live.toldLands = lands;
     }
+    if (runs) return [...parts, ...(runs.files ? [runs.files] : [])].join("\n\n");
     parts.push(parts.length > 0 ? `---\n\n${message}` : message);
     return parts.join("\n\n");
   }
@@ -2653,7 +2699,7 @@ export class Threads {
       case "error": {
         if (m.message === "resume-failed" && live.pending) {
           // The saved session is gone, as after Claude Code removes old transcripts: rebuild it.
-          const { message, docText } = live.pending;
+          const { message, docText, command } = live.pending;
           const at = await this.d.locate(live.rel, docText);
           const lines = await this.linesOf(live.doc, thread);
           const start = lines.find((l) => l.kind === "thread");
@@ -2667,6 +2713,10 @@ export class Threads {
                   message,
                   live,
                   lines.slice(0, -1),
+                  null,
+                  command
+                    ? { skill: isSkill(command.command), name: command.command.name, files: null }
+                    : null,
                 )
               : null;
           if (prompt) {
@@ -2681,6 +2731,9 @@ export class Threads {
               ),
               turn: live.turn,
               text: prompt,
+              ...(command
+                ? { command: { invoke: command.command.invoke, input: command.input } }
+                : {}),
             });
             return;
           }

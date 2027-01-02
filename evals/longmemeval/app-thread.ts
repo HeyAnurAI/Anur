@@ -32,6 +32,7 @@ export async function threadFor(
   const sent: ToHost[] = [];
   const hub = {
     status: () => ({ id: "claude-code", connected: true, reason: null, agent: null }),
+    commands: () => null,
     route: () => undefined,
     drop: () => undefined,
     send: (m: ToHost) => sent.push(m),

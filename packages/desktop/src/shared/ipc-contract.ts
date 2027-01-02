@@ -391,6 +391,27 @@ export const SessionOption = z.object({
 });
 export type SessionOption = z.infer<typeof SessionOption>;
 
+/** A command or skill an agent offers (core's `AgentCommand`). */
+export const AgentCommandSchema = z.object({
+  name: z.string(),
+  invoke: z.string(),
+  description: z.string().nullable(),
+  hint: z.string().nullable(),
+  kind: z.enum(["command", "skill", "agent"]).nullable(),
+  from: z.string().nullable(),
+});
+
+/** A skill an agent has, as Settings → Agents lists it. */
+export const AgentSkill = z.object({
+  name: z.string(),
+  description: z.string().nullable(),
+  /** Where it's from, for a person: "Yours", "Project", "claude.ai"; null where no one says. */
+  from: z.string().nullable(),
+  /** What removing it does: its folder goes to the Trash, or only a link to it; null when it isn't the person's to remove here. */
+  remove: z.enum(["trash", "link"]).nullable(),
+});
+export type AgentSkill = z.infer<typeof AgentSkill>;
+
 /** A thread on one section: what it is about, what it read, and what was said. */
 /** A pen stroke on the map: points relative to the box it's anchored to. */
 export const InkStrokeSchema = z.object({
@@ -2346,6 +2367,8 @@ export const ipcContract = {
         text: z.string(),
         section: SectionRef,
         message: z.string().min(1).max(100_000),
+        /** The agent's command picked from the chat's `/` list, by what runs it (`AgentCommand.invoke`). */
+        command: z.string().max(300).optional(),
         /** The agent to run it on; the default agent when left out. */
         agent: AgentIdSchema.optional(),
         /** An action (group 15): Anur writes the first message, and the agent plans first. */
@@ -2413,6 +2436,8 @@ export const ipcContract = {
         /** The doc as the page has it; left out, the doc as saved (a queued message sent while another doc is shown). */
         text: z.string().optional(),
         message: z.string().min(1).max(100_000),
+        /** The agent's command picked from the chat's `/` list, by what runs it (`AgentCommand.invoke`). */
+        command: z.string().max(300).optional(),
         /** Files and folders attached in the composer (10.4). */
         files: z.array(z.string().max(4096)).max(50).optional(),
         /** Said aloud in voice mode: answered short and plain, to be heard (shared/voice-ask.ts). */
@@ -2473,6 +2498,21 @@ export const ipcContract = {
       })
       .strict(),
     response: z.object({ options: z.array(SessionOption) }),
+  },
+  /** The commands and skills the agent offers in this window's folder, for the chat's `/` list. */
+  "agent:commands": {
+    request: z.object({ agent: AgentIdSchema }).strict(),
+    response: z.object({ commands: z.array(AgentCommandSchema) }),
+  },
+  /** The agent's skills, read afresh, for Settings → Agents. */
+  "agent:skills": {
+    request: z.object({ agent: AgentIdSchema }).strict(),
+    response: z.object({ skills: z.array(AgentSkill) }),
+  },
+  /** Take one of the person's own skills out of the agent: its folder to the Trash, or its link away. */
+  "agent:skill-remove": {
+    request: z.object({ agent: AgentIdSchema, name: z.string().max(200) }).strict(),
+    response: z.object({ error: z.string().nullable() }),
   },
   /** Whether the agent is signed in; asking reads it again, and the answer follows as an event. */
   "agent:auth": {
@@ -3093,6 +3133,8 @@ export const ipcEvents = {
   "agent:auth": AgentSignIn,
   /** An agent's mode and model choices were read again. */
   "agent:options": z.object({ agent: AgentIdSchema, options: z.array(SessionOption) }),
+  /** What an agent offers in this window's folder was listed, or changed. */
+  "agent:commands": z.object({ agent: AgentIdSchema, commands: z.array(AgentCommandSchema) }),
   /** Put this text on the open doc's page, as a Revert asks; the page saves it. */
   "doc:replace": z.object({ path: z.string(), text: z.string() }),
   /** Links in the open doc to write again after docs moved; the page does it, so ⌘Z undoes it. */

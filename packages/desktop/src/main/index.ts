@@ -207,6 +207,7 @@ import { AgyInstall } from "./agents/agy-install.ts";
 import { CopilotInstall } from "./agents/copilot-install.ts";
 import { OpencodeInstall } from "./agents/opencode-install.ts";
 import { GrokInstall } from "./agents/grok-install.ts";
+import { removeSkill, skillFolders, skillsOf } from "./agents/skills.ts";
 import { switchAgent, type Installs } from "./agents/installs.ts";
 import { wireEverywhere } from "./agents/decisions.ts";
 import { KiroInstall } from "./agents/kiro-install.ts";
@@ -592,6 +593,11 @@ const hub = new AgentHub(
     for (const win of windows.values()) send(win, "agent:auth", e);
   },
 );
+hub.onCommands((agent, cwd, commands) => {
+  for (const [id, win] of windows)
+    if ((folders.current(id)?.path ?? probeFolder()) === cwd)
+      send(win, "agent:commands", { agent, commands });
+});
 /** An agent's choices changed: keep them, and tell every window. */
 function rememberChoices(agent: AgentId, options: SessionOption[]) {
   // None read, as from an agent not signed in yet: the next ask reads them again.
@@ -2579,6 +2585,19 @@ const handlers: { [C in Channel]: Handler<C> } = {
     hub.send({ type: "sign-in-cancel", agent });
     return {};
   },
+  "agent:commands": async ({ agent }, { webContentsId }) => {
+    if (!runsThreads(agent)) return { commands: [] };
+    const cwd = folders.current(webContentsId)?.path ?? probeFolder();
+    return { commands: hub.commands(agent, cwd) ?? (await hub.readCommands(agent, cwd)) };
+  },
+  "agent:skills": async ({ agent }, { webContentsId }) => {
+    if (!runsThreads(agent)) return { skills: [] };
+    const cwd = folders.current(webContentsId)?.path ?? probeFolder();
+    return { skills: await skillsOf(await hub.readCommands(agent, cwd), skillFolders(agent)) };
+  },
+  "agent:skill-remove": async ({ agent, name }) => ({
+    error: await removeSkill(name, skillFolders(agent), (at) => shell.trashItem(at)),
+  }),
   "agent:tools": async ({ agent, fresh }, { webContentsId }) => {
     if (!runsThreads(agent)) return { tools: [] };
     const cwd = folders.current(webContentsId)?.path ?? probeFolder();

@@ -24,6 +24,7 @@ import {
   RUNS_AT_ONCE,
   tasksUnder,
   usageLimit,
+  commandOf,
 } from "@anur/core";
 import { aboutName, RecentThreads, ScopeChip, type ScopeChoice } from "./ThinkScope.tsx";
 import type {
@@ -142,7 +143,9 @@ function mapNote(detail: string) {
 import { PlanBar, StepControls, ToolCheckCard } from "./PlanBar.tsx";
 import { openWebLink } from "./open-link.ts";
 import { saveOpenDocs } from "../editor/Page.tsx";
-import { sentCommand } from "../layout/name-command.ts";
+import { sentAction, sentCommand, type NameCommand } from "../layout/name-command.ts";
+import type { SlashAction } from "../layout/slash-list.ts";
+import { useAgentCommands } from "./SlashList.tsx";
 import { told, toldElsewhere } from "../layout/action-told.ts";
 import { VOICE_EFFORT } from "../../../shared/voice-ask.ts";
 import { loadVoiceStyle } from "./voice-pref.ts";
@@ -153,6 +156,8 @@ import {
   ThreadFold,
   ThreadList,
   ThreadMenuContext,
+  EXECUTE_TIP,
+  FACT_TIP,
 } from "./ThreadList.tsx";
 import { PrivacyLock } from "./PrivacyLock.tsx";
 import { useKeptWord } from "./kept-open.ts";
@@ -295,6 +300,15 @@ const UNDER_SHOWN = 3;
 
 /** Where Think keeps which word of the grey line is open. */
 const ABOUT_OPEN = "anur.think.about-open";
+
+/** Anur's actions in the chat's `/` list, in the order the map's list has them. */
+const ACTIONS: readonly SlashAction[] = [
+  { run: "deeper", word: "/deeper", says: "Break it into smaller ideas" },
+  { run: "check", word: "/fact-check", says: FACT_TIP },
+  { run: "plan", word: "/plan", says: "List the tasks to get it done" },
+  { run: "build", word: "/execute", says: EXECUTE_TIP },
+];
+const NO_ACTIONS: readonly SlashAction[] = [];
 
 /** Counts starts, so each new chat's stand-in has an id of its own. */
 let startCount = 0;
@@ -562,6 +576,8 @@ export function Think({
   const [toInstall, setToInstall] = useState<AgentRow | null>(null);
   /** A new thread's mode and model: the agent's choices, as last seen, with the person's picks. */
   const [newChoices, setNewChoices] = useAgentChoices(newAgent);
+  /** What the `/` list offers of the agent's own, for a new chat and for the one in front. */
+  const newCommands = useAgentCommands(newAgent);
   /** Each agent's sign-in, as main last reported it (3.16). */
   const [signIns, setSignIns] = useState<Partial<Record<AgentId, AgentSignIn>>>({});
   useEffect(
@@ -667,7 +683,12 @@ export function Think({
     [attach],
   );
   /** A reply sent to a thread: shown at once, the thread marked working; false if refused. */
-  const sendReply = async (id: string, message: string, files: readonly Attachment[]) => {
+  const sendReply = async (
+    id: string,
+    message: string,
+    files: readonly Attachment[],
+    command?: string,
+  ) => {
     setError(null);
     if (!docPath) return false;
     const r = await anur.call("thread:send", {
@@ -675,6 +696,7 @@ export function Think({
       path: docPath,
       text: docText(),
       message,
+      ...(command ? { command } : {}),
       ...(files.length ? { files: files.map((a) => a.path) } : {}),
     });
     if (r.kind === "refused") {
@@ -696,7 +718,7 @@ export function Think({
       if (!next || t.busy || sendingQueued.has(t.id)) continue;
       sendingQueued.add(t.id);
       setQueued((q) => ({ ...q, [t.id]: (q[t.id] ?? []).slice(1) }));
-      void sendReply(t.id, next.text, next.files).finally(() => {
+      void sendReply(t.id, next.text, next.files, next.command).finally(() => {
         sendingQueued.delete(t.id);
       });
     }
@@ -864,6 +886,7 @@ export function Think({
     threads.find((t) => t.id === open) ??
     (starting && starting.id === open ? starting : null) ??
     (draft && draft.id === open ? draft : null);
+  const chatCommands = useAgentCommands(thread?.agent);
   // What this file's front tab holds, for its tab beside a space chat once the panel is there.
   const threadTitle = thread?.title ?? null;
   useEffect(() => {
@@ -1140,6 +1163,8 @@ export function Think({
       step: string | false = false,
       /** A plan's step (Design - Several Plans): it waits while every run is in use. */
       capped = false,
+      /** The agent's command picked from the `/` list, by what runs it. */
+      command?: string,
     ): Promise<boolean | "waits"> => {
       const at = on ?? section;
       if (!docPath || !at) return false;
@@ -1229,6 +1254,7 @@ export function Think({
           ...(purpose ? { purpose } : {}),
           ...(branch && !purpose ? { branch: { thread: branch.thread, upTo: branch.upTo } } : {}),
           ...(attached.length && !purpose ? { files: attached.map((a) => a.path) } : {}),
+          ...(command ? { command } : {}),
           ...(asked ? { asked: true } : {}),
           ...(plan ? { plan: true } : {}),
           ...(earlier.length ? { earlier: [...earlier] } : {}),
@@ -3011,14 +3037,63 @@ export function Think({
         onAgent={setNewAgent}
         setOptions={setNewChoices}
       />
-    ); /** The Ask box at a panel view's foot, with what stands in for it: the same for a box and an option. */
+    );
+    /** What `/` offers of Anur's on this box: Execute only where there is a task to do. */
+    const boxActions = ACTIONS.filter(
+      (a) => a.run !== "build" || canExecute(tree.sections, section.path),
+    );
+    /** The chat in front is about the box the panel is on, so an action sent in it runs there. */
+    const onThisBox = !about && !!thread?.path && samePath(thread.path, section.path);
+    const startWith = (m: string, command: string | undefined, from?: ThreadView) =>
+      start(
+        m,
+        undefined,
+        from,
+        undefined,
+        false,
+        false,
+        [],
+        false,
+        undefined,
+        undefined,
+        false,
+        false,
+        command,
+      );
+    /** One of Anur's actions sent from a chat box: on this box, with what was typed after it. */
+    const runAction = async (run: NameCommand, note: string): Promise<boolean> => {
+      if (run === "build") {
+        build(undefined, note || undefined);
+        return true;
+      }
+      if (run === "check") return start(note || "-", "check");
+      if (run === "plan")
+        return start(
+          note ? `/plan\n${note}` : "/plan",
+          undefined,
+          undefined,
+          undefined,
+          false,
+          true,
+        );
+      return start(
+        `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?${note ? ` ${note}` : ""}`,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      );
+    };
+    /** The Ask box at a panel view's foot, with what stands in for it: the same for a box and an option. */
     const askBox = (o: {
       id: string;
       /** Where its unsent text is kept, as it was before PanelView. */
       draftKey: string;
       placeholder: string;
       chip?: React.ReactNode;
-      onSend: (m: string) => Promise<boolean>;
+      onSend: (m: string, command?: string) => Promise<boolean>;
+      /** Anur's actions its `/` list offers. */
+      actions: readonly SlashAction[];
     }) => (
       <>
         {/* A plan's step waiting on the person here (38.11). */}
@@ -3055,6 +3130,7 @@ export function Think({
                   }
                   busy={false}
                   disabled={!writable || !runsThreads(newAgent)}
+                  slash={{ agent: newAgent, actions: o.actions, commands: newCommands }}
                   onSend={o.onSend}
                 />
               )))}
@@ -3081,6 +3157,7 @@ export function Think({
             id: `option:${opt.id}`,
             draftKey: `option:${space}:${docPath}#${opt.id}`,
             placeholder: `Ask about ${opt.title}…`,
+            actions: NO_ACTIONS,
             onSend: (m) =>
               exploreOption(optFrom, opt.id, sentCommand(m) === "deeper" ? undefined : m),
           })}
@@ -3894,10 +3971,16 @@ export function Think({
                           void anur.call("thread:stop", { thread: thread.id });
                       }}
                       queue={queued[thread.id] ?? []}
-                      onQueue={(message) => {
+                      onQueue={(message, command) => {
+                        // One of Anur's actions has a chat of its own: nothing here to wait for.
+                        const act = command || !onThisBox ? null : sentAction(message);
+                        if (act) {
+                          void runAction(act.run, act.note);
+                          return;
+                        }
                         const files = attached;
                         setAttached([]);
-                        queue(thread.id, message, files);
+                        queue(thread.id, message, files, command);
                       }}
                       onUnqueue={(i) => {
                         setQueued((q) => ({
@@ -3918,15 +4001,25 @@ export function Think({
                         if (!thread.id.startsWith("starting:"))
                           void anur.call("thread:stop", { thread: thread.id });
                       }}
-                      onSend={async (message) => {
-                        if (isDraft) return start(message, undefined, thread);
+                      slash={{
+                        agent: thread.agent,
+                        actions: onThisBox ? boxActions : NO_ACTIONS,
+                        commands: chatCommands,
+                      }}
+                      onSend={async (message, command) => {
+                        // One of Anur's actions runs on the chat's box, in a chat of its own.
+                        const act = command || !onThisBox ? null : sentAction(message);
+                        if (act) return runAction(act.run, act.note);
+                        if (isDraft) return startWith(message, command, thread);
+                        const own = command || !!commandOf(message, chatCommands);
                         // A reply that asks for an action on another box than this chat's runs there, and
                         // isn't put to this chat (layout/intent.ts).
                         if (
-                          await toldElsewhere(
+                          !own &&
+                          (await toldElsewhere(
                             message,
                             thread.path?.at(-1) ?? section.path.at(-1) ?? "",
-                          )
+                          ))
                         )
                           return true;
                         // Its agent removed or switched off since: the reply runs on the one new chats
@@ -3943,7 +4036,7 @@ export function Think({
                         // the message and its reply are what the person wants to see next.
                         const wasFollowing = following.current;
                         following.current = true;
-                        const ok = await sendReply(thread.id, message, attached);
+                        const ok = await sendReply(thread.id, message, attached, command);
                         if (ok) {
                           setAttached([]);
                           setAway(false);
@@ -4104,26 +4197,15 @@ export function Think({
                   ? `Ask about ${section.path[0] ?? "this doc"}…`
                   : `Ask about ${section.path.at(-1) ?? `this ${noun}`}…`,
           chip: scope ? <ScopeChip scope={scope} section={section} disabled={!!branch} /> : null,
-          onSend: async (m) => {
-            // A command alone runs on this box, as typed on the map (31.12).
-            const run = sentCommand(m);
+          actions: about ? NO_ACTIONS : boxActions,
+          onSend: async (m, command) => {
+            // One of Anur's actions runs on this box, as typed on the map (31.12), with what
+            // follows it as a note. The agent's own of the same name runs when picked as its.
+            const act = command ? null : sentAction(m);
+            if (act) return runAction(act.run, act.note);
             // A line that asks for an action runs it, and no chat starts (layout/intent.ts).
-            if (!run && (await told(m))) return true;
-            if (run === "build") {
-              build();
-              return true;
-            }
-            if (run === "check") return start("-", "check");
-            if (run === "plan") return start("/plan", undefined, undefined, undefined, false, true);
-            if (run === "deeper")
-              return start(
-                `/deeper\nWhat are the narrower ideas inside “${section.path.at(-1) ?? ""}”?`,
-                undefined,
-                undefined,
-                undefined,
-                true,
-              );
-            return start(m);
+            if (!command && !commandOf(m, newCommands) && (await told(m))) return true;
+            return startWith(m, command);
           },
         })}
       >

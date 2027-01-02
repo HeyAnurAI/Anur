@@ -215,6 +215,9 @@ export function spaceHost(options: {
     options.chats ? options.chats.hub.tools(agent, cwd) : Promise.resolve([]),
   );
   void choices.load();
+  options.chats?.hub.onCommands((agent, cwd, commands) => {
+    toPage(cwd, "agent:commands", { agent, commands });
+  });
   function threadsFor(folder: FolderState): Threads | null {
     const chats = options.chats;
     const ids = versionsFor(folder);
@@ -622,6 +625,14 @@ export function spaceHost(options: {
       if (folder && options.chats && known.length > 0 && runsThreads(agent))
         if (choicesDue.take(agent, known)) void readChoices(agent, folder.path);
       return { options: known };
+    },
+    "agent:commands": async ({ agent }, { webContentsId }) => {
+      const folder = folders.current(webContentsId);
+      const hub = options.chats?.hub;
+      if (!folder || !hub || !runsThreads(agent)) return { commands: [] };
+      return {
+        commands: hub.commands(agent, folder.path) ?? (await hub.readCommands(agent, folder.path)),
+      };
     },
     // The agent's tools for a plan's check before start (38.26), read in the page's folder.
     "agent:tools": async ({ agent, fresh }, { webContentsId }) => {

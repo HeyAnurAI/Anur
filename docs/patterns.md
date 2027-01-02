@@ -84,6 +84,8 @@ renderer  Think.tsx ──IPC──▶ main  threads/threads.ts   one per folder
 - Each live session is a Claude Code process holding hundreds of MB. One idle 15 minutes closes, even under the limit of 8, and resumes on its thread's next message (the library's `limits`; `ANUR_SESSION_IDLE_MS` changes the spell).
 - The adapter can end a session without telling the host, as when its Claude Code process dies while the session sits unused (the spare for the next thread sits longest). The next prompt is then answered "Resource not found" (ACP's -32002). The library resumes the session and sends the same message again if Claude Code saved it, and if not, main rebuilds the thread in a new one, as for any lost session (`resume-failed`). A thread never shows that answer.
 
+- **An agent's own commands and skills** (2027-01-02) come from `@heyanurai/agents` as each session lists them (`agent-commands`, kept per agent and folder in `AgentHub`), and the page asks with `agent:commands`. `commandOf` in core's `runs/agent-command.ts` is the one rule for whether a message runs one; the page and main both use it. A command is read only from the start of its own part of a message, and takes all that follows as its input: joined to Anur's context it ran only when the model noticed it. So the context goes first and the command last (`prompt`'s `command`, sent with the library's `session.run`). One of the agent's own such as `/compact` goes alone in a chat it knows. Checked on Claude Code, Codex and Kiro; the others show Anur's actions alone if they list nothing.
+
 ## The run pipeline
 
 What happens when a box runs (Execute, Fact-check, /plan, /deeper, a chat) is one pipeline in `core/src/runs/pipeline/`, the same on the Mac and on the web:

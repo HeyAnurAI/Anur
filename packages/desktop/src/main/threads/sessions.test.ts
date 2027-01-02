@@ -40,6 +40,8 @@ async function make(
   const versions = new SectionVersions(folder, device);
   const sent: ToHost[] = [];
   const hub = {
+    commands: () => null,
+    onCommands: () => undefined,
     status: () => ({
       id: "claude-code",
       connected: true,

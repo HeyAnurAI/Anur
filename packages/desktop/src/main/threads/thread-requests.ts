@@ -86,6 +86,7 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
         privateLocked,
         about,
         capped,
+        command,
       },
       client,
     ) => {
@@ -113,6 +114,7 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
           byVoice ? { seen: seen ?? "", style, page: onPage ?? false } : false,
           privateLocked ? "locked" : (privately ?? false),
           about,
+          command,
         )
         .finally(() => {
           if (capped) starting--;
@@ -137,6 +139,7 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
         seen,
         runs,
         style,
+        command,
       },
       client,
     ) => {
@@ -164,8 +167,9 @@ export function threadRequests(h: ThreadHooks): ThreadHandlers {
             undefined,
             undefined,
             message,
+            false,
           )
-        : t.send(thread, doc, docNow, message);
+        : t.send(thread, doc, docNow, message, undefined, undefined, undefined, command);
     },
     "thread:open-in-claude": async ({ thread }, client) => {
       const { t } = threadsOf(client);
