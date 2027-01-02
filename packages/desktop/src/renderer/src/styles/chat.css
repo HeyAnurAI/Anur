@@ -3942,3 +3942,101 @@ a.md-link:hover {
   color: var(--slate);
   font-size: 12px;
 }
+
+/* What the message would run, its name in the colour of a link: the box's text is drawn by a
+   copy behind it, and the box itself keeps the caret and the selection. */
+.think-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.think-field > .think-input-over {
+  position: relative;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.think-composer .think-field-copy {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  /* As wide as the box's own, and only the box's is seen. */
+  scrollbar-color: transparent transparent;
+  pointer-events: none;
+}
+
+.think-runs {
+  color: var(--blue);
+}
+
+/* The chat box's `/` list: over the box, as wide as it. */
+.think-composer:has(> .slash-list) {
+  position: relative;
+}
+
+.slash-list {
+  position: absolute;
+  right: -1px;
+  bottom: calc(100% + 6px);
+  left: -1px;
+  z-index: var(--z-toast);
+  max-height: min(330px, 45vh);
+  padding: 5px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.slash-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px 3px;
+  color: var(--graphite);
+  font-size: 12px;
+}
+
+.slash-by svg,
+.slash-by .agent-mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.slash-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.slash-item[aria-selected="true"],
+.slash-item:hover {
+  background: var(--hover);
+}
+
+.slash-word {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slash-says {
+  flex: 1;
+  min-width: 0;
+  color: var(--graphite);
+  font-size: 13px;
+}

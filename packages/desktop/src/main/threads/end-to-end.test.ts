@@ -101,6 +101,8 @@ async function loop(edit: {
     { node: process.execPath, nodeEnv: {}, hook, adapters: { "claude-code": fake } },
   );
   const hub = {
+    commands: () => null,
+    onCommands: () => undefined,
     status: (id: "claude-code") =>
       statuses.get(id) ?? { id, connected: null, reason: null, agent: null },
     route: (t: string, fn: (m: ToMain) => void) => routes.set(t, fn),

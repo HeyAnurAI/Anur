@@ -116,6 +116,13 @@ export function sentCommand(message: string): NameCommand | null {
   return WORDS.find((w) => w.word === word)?.run ?? null;
 }
 
+/** A message that starts with one of Anur's actions, and what was typed after it: a note for the run. */
+export function sentAction(message: string): { run: NameCommand; note: string } | null {
+  const m = /^(\/[a-z-]+)(?:\s+([\s\S]*))?$/i.exec(message.trim());
+  const run = m?.[1] ? sentCommand(m[1]) : null;
+  return run ? { run, note: m?.[2]?.trim() ?? "" } : null;
+}
+
 /** The order the list on a box offers them: what reads first, what acts outside Anur last. */
 export const MENU_ORDER: readonly NameCommand[] = ["deeper", "check", "plan", "build"];
 

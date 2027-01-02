@@ -256,8 +256,8 @@ importers:
   packages/desktop:
     dependencies:
       '@heyanurai/agents':
-        specifier: 0.2.0
-        version: 0.2.0(@agentclientprotocol/claude-agent-acp@0.120.1(patch_hash=82de1b129276fcf17796a4a8fd0b41301763f1e4697846ae6d1deec5c6a21e7f)(@anthropic-ai/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)))(@agentclientprotocol/codex-acp@2.18.0)
+        specifier: 0.3.0
+        version: 0.3.0(@agentclientprotocol/claude-agent-acp@0.120.1(patch_hash=82de1b129276fcf17796a4a8fd0b41301763f1e4697846ae6d1deec5c6a21e7f)(@anthropic-ai/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)))(@agentclientprotocol/codex-acp@2.18.0)
       fflate:
         specifier: 0.8.4
         version: 0.8.4
@@ -943,8 +943,8 @@ packages:
   '@fontsource-variable/source-serif-4@6.0.3':
     resolution: {integrity: sha512-ZJvC+UPnoOwyH/4BUJwPMUK6n1/Ergkt/BrpLYbJnHw0pk7OAnKciGgje2mQ8jzyIvndylLT9szGLMS8XO+y9Q==}
 
-  '@heyanurai/agents@0.2.0':
-    resolution: {integrity: sha512-LaojPaazqmQJKYYvGej70HjBiDqbIqL+6qxuiNFXH0fKujwOSqFtpGlyt87Cl9UHyUvg5jK4AkekJUW6tzol5w==}
+  '@heyanurai/agents@0.3.0':
+    resolution: {integrity: sha512-dEbDxa0cV90IkDZgipSWOZe42wcx6OzAKjCzPC6ziRxLhvEhsZTDR3I7tmWKGo4Yi+pjTTKR6EdcpvzUKNvzSA==}
     engines: {node: '>=22'}
     peerDependencies:
       '@agentclientprotocol/claude-agent-acp': '>=0.117'
@@ -5409,7 +5409,7 @@ snapshots:
 
   '@fontsource-variable/source-serif-4@6.0.3': {}
 
-  '@heyanurai/agents@0.2.0(@agentclientprotocol/claude-agent-acp@0.120.1(patch_hash=82de1b129276fcf17796a4a8fd0b41301763f1e4697846ae6d1deec5c6a21e7f)(@anthropic-ai/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)))(@agentclientprotocol/codex-acp@2.18.0)':
+  '@heyanurai/agents@0.3.0(@agentclientprotocol/claude-agent-acp@0.120.1(patch_hash=82de1b129276fcf17796a4a8fd0b41301763f1e4697846ae6d1deec5c6a21e7f)(@anthropic-ai/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)))(@agentclientprotocol/codex-acp@2.18.0)':
     dependencies:
       '@agentclientprotocol/sdk': 2.16.1(zod@4.6.7)
       cross-spawn: 7.1.2

@@ -135,6 +135,8 @@ export const HOST_SPACE_CALLS = [
   "actions:done",
   // A new chat's mode, model and effort, as its agent's last session left them.
   "agent:options",
+  // The agent's commands and skills, for the chat's `/` list.
+  "agent:commands",
   // The agent's tools, for a plan's check before start (38.26).
   "agent:tools",
   ...THREAD_CALLS,

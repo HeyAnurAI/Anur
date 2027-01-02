@@ -25,6 +25,7 @@ export function sendQueuedAway(): void {
           thread: id,
           path: e.path,
           message: next.text,
+          ...(next.command ? { command: next.command } : {}),
           ...(next.files.length ? { files: next.files.map((a) => a.path) } : {}),
         }),
       )

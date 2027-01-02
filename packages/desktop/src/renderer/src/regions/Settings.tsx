@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react";
-import type { AgentRow, FolderState, UpdateState } from "../../../shared/ipc-contract.ts";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import type {
+  AgentRow,
+  AgentSkill,
+  FolderState,
+  UpdateState,
+} from "../../../shared/ipc-contract.ts";
 import type { AgentId } from "../../../shared/agents.ts";
 import { anur } from "../bridge.ts";
 import { REPO_URL } from "../../../shared/github.ts";
@@ -185,7 +190,7 @@ function Row({
   children,
 }: {
   title: string;
-  detail?: string | undefined;
+  detail?: React.ReactNode;
   /** A mark before the title, such as an agent's. */
   icon?: React.ReactNode;
   children?: React.ReactNode;
@@ -518,6 +523,97 @@ function BringIn({ onClose }: { onClose: () => void }) {
  * tools and hooks into it, off takes them back out. One that can't run here
  * says the one thing to do, and its switch waits until it can.
  */
+/**
+ * An agent's skills under its row (mock: AnurObsidian `engineering/mocks/Mock - Slash List and
+ * Agent Skills.html`): each with what it does and where it's from, and a bin on the person's own.
+ */
+function SkillRows({
+  agent,
+  skills,
+  onRemoved,
+}: {
+  agent: AgentRow;
+  skills: readonly AgentSkill[];
+  onRemoved: () => Promise<void>;
+}) {
+  /** The skill whose bin was pressed, asked about in its row. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async (name: string) => {
+    setBusy(true);
+    setError(null);
+    const r = await anur
+      .call("agent:skill-remove", { agent: agent.id, name })
+      .catch(() => ({ error: "It couldn't be removed." }));
+    setError(r.error);
+    await onRemoved();
+    setAsking(null);
+    setBusy(false);
+  };
+  return (
+    <div className="agent-skills">
+      <ul aria-label={`${agent.name}'s skills`}>
+        {skills.map((s) =>
+          asking === s.name ? (
+            <li key={s.name} className="agent-skill asking">
+              <span className="agent-skill-ask">
+                {s.remove === "link"
+                  ? `Remove the link to ${s.name}? Its folder stays.`
+                  : `Move ${s.name} to the Trash? ${agent.name} loses it everywhere.`}
+              </span>
+              <button
+                type="button"
+                className="settings-button"
+                disabled={busy}
+                onClick={() => {
+                  setAsking(null);
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="settings-button primary"
+                disabled={busy}
+                onClick={() => void remove(s.name)}
+              >
+                {s.remove === "link" ? "Remove" : "Move to Trash"}
+              </button>
+            </li>
+          ) : (
+            <li key={s.name} className="agent-skill">
+              <span className="agent-skill-name truncate" title={s.name}>
+                {s.name}
+              </span>
+              <span className="agent-skill-says truncate" title={s.description ?? undefined}>
+                {s.description}
+              </span>
+              <span className="agent-skill-from">{s.from}</span>
+              {s.remove ? (
+                <button
+                  type="button"
+                  className="agent-skill-bin"
+                  aria-label={`Delete ${s.name}`}
+                  onClick={() => {
+                    setError(null);
+                    setAsking(s.name);
+                  }}
+                >
+                  <TrashIcon />
+                </button>
+              ) : (
+                <span className="agent-skill-bin" aria-hidden="true" />
+              )}
+            </li>
+          ),
+        )}
+      </ul>
+      {error ? <p className="settings-error">{error}</p> : null}
+    </div>
+  );
+}
+
 function AgentRows({
   defaultAgent,
   onDefault,
@@ -544,44 +640,89 @@ function AgentRows({
     };
   }, []);
   const on = (rows ?? []).filter((r) => r.on);
+  /** Each agent's skills, for those that are on: reading them starts the agent, so one that's off shows none. */
+  const [skills, setSkills] = useState<Partial<Record<AgentId, AgentSkill[]>>>({});
+  const [openSkills, setOpenSkills] = useState<AgentId | null>(null);
+  const readSkills = useCallback(async (agent: AgentId) => {
+    const r = await anur.call("agent:skills", { agent }).catch(() => null);
+    if (r) setSkills((was) => ({ ...was, [agent]: r.skills }));
+  }, []);
+  const onIds = on.map((r) => r.id).join(" ");
+  useEffect(() => {
+    for (const r of on) void readSkills(r.id);
+  }, [onIds, readSkills]);
+  const skillsOf = (r: AgentRow) => (r.on ? (skills[r.id] ?? []) : []);
   return (
     <>
       {(rows ?? []).map((r) => (
-        <Row
-          key={r.id}
-          title={r.name}
-          icon={<AgentMark agent={r.id} />}
-          detail={
-            r.soon
-              ? "Coming soon"
-              : !r.ready && r.install
-                ? "Not connected"
-                : (r.fix ?? (r.version ? `Version ${r.version}` : undefined))
-          }
-        >
-          {!r.ready && r.install ? (
-            // Not on this computer: Connect stands where its switch will be, and walks the steps.
-            <button type="button" className="settings-button" onClick={openConnect}>
-              Connect
-            </button>
-          ) : !r.ready && !r.on ? null : (
-            <Switch
-              on={r.on}
-              label={r.name}
-              disabled={busy !== null || (!r.on && !r.ready)}
-              onChange={(next) => {
-                setBusy(r.id);
-                setError(null);
-                void anur.call("agents:set", { id: r.id, on: next }).then((res) => {
-                  setRows(res.agents);
-                  setError(res.error);
-                  setBusy(null);
-                  window.dispatchEvent(new CustomEvent("anur:settings-changed"));
-                });
-              }}
-            />
-          )}
-        </Row>
+        <Fragment key={r.id}>
+          <Row
+            title={r.name}
+            icon={<AgentMark agent={r.id} />}
+            detail={
+              r.soon
+                ? "Coming soon"
+                : !r.ready && r.install
+                  ? "Not connected"
+                  : (r.fix ??
+                    (skillsOf(r).length > 0 ? (
+                      <>
+                        {r.version ? `Version ${r.version} · ` : null}
+                        <button
+                          type="button"
+                          className="agent-skills-open"
+                          aria-expanded={openSkills === r.id}
+                          onClick={() => {
+                            setOpenSkills((now) => (now === r.id ? null : r.id));
+                          }}
+                        >
+                          {skillsOf(r).length === 1
+                            ? "1 skill"
+                            : `${String(skillsOf(r).length)} skills`}
+                          <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true">
+                            <path
+                              d="M3 1.5 6.5 5 3 8.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.4"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
+                      </>
+                    ) : r.version ? (
+                      `Version ${r.version}`
+                    ) : undefined))
+            }
+          >
+            {!r.ready && r.install ? (
+              // Not on this computer: Connect stands where its switch will be, and walks the steps.
+              <button type="button" className="settings-button" onClick={openConnect}>
+                Connect
+              </button>
+            ) : !r.ready && !r.on ? null : (
+              <Switch
+                on={r.on}
+                label={r.name}
+                disabled={busy !== null || (!r.on && !r.ready)}
+                onChange={(next) => {
+                  setBusy(r.id);
+                  setError(null);
+                  void anur.call("agents:set", { id: r.id, on: next }).then((res) => {
+                    setRows(res.agents);
+                    setError(res.error);
+                    setBusy(null);
+                    window.dispatchEvent(new CustomEvent("anur:settings-changed"));
+                  });
+                }}
+              />
+            )}
+          </Row>
+          {openSkills === r.id && skillsOf(r).length > 0 ? (
+            <SkillRows agent={r} skills={skillsOf(r)} onRemoved={() => readSkills(r.id)} />
+          ) : null}
+        </Fragment>
       ))}
       {error ? <p className="settings-error">{error}</p> : null}
       {on.length > 1 ? (

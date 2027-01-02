@@ -13,7 +13,13 @@ export const countOf = (n: number, noun: string) => `${String(n)} ${noun}${n ===
 export type Attachment = { path: string; name: string };
 
 /** A message waiting for the agent to finish, with the files attached when it was queued. */
-export type Queued = { id: number; text: string; files: Attachment[] };
+export type Queued = {
+  id: number;
+  text: string;
+  files: Attachment[];
+  /** The agent's command it runs, when picked from the `/` list. */
+  command?: string | undefined;
+};
 
 /** The icons under a reply and on a queued message. */
 export function Icon({

@@ -24,8 +24,16 @@ export function setQueued(next: (q: QueuedByThread) => QueuedByThread): void {
 }
 
 /** A new message in a chat's queue, at its end. */
-export function queue(thread: string, text: string, files: Queued["files"]): void {
-  setQueued((q) => ({ ...q, [thread]: [...(q[thread] ?? []), { id: ++n, text, files }] }));
+export function queue(
+  thread: string,
+  text: string,
+  files: Queued["files"],
+  command?: string,
+): void {
+  setQueued((q) => ({
+    ...q,
+    [thread]: [...(q[thread] ?? []), { id: ++n, text, files, ...(command ? { command } : {}) }],
+  }));
 }
 
 /** Chats whose next queued message is on its way, so it goes once, however often the panel renders. */

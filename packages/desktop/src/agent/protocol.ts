@@ -1,3 +1,4 @@
+import type { AgentCommand } from "@anur/core";
 import type { AgentId } from "../shared/agents.ts";
 import type { Guard } from "./adapters.ts";
 
@@ -84,6 +85,14 @@ export type ToMain =
   | { type: "agent-options"; agent: AgentId; options: SessionOption[]; request?: string }
   /** Its MCP servers' states, as a throwaway session reads them (38.26). */
   | { type: "agent-tools"; agent: AgentId; tools: ToolState[]; request: string }
+  /** The commands and skills an agent offers in a folder; with a request, they answer that ask. */
+  | {
+      type: "agent-commands";
+      agent: AgentId;
+      cwd: string;
+      commands: AgentCommand[];
+      request?: string;
+    }
   | { type: "text"; thread: string; turn: string; text: string }
   | {
       type: "tool";
@@ -157,10 +166,20 @@ export type ToHost =
     }
   /** Read the agent's MCP servers' states (38.26); the answer names the request. */
   | { type: "tools"; agent: AgentId; cwd: string; request: string }
+  /** Read the commands and skills the agent offers in a folder; the answer names the request. */
+  | { type: "commands"; agent: AgentId; cwd: string; request: string }
   | { type: "auth"; agent: AgentId }
   | { type: "sign-in"; agent: AgentId; method: string }
   | { type: "sign-in-cancel"; agent: AgentId }
-  | { type: "prompt"; spec: SessionSpec; turn: string; text: string }
+  | {
+      type: "prompt";
+      spec: SessionSpec;
+      turn: string;
+      /** The message; with `command`, what the agent is told before it, or nothing. */
+      text: string;
+      /** One of the agent's own commands or skills to run, by what runs it. */
+      command?: { invoke: string; input: string };
+    }
   | { type: "cancel"; thread: string }
   | { type: "permission"; request: string; option: string | null }
   | { type: "option"; thread: string; id: string; value: string }

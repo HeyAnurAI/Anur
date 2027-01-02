@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { AgentCommand } from "@anur/core";
 import type { AgentId } from "../../shared/agents.ts";
 import type { AgentStatus } from "../../shared/ipc-contract.ts";
 import type { AgentAuth, SessionOption, ToHost, ToMain, ToolState } from "../../agent/protocol.ts";
@@ -44,6 +45,37 @@ export class AgentHub {
     /** An agent's sign-in changed, or a sign-in moved on. */
     private readonly onAuth: (e: AuthEvent) => void = () => undefined,
   ) {}
+
+  /** What each agent offers in each folder, as last listed. */
+  private readonly offers = new Map<string, AgentCommand[]>();
+  private readonly commandsAsked = new Map<string, () => void>();
+  private heardCommands: (agent: AgentId, cwd: string, commands: AgentCommand[]) => void = () =>
+    undefined;
+
+  /** Hear what an agent offers in a folder as it is listed, and whenever it changes. */
+  onCommands(heard: (agent: AgentId, cwd: string, commands: AgentCommand[]) => void): void {
+    this.heardCommands = heard;
+  }
+
+  /** The commands and skills the agent offers in this folder; null until it has listed them. */
+  commands(agent: AgentId, cwd: string): AgentCommand[] | null {
+    return this.offers.get(`${agent}\u0000${cwd}`) ?? null;
+  }
+
+  /** List them again, from a session opened for it. What was known stays when it can't say within 20 s. */
+  readCommands(agent: AgentId, cwd: string): Promise<AgentCommand[]> {
+    const request = `commands-${String(++this.nextAsk)}`;
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.commandsAsked.delete(request);
+        resolve(this.commands(agent, cwd) ?? []);
+      };
+      const timer = setTimeout(done, 20_000);
+      this.commandsAsked.set(request, done);
+      this.send({ type: "commands", agent, cwd, request });
+    });
+  }
 
   /** Sessions live in the agents, as the host last said (13.4). */
   private live = 0;
@@ -181,6 +213,17 @@ export class AgentHub {
     if (m.type === "agent-tools") {
       this.toolsAsked.get(m.request)?.(m.tools);
       this.toolsAsked.delete(m.request);
+      return;
+    }
+    if (m.type === "agent-commands") {
+      const key = `${m.agent}\u0000${m.cwd}`;
+      // None, as from an agent that couldn't start, never replaces what is known.
+      if (m.commands.length > 0) {
+        const was = JSON.stringify(this.offers.get(key));
+        this.offers.set(key, m.commands);
+        if (was !== JSON.stringify(m.commands)) this.heardCommands(m.agent, m.cwd, m.commands);
+      }
+      if (m.request) this.commandsAsked.get(m.request)?.();
       return;
     }
     if (m.type === "agent-options") {

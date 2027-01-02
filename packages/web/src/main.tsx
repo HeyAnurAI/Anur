@@ -110,6 +110,7 @@ const BROWSER_NONE: Record<string, () => unknown> = {
   "thread:recent": () => ({ threads: [] }),
   "thread:lands": () => ({ lands: [] }),
   "agent:tools": () => ({ tools: [] }),
+  "agent:commands": () => ({ commands: [] }),
   "runs:free": () => ({ free: 1 }),
   "thread:start": () => ({ kind: "refused", reason: CHATS_NEED_CONNECT }),
   "thread:send": () => ({ kind: "refused", reason: CHATS_NEED_CONNECT }),

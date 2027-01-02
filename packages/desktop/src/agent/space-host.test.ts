@@ -153,6 +153,8 @@ describe("an agent's tools for a plan's check (38.26)", () => {
     await host.stopAll();
     const asked: { agent: string; cwd: string }[] = [];
     const hub = {
+      commands: () => null,
+      onCommands: () => undefined,
       status: () => ({ id: "claude-code", connected: true, reason: null, agent: null }),
       route: () => undefined,
       drop: () => undefined,
@@ -206,7 +208,7 @@ describe("an agent's models on the web", () => {
       home: root,
       out: (m) => got.push(m),
       chats: {
-        hub: { choicesWith } as unknown as AgentHub,
+        hub: { choicesWith, onCommands: () => undefined } as unknown as AgentHub,
         hookScript: "/C/hook.js",
         node: "/C/host",
         asNode: {},
@@ -237,6 +239,8 @@ describe("a doc's chats, as the Mac app runs them (thread-requests.ts)", () => {
     const sent: ToHost[] = [];
     const routes = new Map<string, (m: ToMain) => void>();
     const hub = {
+      commands: () => null,
+      onCommands: () => undefined,
       status: () => ({ id: "claude-code", connected: true, reason: null, agent: null }),
       route: (t: string, fn: (m: ToMain) => void) => routes.set(t, fn),
       drop: () => undefined,

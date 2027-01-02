@@ -26,6 +26,7 @@ import {
   systemDocText,
   systemIndexOf,
   next,
+  type AgentCommand,
 } from "@anur/core";
 
 /** Waits for edits made after a turn to reach the doc: the watch and its debounce run late under load. */
@@ -46,10 +47,11 @@ Two people.
 `;
 
 /** A stand-in for the agent host: records what it is sent; the test plays the agent. */
-function fakeHub() {
+function fakeHub(commands: AgentCommand[] | null = null) {
   const sent: ToHost[] = [];
   const routes = new Map<string, (m: ToMain) => void>();
   const hub = {
+    commands: () => commands,
     status: () => ({
       id: "claude-code",
       connected: true,
@@ -89,10 +91,13 @@ afterEach(async () => {
   threads = null;
 });
 
-async function setup(extra: Partial<ConstructorParameters<typeof Threads>[0]> = {}) {
+async function setup(
+  extra: Partial<ConstructorParameters<typeof Threads>[0]> = {},
+  commands: AgentCommand[] | null = null,
+) {
   const folder = await mkdtemp(path.join(tmpdir(), "anur-threads-"));
   const versions = new SectionVersions(folder, "dev1");
-  const { hub, sent, reply, tell } = fakeHub();
+  const { hub, sent, reply, tell } = fakeHub(commands);
   const events: EventPayload<"thread:event">[] = [];
   threads = new Threads({
     folder,
@@ -112,6 +117,89 @@ async function setup(extra: Partial<ConstructorParameters<typeof Threads>[0]> = 
 }
 
 const risks = { index: 1, path: ["Plan", "Risks"] };
+
+describe("the agent's own commands and skills in a chat", () => {
+  const offer = (name: string, more: Partial<AgentCommand> = {}): AgentCommand => ({
+    name,
+    invoke: `/${name}`,
+    description: null,
+    hint: null,
+    kind: null,
+    from: null,
+    ...more,
+  });
+  const offers = [offer("compact"), offer("plan"), offer("pdf", { invoke: "$pdf", kind: "skill" })];
+  const last = (sent: ToHost[]) => {
+    const p = sent.filter((m) => m.type === "prompt").at(-1);
+    if (p?.type !== "prompt") throw new Error("nothing was asked");
+    return p;
+  };
+
+  it("run in a new chat after what Anur tells the agent, in a part of their own", async () => {
+    const { threads: t, sent } = await setup({}, offers);
+    const r = await t.start("plan.md", DOC, risks, "/pdf report.pdf\nfor Ana");
+    if (r.kind !== "started") throw new Error(r.reason);
+    const p = last(sent);
+    expect(p.command).toEqual({ invoke: "$pdf", input: "report.pdf\nfor Ana" });
+    expect(p.text).toContain("## This section: Plan > Risks");
+    expect(p.text).not.toContain("report.pdf");
+    // The chat shows what the person typed.
+    expect(r.thread.items.find((i) => i.kind === "message")).toMatchObject({
+      text: "/pdf report.pdf\nfor Ana",
+    });
+  });
+
+  it("are told only what changed in a chat that goes on, and nothing when nothing did", async () => {
+    const { threads: t, sent, reply } = await setup({}, offers);
+    const r = await t.start("plan.md", DOC, risks, "First?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "One.");
+    await t.send(r.thread.id, "plan.md", DOC, "/pdf a.pdf");
+    expect(last(sent)).toMatchObject({ text: "", command: { invoke: "$pdf", input: "a.pdf" } });
+    await reply(r.thread.id, "Two.");
+    await t.send(r.thread.id, "plan.md", DOC.replace("untested", "tested"), "/pdf b.pdf");
+    expect(last(sent).text).toContain("The host is tested.");
+    expect(last(sent).command).toEqual({ invoke: "$pdf", input: "b.pdf" });
+  });
+
+  it("give way to Anur's of the same name, unless picked as the agent's", async () => {
+    const { threads: t, sent, reply } = await setup({}, offers);
+    const r = await t.start("plan.md", DOC, risks, "First?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "One.");
+    await t.send(r.thread.id, "plan.md", DOC, "/plan it");
+    expect(last(sent).command).toBeUndefined();
+    await reply(r.thread.id, "Two.");
+    await t.send(r.thread.id, "plan.md", DOC, "/plan it", undefined, undefined, undefined, "/plan");
+    expect(last(sent).command).toEqual({ invoke: "/plan", input: "it" });
+  });
+
+  it("leave a slash that isn't one as words, and so does one Anur wrote", async () => {
+    const { threads: t, sent } = await setup({}, offers);
+    const r = await t.start("plan.md", DOC, risks, "/Users/ana/notes.md is missing");
+    if (r.kind !== "started") throw new Error(r.reason);
+    expect(last(sent).command).toBeUndefined();
+    expect(last(sent).text).toMatch(/---\n\n\/Users\/ana\/notes\.md is missing$/);
+  });
+
+  it("run again in the session that takes the place of a lost one", async () => {
+    const { threads: t, sent, reply, tell } = await setup({}, offers);
+    const r = await t.start("plan.md", DOC, risks, "First?");
+    if (r.kind !== "started") throw new Error(r.reason);
+    await reply(r.thread.id, "HERON.");
+    await t.send(r.thread.id, "plan.md", DOC, "/pdf a.pdf");
+    await tell(r.thread.id, {
+      type: "error",
+      thread: r.thread.id,
+      turn: last(sent).turn,
+      message: "resume-failed",
+    });
+    const again = last(sent);
+    expect(again.spec.resume).toBeNull();
+    expect(again.command).toEqual({ invoke: "$pdf", input: "a.pdf" });
+    expect(again.text).toContain("You: HERON.");
+  });
+});
 
 describe("Threads", () => {
   it("tells a one-off question's asker when it starts writing, and what it took in tokens", async () => {
