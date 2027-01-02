@@ -5,12 +5,9 @@
  * komac (`brew install komac`) copies the last manifests in
  * microsoft/winget-pkgs, reads the new installer and opens the PR from your
  * GitHub account's fork, with the token `gh` is signed in with.
- *
- * Scoop needs nothing here: HeyAnurAI/scoop-bucket's Excavator reads the
- * Windows feed every 4 hours. This asks it to look now.
  */
 import { execFileSync } from "node:child_process";
-import { SCOOP_BUCKET, WINGET_ID, windowsInstallerUrl } from "../src/shared/windows-packages.ts";
+import { WINGET_ID, windowsInstallerUrl } from "../src/shared/windows-packages.ts";
 
 const version = process.argv[2];
 if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -68,12 +65,4 @@ if (!listed(dir)) {
     { stdio: "inherit", env: { ...process.env, GITHUB_TOKEN: read("gh", ["auth", "token"]) } },
   );
   console.log(`  The pull request is open; winget has ${version} once Microsoft merges it.`);
-}
-
-console.log(`\n▸ Scoop: asking ${SCOOP_BUCKET} to look for ${version}`);
-try {
-  read("gh", ["workflow", "run", "excavator.yml", "--repo", SCOOP_BUCKET]);
-  console.log("  Its Excavator moves the manifest when it runs.");
-} catch {
-  console.log("  Couldn't start it; it runs every 4 hours anyway.");
 }
