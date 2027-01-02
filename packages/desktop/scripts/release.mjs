@@ -63,7 +63,7 @@ const prNumbers = [
   ),
 ];
 const prs = prNumbers.map((n) =>
-  JSON.parse(read("gh", ["pr", "view", String(n), "--json", "number,title,body"])),
+  JSON.parse(read("gh", ["pr", "view", String(n), "--json", "number,title,body,author"])),
 );
 const { notes, missing } = gather(prs);
 step(`What's new in ${version}`);

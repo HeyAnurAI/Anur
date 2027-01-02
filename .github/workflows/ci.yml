@@ -34,7 +34,9 @@ jobs:
       # The PR's description fills the template: its sections and a release note.
       # Read live, not from the event: a re-run after editing the description
       # would otherwise check the text the run started with.
-      - if: github.event_name == 'pull_request'
+      # Dependabot writes its own descriptions, so its PRs skip this step and no other. By who
+      # opened the PR, not who pushed last, so nobody else's PR skips it.
+      - if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         run: |
           body="$(gh pr view "$PR" --repo "$REPO" --json body --jq .body)"
           PR_BODY="$body" node packages/desktop/scripts/pr-description.mjs
