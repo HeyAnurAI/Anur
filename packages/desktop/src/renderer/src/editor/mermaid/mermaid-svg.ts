@@ -1,7 +1,8 @@
 /**
- * A Mermaid diagram drawn to SVG in the app's theme, for the page's diagrams and
- * the map's boxes alike. Mermaid loads only when the first diagram draws.
+ * A Mermaid diagram drawn to SVG in Anur's colours and the app's theme, for the page's diagrams
+ * and the map's boxes alike. Mermaid loads only when the first diagram draws.
  */
+import { mermaidColours } from "./mermaid-theme.ts";
 
 let loaded: Promise<typeof import("mermaid").default> | null = null;
 let ids = 0;
@@ -12,7 +13,8 @@ function mermaid(dark: boolean) {
     m.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      theme: dark ? "dark" : "neutral",
+      theme: "base",
+      themeVariables: mermaidColours(dark),
       fontFamily: "Avenir Next, Avenir, sans-serif",
     });
     return m;
