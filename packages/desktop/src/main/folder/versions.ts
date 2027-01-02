@@ -102,7 +102,7 @@ export class SectionVersions {
       let before: Known | null = null;
       // The text last saved is only matched against: giving it IDs for real would mark
       // a section added since, by another editor, orphaned, and its chats would lose it (31.19).
-      if (last && last !== text) before = (await this.assign(rel, last, null, false)).now;
+      if (last && last !== text) before = (await this.assign(rel, last, null, "peek")).now;
       const { doc, now } = await this.assign(rel, text, before);
       if (!now) return;
       if (before)
@@ -263,7 +263,7 @@ export class SectionVersions {
         found = { doc, tree: known.tree, ids: known.ids, canon: await this.canonOf(doc) };
         return;
       }
-      const { doc, now } = await this.assign(rel, text, known ?? null);
+      const { doc, now } = await this.assign(rel, text, known ?? null, "read");
       if (now) found = { doc, tree: now.tree, ids: now.ids, canon: await this.canonOf(doc) };
     }).then(() => found);
   }
@@ -559,8 +559,11 @@ export class SectionVersions {
     rel: string,
     text: string,
     before: Known | null,
-    /** False for an older text only matched against: its IDs are worked out, never written. */
-    write = true,
+    /**
+     * "save": the doc as it is now, so a section it lacks is gone. "read": only asked about.
+     * "peek": an older text only matched against, its IDs worked out and never written.
+     */
+    as: "save" | "read" | "peek" = "save",
   ): Promise<{ doc: DocId; now: Known | null }> {
     this.loaded ??= this.docIds.load();
     await this.loaded;
@@ -584,11 +587,9 @@ export class SectionVersions {
       ordinal: s.ordinal,
       carried: carried[i] ?? null,
     }));
-    const ids = write
-      ? await this.sectionIds.save(doc, sections)
-      : await this.sectionIds.peek(doc, sections);
+    const ids = await this.sectionIds[as](doc, sections);
     const now = { text, tree, ids };
-    if (write) this.known.set(rel, now);
+    if (as !== "peek") this.known.set(rel, now);
     return { doc, now };
   }
 

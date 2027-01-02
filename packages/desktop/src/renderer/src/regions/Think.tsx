@@ -2324,7 +2324,8 @@ export function Think({
       setError("This chat's box is gone, so the option has nowhere to go.");
       return;
     }
-    window.dispatchEvent(new CustomEvent("anur:option-used"));
+    // An idea the person kept, which the tips wait for. A task lands by itself (landTasks).
+    if (!option.task) window.dispatchEvent(new CustomEvent("anur:option-used"));
     // A task /plan offered (31.7) is kept as a task: its heading carries ◌.
     if (t.plans || option.task) option = { ...option, title: `${option.title.trim()} ◌` };
     // A decision with its own name goes under a subsection of that name:

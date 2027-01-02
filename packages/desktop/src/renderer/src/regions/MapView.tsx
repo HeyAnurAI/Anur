@@ -673,12 +673,28 @@ export function MapView({
       window.removeEventListener("anur:map-step", on);
     };
   }, [docPath, applyMark]);
+  /** The sections as drawn now, for a read to be matched to. */
+  const headingsNow = useRef({ key: "", keys: [] as string[], levels: "" });
+  useLayoutEffect(() => {
+    const keys = keysOf(tree);
+    const levels = tree.sections.map((x) => x.level).join(",");
+    headingsNow.current = { key: `${keys.join("\u0002")}\u0003${levels}`, keys, levels };
+  }, [tree]);
   // A mark an agent (anur_set_mark) or the page set: read the doc's marks again.
   const reread = useCallback(
     (path: string) => {
       if (path !== docPath) return;
+      const asked = headingsNow.current;
       void anur.call("map:read", { path: docPath, text: textNow.current() }).then((r) => {
-        if (r.marks) setMarks(marksOf(r.marks));
+        // The headings changed since: the read that follows them brings their marks.
+        if (!r.marks || headingsNow.current.key !== asked.key) return;
+        // The boxes' IDs come from the same read as the marks filed under them: marks alone,
+        // beside IDs read earlier, could find no box and vanish from the map (2027-01-01).
+        if (r.ids.length === asked.keys.length) {
+          setIds(new Map(r.ids.map((id, i) => [asked.keys[i] ?? id, id])));
+          readFor.current = { keys: asked.keys, levels: asked.levels };
+        }
+        setMarks(marksOf(r.marks));
       });
     },
     [docPath],

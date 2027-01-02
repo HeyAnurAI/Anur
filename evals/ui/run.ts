@@ -514,6 +514,12 @@ for (const [w, h] of SIZES) {
           strip: [...document.querySelectorAll(".map-keys kbd")].map((k) => k.textContent),
           keysOn: document.activeElement?.className.toString().split(" ")[0] ?? "",
           done: !!document.querySelector(".map-box.selected.status-done"),
+          // Every box that shows a status, and which.
+          marked: [...document.querySelectorAll(".map-box")].flatMap((e) => {
+            const status = e.querySelector(".map-mark.status")?.getAttribute("aria-label");
+            const name = e.querySelector(".map-box-name")?.textContent.trim() ?? "";
+            return status ? [`${name}, ${status}`] : [];
+          }),
         };
       });
     const press = async (q: string, n = 0) => {
@@ -582,8 +588,8 @@ for (const [w, h] of SIZES) {
         !!picked.panel &&
         inside(picked.style, picked.panel) &&
         picked.says === "Pricing" &&
-        picked.parts.slice(0, 4).join(" | ") ===
-          "Person (⌘A) | Status (⌘S) | Priority (⌘⇧P) | Color" &&
+        picked.parts.slice(0, 5).join(" | ") ===
+          "Person (⌘A) | Plan | Status (⌘S) | Priority (⌘⇧P) | Color" &&
         picked.statuses === 5 &&
         stacked(picked.icons.map((x) => x.rect)) &&
         // What the panel shows stops short of the icons' column: nothing runs under them.
@@ -600,6 +606,17 @@ for (const [w, h] of SIZES) {
         !back.style,
       "Style is an icon on the panel's rail: every mark with its key for the picked box, one click to set one, the keys left with the map",
       { chatFirst, onTitle, picked, set, unset, back },
+    );
+    // Tasks an agent just landed lost theirs when any other box's status was set (2027-01-01).
+    const others = set.marked.filter((m) => !m.startsWith("Pricing,"));
+    check(
+      "status-holds",
+      picked.marked.length === 10 &&
+        others.join("|") === picked.marked.join("|") &&
+        set.marked.length === 11 &&
+        unset.marked.join("|") === picked.marked.join("|"),
+      "A status set on one box leaves every other box's status on the map",
+      { before: picked.marked, set: set.marked, unset: unset.marked },
     );
   }
 
@@ -713,6 +730,20 @@ for (const [w, h] of SIZES) {
           pickedBox: (
             document.querySelector(".map-box.selected .map-box-name")?.textContent ?? ""
           ).trim(),
+          // Whether the done task's box is whole on the map: at a narrow window it starts past the edge.
+          inSight: (() => {
+            const e = boxes.find((b) => name(b) === "Email the alpha testers");
+            const r = e?.getBoundingClientRect();
+            const m = document.querySelector(".map")?.getBoundingClientRect();
+            return (
+              !!r &&
+              !!m &&
+              r.left >= m.left &&
+              r.right <= m.right &&
+              r.top >= m.top &&
+              r.bottom <= m.bottom
+            );
+          })(),
         };
       });
     const press = async (q: string) => {
@@ -725,8 +756,10 @@ for (const [w, h] of SIZES) {
     const open = await read();
     await press('.view-panel .style-row[aria-label="Status"] [aria-label="Done"]');
     const done = await read();
-    // Its one row is the box: a click on it picks that box on the map, and nothing moves.
+    // Its one row is the box: a click on it picks that box on the map. In sight already, nothing
+    // moves; out of sight, the map goes to it.
     await press(".view-task");
+    await page.waitForTimeout(1200);
     const rowPicked = await read();
     await press(".right-rail .ribbon-button");
     const onChat = await read();
@@ -785,28 +818,44 @@ for (const [w, h] of SIZES) {
         // With no filter set the open tasks are listed, the done one left out; filtered,
         // the matching one, under its branch, and its row is its box.
         open.rows.join("|") ===
-          "Write the run sheet|Mock the screens in Figma|Book the launch call" &&
-        open.says === "3 open tasks" &&
+          [
+            "Write the run sheet",
+            "Mock the screens in Figma",
+            "Book the launch call",
+            // The /plan's tasks: they land on the map by themselves (2026-12-17).
+            "Shortlist the launch channels",
+            "Draft the posts in Google Docs",
+            "Make the launch visuals in Figma",
+            "Add channel tracking links in PostHog",
+            "Add the channel posts to the run sheet",
+            "Draft the Slack announcement",
+          ].join("|") &&
+        open.says === "9 open tasks" &&
         cleared.rows.join("|") === open.rows.join("|") &&
         done.rows.join("|") === "Email the alpha testers" &&
         done.branch === "Launch day" &&
         rowPicked.pickedBox === "Email the alpha testers" &&
         rowPicked.rows.join("|") === "*Email the alpha testers" &&
-        rowPicked.places === open.places &&
+        (done.inSight ? rowPicked.places === open.places : rowPicked.inSight) &&
         // Back on the chat the map is still filtered, and the icon still says so.
         onChat.chat &&
         onChat.faded === done.faded &&
         onChat.icon === true &&
         cleared.faded === 0 &&
         cleared.icon === false,
-      "View fades the boxes its filter doesn't ask for, moves none, and its icon says the map is filtered",
+      "View fades the boxes its filter doesn't ask for and moves none, a row goes to its box, and its icon says the map is filtered",
       { open, done, rowPicked, onChat, cleared },
     );
   }
 
   // A chat's header: its title has room, not squeezed beside the way back.
   {
-    // A chat, opened from the title's list of chats under it: on screen at any size.
+    // A chat, opened from the title's list of chats under it. All of the map in sight first: a
+    // task picked in View may have taken the map to it, and the title past its edge.
+    await page.evaluate(() => {
+      [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Fit")?.click();
+    });
+    await page.waitForTimeout(900);
     await openAChat();
     const head = await page.evaluate(() => {
       const main = document.querySelector(".think-head .think-title");
@@ -846,24 +895,16 @@ for (const [w, h] of SIZES) {
     });
   }
 
-  // Ideas, tasks to keep and kept tasks look different (Harshit, 2026-12-04).
+  // Ideas and tasks look different (Harshit, 2026-12-04). A task lands on the map by itself
+  // (2026-12-17), so an idea is the only thing there still to keep.
   const looks = await page.evaluate(() => {
     const style = (sel: string) => {
       const e = document.querySelector(sel);
       if (!e) return null;
       const s = getComputedStyle(e);
-      // A pill's status is its outline, a line of text's its underline.
-      const line = e.classList.contains("pill") ? s.boxShadow : s.borderBottomColor;
-      return { color: s.color, italic: s.fontStyle, line };
+      return { color: s.color, italic: s.fontStyle };
     };
-    return {
-      idea: style(".map-option:not(.task)"),
-      task: style(".map-option.task"),
-      pending: style(".map-box.status-pending"),
-      progress: style(".map-box.status-in_progress"),
-      done: style(".map-box.status-done"),
-      blocked: style(".map-box.status-blocked"),
-    };
+    return { idea: style(".map-option"), task: style(".map-box.status-pending") };
   });
   check(
     "kinds",
@@ -871,15 +912,26 @@ for (const [w, h] of SIZES) {
       !!looks.task &&
       looks.idea.color !== looks.task.color &&
       looks.idea.italic !== looks.task.italic,
-    "An idea and a task to keep differ in colour and slant",
+    "An idea and a task differ in colour and slant",
     looks,
   );
-  const lines = [looks.pending, looks.progress, looks.done, looks.blocked].map((l) => l?.line);
+  // A task's status is its icon, each in its own colours (2026-12-20; its outline before).
+  const icons = await page.evaluate(() =>
+    ["pending", "in_progress", "done", "blocked"].map((status) => {
+      const e = document.querySelector(`.map-box.status-${status} .map-mark-status`);
+      if (!e?.getBoundingClientRect().width) return null;
+      const colours = [...e.querySelectorAll("*")].flatMap((x) => {
+        const s = getComputedStyle(x);
+        return [s.fill, s.stroke].filter((c) => c !== "none");
+      });
+      return [...new Set(colours)].sort().join(" ");
+    }),
+  );
   check(
     "statuses",
-    lines.every((l) => !!l && l !== "none") && new Set(lines).size === 4,
-    "Kept tasks take four different status colours",
-    lines,
+    icons.every((c) => !!c) && new Set(icons).size === 4,
+    "A task's status icon has its own colours for each of four statuses",
+    icons,
   );
 
   // Boxes are pills, the only shape since 2026-12-13 (Harshit). A colored box, picked, shows
