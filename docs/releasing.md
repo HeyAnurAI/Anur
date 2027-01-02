@@ -60,11 +60,11 @@ pnpm release:brew 0.1.0
 
 It takes a version the Mac app already has, hashes the DMG in `dist/` or downloads it, and does nothing if the cask already says that version. To check the cask as Homebrew will: `brew tap heyanurai/tap`, `brew trust heyanurai/tap`, then `brew audit --cask --strict --online heyanurai/tap/anur`.
 
-## winget and Scoop
+## winget
 
 `winget install HeyAnurAI.Anur` installs the Windows app from its manifests in `microsoft/winget-pkgs` (`manifests/h/HeyAnurAI/Anur/<version>/`): per-user, from the versioned `windows/Anur-Setup-<version>.exe`, which the bucket keeps for good (pruning reads only the top level). `pnpm release` runs `pnpm release:winget <version>` after Windows: `packages/desktop/scripts/release-winget.mjs` has komac (`brew install komac`) copy the last version's manifests, read the new installer and open the PR from the releaser's fork, with the token `gh` is signed in with. winget-pkgs' validation pipeline checks it before it is merged. It does nothing until winget has a first version, which was submitted by hand. If it fails, the rest of the release goes on and the command names the line to run again.
 
-`scoop bucket add heyanurai https://github.com/HeyAnurAI/scoop-bucket` then `scoop install heyanurai/anur` installs it from the public bucket `HeyAnurAI/scoop-bucket` (Scoop's Extras takes apps with 100 stars or more). Scoop unpacks the installer into its own folder, so that copy never updates itself (`installedByScoop` in `src/shared/windows-packages.ts`); `scoop update anur` does. The bucket's Excavator workflow reads `windows/latest.yml` every 4 hours, hashes from its SHA-512, and moves the manifest; `release:winget` starts it right away. Never edit the manifest's version by hand.
+Scoop isn't offered (Harshit, 2027-01-01): its bucket was never made, and winget covers people who install from a command line. The app still knows a copy Scoop installed and leaves its updates to Scoop (`installedByScoop` in `src/shared/windows-packages.ts`), so a bucket can be added later.
 
 ## curl
 

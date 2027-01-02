@@ -1,12 +1,10 @@
 /**
  * Anur in Windows' package managers. winget's manifests are in
  * microsoft/winget-pkgs under this id: each Windows release opens a pull
- * request there for its version (scripts/release-winget.mjs). Scoop's manifest
- * is in the public bucket HeyAnurAI/scoop-bucket, whose Excavator workflow
- * reads the Windows feed and moves it to each new version by itself.
+ * request there for its version (scripts/release-winget.mjs).
+ * Scoop isn't offered (docs/releasing.md).
  */
 export const WINGET_ID = "HeyAnurAI.Anur";
-export const SCOOP_BUCKET = "HeyAnurAI/scoop-bucket";
 
 /** The installer winget points at: the versioned one, which never changes once uploaded. */
 export const windowsInstallerUrl = (version: string) =>

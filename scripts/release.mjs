@@ -5,7 +5,7 @@
  *   pnpm release:mac [0.2.0]   the Mac app only
  *   pnpm release:win 0.2.0     the Windows app only, at a version the Mac app has
  *   pnpm release:brew 0.2.0    the Homebrew cask only, pointed at a version the Mac app has
- *   pnpm release:winget 0.2.0  the winget pull request and Scoop nudge only, for a version Windows has
+ *   pnpm release:winget 0.2.0  the winget pull request only, for a version Windows has
  *   pnpm release:web           the web map only
  *   pnpm release:connect [0.4.2]  Anur Connect only, the web map's helper on the Mac
  *
@@ -20,7 +20,7 @@
  * built here on the Mac from the same commit and given the Mac's version; if it
  * fails, the Mac release stands, the web map still goes out, and this exits 1.
  * After Windows, packages/desktop/scripts/release-winget.mjs opens winget's pull request
- * for the version and nudges the Scoop bucket; a failure there is named like the cask's. The web map is deployed by moving `web-live` to origin/main
+ * for the version; a failure there is named like the cask's. The web map is deployed by moving `web-live` to origin/main
  * (Amplify builds that branch; see packages/web/README.md). The push is
  * fast-forward only, so it never rewinds what's live. Anur Connect is
  * packages/helper/scripts/release.mjs, which also stops unless HEAD is origin/main.
