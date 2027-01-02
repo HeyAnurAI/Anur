@@ -156,6 +156,27 @@ describe("section versions", () => {
     expect(await again.orphansOf("Plan.md")).toEqual([]);
   });
 
+  it("keeps a section's ID when an older text is read after a newer one; only a save says it's gone", async () => {
+    const v = new SectionVersions(folder(), "dev1");
+    await v.opened("Plan.md", DOC);
+    const idOf = async (text: string, name: string) => {
+      const at = await v.locate("Plan.md", text);
+      return at?.ids[at.tree.sections.findIndex((s) => s.path.at(-1) === name)];
+    };
+    // Tasks landing one by one: one reader has both, and another asks with the text before the second.
+    const one = `${DOC}\n### Book the room\n`;
+    const two = `${one}\n### Invite the team\n`;
+    const id = await idOf(two, "Invite the team");
+    expect(id).toBeTruthy();
+    await v.locate("Plan.md", one);
+    expect(await v.orphansOf("Plan.md")).toEqual([]);
+    expect(await idOf(two, "Invite the team")).toBe(id);
+    // Deleted and saved: now it's gone.
+    await v.locate("Plan.md", one);
+    await v.saved("Plan.md", one);
+    expect((await v.orphansOf("Plan.md")).map((o) => o.id)).toEqual([id]);
+  });
+
   it("forgets a gone section's history on this device only, never another device's file", async () => {
     const f = folder();
     const one = new SectionVersions(f, "dev1");

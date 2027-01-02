@@ -79,6 +79,20 @@ export class SectionIds {
     return ids;
   }
 
+  /**
+   * The IDs for a text that is only read, as the map and the chats do many times a second:
+   * new sections are given theirs, but none is marked gone. Two readers can ask out of order,
+   * and the older text, without a section just added, took its ID away (2027-01-01).
+   */
+  async read(doc: DocId, sections: readonly SectionToSave[]): Promise<SectionId[]> {
+    const { ids, events } = assignSectionIds(await this.state(doc), doc, sections);
+    await this.write(
+      doc,
+      events.filter((e) => e.kind !== "orphaned"),
+    );
+    return ids;
+  }
+
   /** Move an orphan's threads and history onto the section a person picked. */
   async reattach(doc: DocId, orphan: SectionId, onto: SectionId): Promise<void> {
     const state = await this.state(doc);
