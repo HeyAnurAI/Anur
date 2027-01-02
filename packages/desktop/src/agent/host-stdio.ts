@@ -69,7 +69,7 @@ async function globalGuard(agent: string, on: boolean): Promise<void> {
 /** The host's messages to the folders' chats here, in this process (the hub's link below). */
 let toChats: ((m: ToMain) => void) | null = null;
 const host = wiredHost(
-  (m: ToMain) => {
+  (m) => {
     process.stdout.write(`${JSON.stringify(m)}\n`);
     toChats?.(m);
   },

@@ -1,10 +1,11 @@
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DocId } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import { MapLayouts } from "./map-layout.ts";
 
-const DOC = "d1" as never;
+const DOC = DocId.parse("d1");
 
 describe("where people moved boxes on a map", () => {
   it("is shared: each box takes the newest move on any device", async () => {

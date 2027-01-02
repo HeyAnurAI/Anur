@@ -1,6 +1,6 @@
 import path from "node:path";
 import { wiredHost } from "./host-wiring.ts";
-import type { ToHost, ToMain } from "./protocol.ts";
+import type { ToHost } from "./protocol.ts";
 
 /**
  * The agent host's utilityProcess entry (Architecture, "Processes"): it
@@ -12,7 +12,7 @@ import type { ToHost, ToMain } from "./protocol.ts";
 const here = import.meta.dirname;
 const port = process.parentPort;
 const host = wiredHost(
-  (m: ToMain) => {
+  (m) => {
     port.postMessage(m);
   },
   {

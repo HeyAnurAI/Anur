@@ -134,7 +134,7 @@ export class LiveEvents {
     } else if (m.type === "data") {
       const c = [...this.channels.values()].find((x) => x.id === m.id);
       if (!c) return;
-      let notice: unknown = m.event;
+      let notice = m.event;
       try {
         notice = typeof m.event === "string" ? JSON.parse(m.event) : m.event;
       } catch {

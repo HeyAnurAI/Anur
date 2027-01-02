@@ -89,7 +89,12 @@ async function notes(folder: string): Promise<PersonNote[]> {
   for (const n of await readdir(dir).catch(() => [] as string[])) {
     if (!n.endsWith(".json")) continue;
     try {
-      const note = JSON.parse(await readFile(path.join(dir, n), "utf8")) as PersonNote;
+      const note = JSON.parse(await readFile(path.join(dir, n), "utf8")) as Omit<
+        PersonNote,
+        "handle"
+      > & {
+        handle?: string | null;
+      };
       if (typeof note.device === "string" && typeof note.name === "string" && note.name.trim())
         out.push({ ...note, name: note.name.trim(), handle: note.handle ?? null });
     } catch {

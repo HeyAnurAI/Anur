@@ -1,10 +1,11 @@
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DocId } from "@anur/core";
 import { describe, expect, it } from "vitest";
 import { TableWidths } from "./table-widths.ts";
 
-const DOC = "d1" as never;
+const DOC = DocId.parse("d1");
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const make = async () => mkdtemp(path.join(tmpdir(), "anur-table-widths-"));
 

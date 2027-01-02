@@ -868,7 +868,7 @@ export function Think({
   const threadTitle = thread?.title ?? null;
   useEffect(() => {
     if (!docPath || docPath === FOLDER_DOC) return;
-    frontSeen.set(docPath, { title: threadTitle?.trim() || "New chat", chat: thread ?? null });
+    frontSeen.set(docPath, { title: threadTitle?.trim() || "New chat", chat: thread });
   }, [docPath, open, threadTitle]);
   const isDraft = thread !== null && thread === draft;
   // Each thread opens where it was left. While a reply streams, the panel keeps

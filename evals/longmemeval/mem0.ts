@@ -14,7 +14,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { mem0, type Memory, type Message } from "../context-bench/mem0.ts";
+import { mem0, type Message } from "../context-bench/mem0.ts";
 import type { Instance } from "./data.ts";
 
 const TOP_K = 200;
@@ -119,7 +119,7 @@ export async function memoriesFor(
   user: string,
   question: string,
 ): Promise<{ text: string; n: number }> {
-  const found: Memory[] = await (await memory()).search(user, question, TOP_K);
+  const found = await (await memory()).search(user, question, TOP_K);
   if (found.length === 0) return { text: "(No relevant memories found)", n: 0 };
   const day = (iso: string) =>
     new Date(iso).toLocaleDateString("en-US", {

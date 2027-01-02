@@ -201,7 +201,7 @@ session.subscribe(() => {
     void web.call("spaces:open", { path: last }).catch(() => undefined);
 });
 /** A request, by the space in front: the browser's, or the folder's through Connect. */
-async function bySpace(channel: string, request: never, ask: () => Promise<unknown>) {
+async function bySpace(channel: string, request: unknown, ask: () => Promise<unknown>) {
   if (front === null) await decide();
   if (channel === "spaces:list") {
     const mac = connected()
@@ -241,7 +241,7 @@ async function bySpace(channel: string, request: never, ask: () => Promise<unkno
   if (front === "mac") return ask();
   if (channel === "folder:current" && front === "none") return null;
   const own = space.handlers[channel];
-  if (own) return own(request);
+  if (own) return own(request as never);
   const none = BROWSER_NONE[channel];
   if (none) return none();
   return ask();
@@ -269,7 +269,7 @@ window.anur = {
       return Promise.resolve({ name: "Anur", version: "web", formatVersion: 1, platform: "web" });
     // The doc's map IDs, layout and marks, from the folder through Connect, as on the Mac.
     if (WEB_OWN.has(channel))
-      return bySpace(channel, request as never, () =>
+      return bySpace(channel, request, () =>
         session.call(channel as never, request as Record<string, unknown>),
       );
     const perDoc = PER_DOC[channel];
@@ -281,7 +281,7 @@ window.anur = {
         return web.call(channel, { ...r, path: planKey(folder?.path ?? "", r.path) });
       });
     const ask = () => web.call(channel as never, request as never);
-    if (SPACE_CALLS.has(channel)) return bySpace(channel, request as never, ask);
+    if (SPACE_CALLS.has(channel)) return bySpace(channel, request, ask);
     return ask().catch((e: unknown) => {
       if (String(e).includes("has no ") && !unserved.has(channel)) {
         unserved.add(channel);

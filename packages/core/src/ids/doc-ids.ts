@@ -33,7 +33,8 @@ const DocPath = z.string().transform((p, ctx) => {
     return normalizeDocPath(p);
   } catch (e) {
     ctx.addIssue({ code: "custom", message: (e as Error).message });
-    return z.NEVER;
+    // The issue fails the parse, so this value is never handed out.
+    return "";
   }
 });
 

@@ -308,7 +308,7 @@ const windows = new Map<number, BrowserWindow>();
 /** Each doc's plan, kept on this Mac (38.8); made on first use, once the profile is set. */
 let planFiles: PlanFiles | null = null;
 const plans = () => (planFiles ??= new PlanFiles(path.join(app.getPath("userData"), "plans")));
-const toolsRead = toolsReader((agent: AgentId, cwd: string) => hub.tools(agent, cwd));
+const toolsRead = toolsReader((agent: AgentId, cwd) => hub.tools(agent, cwd));
 let folders: FolderService;
 /** The space's folder and doc requests, shared with Anur Connect (space-requests.ts). */
 let spaceRequests: SpaceRequests;
@@ -3750,7 +3750,7 @@ void app.whenReady().then(async () => {
   recovery = new RecoveryStore(app.getPath("userData"));
   folders = new FolderService(
     app.getPath("userData"),
-    isCheck ? (process.env.ANUR_CHECK_HOME ?? undefined) : undefined,
+    isCheck ? process.env.ANUR_CHECK_HOME : undefined,
     // Anur and Anur Dev share locks, so they never both write one folder.
     isCheck ? app.getPath("userData") : sharedProfile,
   );

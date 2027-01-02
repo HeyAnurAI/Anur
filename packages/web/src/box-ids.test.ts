@@ -8,7 +8,7 @@ const sections = (text: string) => buildSectionTree(text, { fileName: "Map.md" }
 function edit(text: string, changes: (text: string) => ChangeSpec) {
   let n = 0;
   const mint = () => `b${String(n++)}`;
-  const was: Kept[] = nextBoxes([], sections(text), (f) => f, mint);
+  const was = nextBoxes([], sections(text), (f) => f, mint);
   const tr = EditorState.create({ doc: text }).update({ changes: changes(text) });
   const to = tr.state.doc.toString();
   const now = nextBoxes(was, sections(to), (f) => tr.changes.mapPos(f, 1), mint);
