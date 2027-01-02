@@ -24,12 +24,11 @@
  * finish on a Mac with many, so each checkpoint replays its turns into fresh
  * chats; probes at a checkpoint share a chat in order.
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import {
   BUNDLE_RULES,
@@ -45,23 +44,16 @@ import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import { THINKING_TOOLS } from "../../packages/desktop/src/agent/thinking-tools.ts";
 import { alone } from "../alone.ts";
-import { aliasNote, gotModel, SONNET } from "../models.ts";
+import { add, anurTools, NONE, runClaude, type Mcp, type Usage } from "../claude.ts";
+import { adapters } from "@heyanurai/agents";
+import { aliasNote, SONNET } from "../models.ts";
 import { tempDir } from "../temp.ts";
 import { mem0 } from "./mem0.ts";
 import { Decisions, type Paths, type Recorded } from "./decisions.ts";
 import { score, type Answer } from "./score.ts";
 import { keptAt, probesFor, scenarioNamed, turnsFor, type Section } from "./scenario.ts";
 
-type Acp =
-  typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
 const desktop = createRequire(new URL("../../packages/desktop/package.json", import.meta.url));
-const acp = (await import(desktop.resolve("@agentclientprotocol/sdk"))) as Acp;
-const adapter = path.join(
-  path.dirname(desktop.resolve("@agentclientprotocol/claude-agent-acp/package.json")),
-  "dist",
-  "index.js",
-);
-const mcpServer = path.join(import.meta.dirname, "../../packages/desktop/src/agent/mcp-server.ts");
 
 const { values: args } = parseArgs({
   options: {
@@ -132,18 +124,8 @@ const ONLY_GIVEN_OR_ANUR =
   "Answer from what you've been given in this chat, and from Anur's anur_read_section tool. Don't read files, search or run commands.";
 
 /** One prompt's tokens, as Claude Code reports them. */
-type Usage = { input: number; cachedRead: number; cachedWrite: number; output: number };
-const NONE: Usage = { input: 0, cachedRead: 0, cachedWrite: 0, output: 0 };
-const add = (a: Usage, b: Usage): Usage => ({
-  input: a.input + b.input,
-  cachedRead: a.cachedRead + b.cachedRead,
-  cachedWrite: a.cachedWrite + b.cachedWrite,
-  output: a.output + b.output,
-});
 /** Everything the model read: what Claude Code sends each prompt, its own tools and rules included. */
 const context = (u: Usage) => u.input + u.cachedRead + u.cachedWrite;
-
-type Mcp = { socket: string; token: string } | null;
 
 /** Where the run is, so each transcript line says which way, run and checkpoint it belongs to. */
 const where = { way: "", run: 0, checkpoint: 0 };
@@ -163,84 +145,21 @@ const record = (line: Record<string, unknown>) =>
 const models = new Set<string>();
 
 async function connect(model: string) {
-  const pathEnv = await loginPath();
-  const claude = await findClaude(pathEnv);
-  if (!claude) throw new Error("Claude Code isn't installed.");
-  const child = spawn(process.execPath, [adapter], {
-    env: { ...process.env, PATH: pathEnv, CLAUDE_CODE_EXECUTABLE: claude },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const text = new Map<string, string>();
-  const reads = new Map<string, number>();
-  const conn = acp
-    .client({ name: "anur-context-bench" })
-    .onNotification(acp.methods.client.session.update, ({ params }) => {
-      const u = params.update;
-      if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text")
-        text.set(params.sessionId, (text.get(params.sessionId) ?? "") + u.content.text);
-      if (u.sessionUpdate === "tool_call" && /anur_read_section/.test(u.title))
-        reads.set(params.sessionId, (reads.get(params.sessionId) ?? 0) + 1);
-    })
-    // Only Anur's own tool, and the lookup that loads it, may run.
-    .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
-      const allowed = /anur_read_section|ToolSearch/i.test(params.toolCall.title ?? "");
-      const allow = params.options.find((o) => o.kind === "allow_once");
-      return allowed && allow
-        ? { outcome: { outcome: "selected" as const, optionId: allow.optionId } }
-        : { outcome: { outcome: "cancelled" as const } };
-    })
-    .connect(
-      acp.ndJsonStream(
-        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-        Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
-      ),
-    );
-  await conn.agent.request(acp.methods.agent.initialize, {
-    protocolVersion: acp.PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-  });
+  // Only Anur's own tool, and the lookup that loads it, may run.
+  const claude = await runClaude((tool) => /anur_read_section|ToolSearch/i.test(tool.title));
   const cwd = await tempDir("anur-bench-");
   return {
-    async session(mcp: Mcp = null, tools: readonly string[] | null = null) {
-      const s = await conn.agent.request(acp.methods.agent.session.new, {
+    async session(mcp: Mcp | null = null, tools: readonly string[] | null = null) {
+      const chat = await claude.open({
         cwd,
+        // One model for every way, as the plan pins it.
+        model,
         // Apart from the person's own setup: their connectors' tools were about 600k
         // tokens on every prompt (2026-12-31), and their decisions reached every way.
-        ...alone(tools ? { tools: [...tools] } : {}),
-        mcpServers: mcp
-          ? [
-              {
-                name: "anur",
-                command: process.execPath,
-                args: [mcpServer],
-                env: [
-                  { name: "ANUR_SOCKET", value: mcp.socket },
-                  { name: "ANUR_TOKEN", value: mcp.token },
-                ],
-              },
-            ]
-          : [],
+        setup: alone(tools ? { tools: [...tools] } : {}),
+        mcpServers: mcp ? [anurTools(mcp)] : [],
       });
-      // One model for every way, as the plan pins it.
-      const set = await conn.agent.request(acp.methods.agent.session.setConfigOption, {
-        sessionId: s.sessionId,
-        configId: "model",
-        value: model,
-      });
-      // The model the chat got, as Claude Code names it.
-      const option = (
-        set.configOptions as {
-          id: string;
-          currentValue?: unknown;
-          options?: { value?: string; name?: string; description?: string }[];
-        }[]
-      ).find((o) => o.id === "model");
-      const picked = option?.currentValue;
-      const named = option?.options?.find((o) => o.value === picked);
-      const got = [named?.name, named?.description].filter(Boolean).join(" · ");
-      if (!gotModel(model, picked, got))
-        throw new Error(`Model ${model} wasn't set: ${String(picked)} (${got})`);
-      const modelName = got || model;
+      const modelName = chat.modelName ?? model;
       if (models.size === 0) process.stderr.write(aliasNote(model, modelName));
       models.add(modelName);
       let used = NONE;
@@ -248,32 +167,19 @@ async function connect(model: string) {
       let lastMs = 0;
       return {
         async ask(prompt: string, kind: "turn" | "probe" = "turn"): Promise<string> {
-          const before = text.get(s.sessionId)?.length ?? 0;
-          const started = performance.now();
-          const r = await conn.agent.request(acp.methods.agent.session.prompt, {
-            sessionId: s.sessionId,
-            prompt: [{ type: "text", text: prompt }],
-          });
-          const u = (r as { usage?: Record<string, number> | null }).usage ?? {};
-          const turn = {
-            input: u.inputTokens ?? 0,
-            cachedRead: u.cachedReadTokens ?? 0,
-            cachedWrite: u.cachedWriteTokens ?? 0,
-            output: u.outputTokens ?? 0,
-          };
-          used = add(used, turn);
-          last = turn;
-          lastMs = Math.round(performance.now() - started);
-          const reply = (text.get(s.sessionId) ?? "").slice(before).trim();
+          const { reply, usage, ms } = await chat.ask(prompt);
+          used = add(used, usage);
+          last = usage;
+          lastMs = ms;
           await record({
             kind,
-            session: s.sessionId,
+            session: chat.id,
             tools: tools ?? "all",
             model: modelName,
             prompt,
             reply,
-            usage: turn,
-            ms: lastMs,
+            usage,
+            ms,
           });
           return reply;
         },
@@ -281,18 +187,11 @@ async function connect(model: string) {
         /** The last prompt's tokens, and how long its answer took. */
         last: () => last,
         lastMs: () => lastMs,
-        reads: () => reads.get(s.sessionId) ?? 0,
-        /** Ends the session, so its Claude Code process doesn't stay running. */
-        async end() {
-          await conn.agent
-            .request(acp.methods.agent.session.close, { sessionId: s.sessionId })
-            .catch(() => null);
-        },
+        reads: () => chat.calls().filter((t) => /anur_read_section/.test(t)).length,
+        end: chat.end,
       };
     },
-    close() {
-      child.kill();
-    },
+    close: claude.close,
   };
 }
 
@@ -609,8 +508,8 @@ const provenance = {
   commit: sh("git", ["rev-parse", "HEAD"]),
   uncommittedChanges: (sh("git", ["status", "--porcelain"]) ?? "") !== "",
   claudeCode: claudePath ? sh(claudePath, ["--version"]) : null,
-  adapter: await version("@agentclientprotocol/claude-agent-acp"),
-  acpSdk: await version("@agentclientprotocol/sdk"),
+  adapter: adapters["claude-code"].version,
+  agentsLibrary: await version("@heyanurai/agents"),
   node: process.version,
   os: `${os.type()} ${os.release()} ${os.arch()}`,
   method: {

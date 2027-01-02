@@ -17,7 +17,7 @@ const out = path.join(import.meta.dirname, ".build", "run.mjs");
 await build({
   input: path.join(import.meta.dirname, "run.ts"),
   platform: "node",
-  external: ["electron", "@agentclientprotocol/sdk"],
+  external: ["electron", "@heyanurai/agents"],
   logLevel: "silent",
   output: { file: out, format: "esm" },
 });

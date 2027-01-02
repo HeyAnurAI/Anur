@@ -1,6 +1,6 @@
-import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { adapterFile } from "@heyanurai/agents";
 import { describe, expect, it } from "vitest";
 import { isOwnTool, mcpName } from "./host.ts";
 
@@ -10,10 +10,10 @@ type Reporters = {
 
 /** How the installed Claude adapter titles a tool: an upgrade that words it anew fails here. */
 async function adapterTitle(tool: string): Promise<string> {
-  const pkg = createRequire(import.meta.url).resolve(
-    "@agentclientprotocol/claude-agent-acp/package.json",
+  const file = path.join(
+    path.dirname(adapterFile("claude-code")),
+    "tool-calls/reporters/interaction.js",
   );
-  const file = path.join(path.dirname(pkg), "dist/tool-calls/reporters/interaction.js");
   const { GenericReporter } = (await import(pathToFileURL(file).href)) as Reporters;
   return new GenericReporter(tool).toolUse({}).title;
 }

@@ -6,9 +6,6 @@
   "description": "The Electron app: main, preload, renderer, index, agent host and MCP server.",
   "license": "Apache-2.0",
   "devDependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.120.1",
-    "@agentclientprotocol/codex-acp": "2.18.0",
-    "@agentclientprotocol/sdk": "2.16.1",
     "@anur/core": "workspace:*",
     "@anur/services": "workspace:*",
     "@anur/system": "workspace:*",
@@ -20,6 +17,7 @@
     "@codemirror/view": "6.44.5",
     "@excalidraw/excalidraw": "0.18.1",
     "@fontsource-variable/source-serif-4": "6.0.3",
+    "@heyanurai/agents": "0.5.0",
     "@heyanurai/voice": "1.6.0",
     "@huggingface/tokenizers": "0.3.0",
     "@joplin/turndown-plugin-gfm": "1.0.73",
@@ -66,7 +64,6 @@
   },
   "productName": "Anur",
   "dependencies": {
-    "@heyanurai/agents": "0.3.0",
     "fflate": "0.8.4",
     "html-to-image": "2.3.105",
     "marked": "18.4.5",

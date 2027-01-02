@@ -7,7 +7,7 @@
  * as a real decision for every project, landed in `~/.claude/CLAUDE.md`, and reached the
  * eval's other sessions from outside their bundles (2026-12-09).
  *
- *   conn.agent.request(acp.methods.agent.session.new, { cwd, mcpServers, ...alone() })
+ * `claude.ts` opens every chat with it.
  */
 export const alone = (options: Record<string, unknown> = {}) => ({
   _meta: { claudeCode: { options: { ...options, settingSources: [], strictMcpConfig: true } } },

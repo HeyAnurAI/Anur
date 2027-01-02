@@ -31,6 +31,17 @@ export const gotModel = (asked: string, picked: unknown, pickedName: string) => 
   );
 };
 
+/**
+ * What to ask Claude Code for to get `asked`, from the models it lists: that name, or the
+ * alias it lists its family's newest under. Null when it doesn't offer that version.
+ */
+export const listedAs = (
+  asked: string,
+  values: readonly { value: string; name: string }[],
+): string | null =>
+  (values.find((v) => v.value === asked) ?? values.find((v) => gotModel(asked, v.value, v.name)))
+    ?.value ?? null;
+
 /** Whether `model` is an alias: a name with no version in it. */
 export const isAlias = (model: string) => !/\d/.test(model);
 

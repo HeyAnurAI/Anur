@@ -1,6 +1,6 @@
 // Not in the root vitest projects: run with npx vitest run --config <empty config> --root evals.
 import { describe, expect, it } from "vitest";
-import { aliasNote, gotModel, HAIKU, isAlias, shownAs, SONNET } from "./models.ts";
+import { aliasNote, gotModel, HAIKU, isAlias, shownAs, SONNET, listedAs } from "./models.ts";
 
 describe("the benchmarks' models", () => {
   it("are asked for by full name, never by alias", () => {
@@ -38,5 +38,26 @@ describe("the benchmarks' models", () => {
   it("says what an alias stood for, and nothing for a full name", () => {
     expect(aliasNote("sonnet", "Sonnet 5.6")).toContain("today it is Sonnet 5.6");
     expect(aliasNote(SONNET, "Sonnet 5.5")).toBe("");
+  });
+});
+
+describe("asking for a model by its full name", () => {
+  const offered = [
+    { value: "default", name: "Default (recommended)" },
+    { value: "haiku", name: "Haiku 5.5" },
+    { value: "sonnet", name: "Sonnet 5.6" },
+    { value: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+    { value: "claude-sonnet-5", name: "Sonnet 5" },
+  ];
+
+  it("takes the name where it's listed, or the alias that is that version today", () => {
+    expect(listedAs("claude-sonnet-5-5", offered)).toBe("claude-sonnet-5-5");
+    expect(listedAs("claude-haiku-5-5", offered)).toBe("haiku");
+    expect(listedAs("sonnet", offered)).toBe("sonnet");
+  });
+
+  it("takes no other version", () => {
+    expect(listedAs("claude-haiku-5-4", offered)).toBeNull();
+    expect(listedAs("claude-sonnet-5-7", offered)).toBeNull();
   });
 });
