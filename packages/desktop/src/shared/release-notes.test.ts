@@ -29,6 +29,15 @@ describe("release notes", () => {
     expect(r.missing).toEqual([{ number: 3, title: "Search" }]);
   });
 
+  it("never asks for a note on Dependabot's PRs, which write their own descriptions", () => {
+    const pr = { number: 4, title: "Bump hono", body: "Bumps hono." };
+    expect(gather([{ ...pr, author: { login: "app/dependabot" } }])).toEqual({
+      notes: [],
+      missing: [],
+    });
+    expect(gather([{ ...pr, author: { login: "someone" } }]).missing).toHaveLength(1);
+  });
+
   it("round-trips through the update feed", () => {
     const block = feedBlock(["One.", "Two."]);
     expect(block).toBe("releaseNotes: |-\n  - One.\n  - Two.\n");

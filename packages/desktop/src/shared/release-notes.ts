@@ -4,7 +4,16 @@
  * Written to the GitHub release, the update feed and the app's What's new.
  */
 
-export type PrNote = { number: number; title: string; body: string };
+export type PrNote = {
+  number: number;
+  title: string;
+  body: string;
+  /** Who opened it, as `gh` names them. */
+  author?: { login: string };
+};
+
+/** Dependabot writes its own descriptions, with no release note: nothing to tell, none missing. */
+const byDependabot = (pr: PrNote) => pr.author?.login === "app/dependabot";
 
 /** A PR's note: its line, "none" for nothing to tell, or null when it has none written. */
 export function noteOf(body: string): string | null {
@@ -32,7 +41,7 @@ export function gather(prs: readonly PrNote[]): {
   const notes: string[] = [];
   const missing: { number: number; title: string }[] = [];
   for (const pr of prs) {
-    const n = noteOf(pr.body);
+    const n = byDependabot(pr) ? "none" : noteOf(pr.body);
     if (n === null) missing.push({ number: pr.number, title: pr.title });
     else if (n !== "none") notes.push(`${n.replace(/\.$/, "")}.`);
   }
