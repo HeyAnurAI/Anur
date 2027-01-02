@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { adapterFile } from "@heyanurai/agents";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import { ensureMeaningModel } from "./scripts/meaning-model.mjs";
@@ -50,12 +51,7 @@ function codexAcpAdapter() {
       this.emitFile({
         type: "asset",
         fileName: "codex-acp-adapter.js",
-        source: readFileSync(
-          path.resolve(
-            import.meta.dirname,
-            "node_modules/@agentclientprotocol/codex-acp/dist/index.js",
-          ),
-        ),
+        source: readFileSync(adapterFile("codex")),
       });
     },
   };
@@ -117,10 +113,7 @@ export default defineConfig({
           hook: path.resolve(import.meta.dirname, "src/agent/hook.ts"),
           "mcp-server": path.resolve(import.meta.dirname, "src/agent/mcp-server.ts"),
           // The ACP adapter, bundled whole, so the packaged app carries it in out/.
-          "acp-adapter": path.resolve(
-            import.meta.dirname,
-            "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
-          ),
+          "acp-adapter": adapterFile("claude-code"),
         },
       },
     },

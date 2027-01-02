@@ -18,13 +18,9 @@
  *
  * Results go to evals/carry/results/, not committed.
  */
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { Readable, Writable } from "node:stream";
 import { CARRY_CAP } from "../../packages/core/src/context/bundle.ts";
-import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
 import type { AgentHub } from "../../packages/desktop/src/main/threads/hub.ts";
 import type { ToHost } from "../../packages/desktop/src/agent/protocol.ts";
 import { CommittedDecisions } from "../../packages/desktop/src/main/committed-decisions.ts";
@@ -40,10 +36,7 @@ import {
   type Seeded,
 } from "./fixture.ts";
 import { tempDir } from "../temp.ts";
-import { alone } from "../alone.ts";
-
-type Acp =
-  typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
+import { runClaude } from "../claude.ts";
 
 // ── Part 1: selection ────────────────────────────────────────────────────
 
@@ -230,58 +223,12 @@ const ASK = (topic: string) =>
   `Where does the ${topic} report go? Answer in one or two sentences, from what you've been given only. Don't read files, search or run commands.`;
 
 async function connect() {
-  // From the repo root, where the eval is run from, bundled or not.
-  const desktop = createRequire(path.join(process.cwd(), "packages/desktop/package.json"));
-  const acp = (await import(desktop.resolve("@agentclientprotocol/sdk"))) as Acp;
-  const adapter = path.join(
-    path.dirname(desktop.resolve("@agentclientprotocol/claude-agent-acp/package.json")),
-    "dist",
-    "index.js",
-  );
-  const pathEnv = await loginPath();
-  const claude = await findClaude(pathEnv);
-  if (!claude) throw new Error("Claude Code isn't installed.");
-  const child = spawn(process.execPath, [adapter], {
-    env: { ...process.env, PATH: pathEnv, CLAUDE_CODE_EXECUTABLE: claude },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const text = new Map<string, string>();
-  const conn = acp
-    .client({ name: "anur-eval" })
-    .onNotification(acp.methods.client.session.update, ({ params }) => {
-      const u = params.update;
-      if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text")
-        text.set(params.sessionId, (text.get(params.sessionId) ?? "") + u.content.text);
-    })
-    // Nothing runs: every tool is declined.
-    .onRequest(acp.methods.client.session.requestPermission, () => ({
-      outcome: { outcome: "cancelled" as const },
-    }))
-    .connect(
-      acp.ndJsonStream(
-        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-        Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
-      ),
-    );
-  await conn.agent.request(acp.methods.agent.initialize, {
-    protocolVersion: acp.PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-  });
+  // Nothing runs: every tool is declined.
+  const claude = await runClaude(() => false);
   const cwd = await tempDir("anur-carry-agent-");
   return {
-    async ask(prompt: string): Promise<string> {
-      const s = await conn.agent.request(acp.methods.agent.session.new, {
-        cwd,
-        mcpServers: [],
-        ...alone(),
-      });
-      await conn.agent.request(acp.methods.agent.session.prompt, {
-        sessionId: s.sessionId,
-        prompt: [{ type: "text", text: prompt }],
-      });
-      return (text.get(s.sessionId) ?? "").trim();
-    },
-    close: () => child.kill(),
+    ask: async (prompt: string) => (await (await claude.open({ cwd })).ask(prompt)).reply,
+    close: claude.close,
   };
 }
 

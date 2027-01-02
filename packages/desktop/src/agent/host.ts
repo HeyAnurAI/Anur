@@ -3,11 +3,11 @@ import { hideOlder, modelName, newestOfIds } from "./latest-models.ts";
 import { kiroContext } from "./kiro-context.ts";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import type * as acp from "@agentclientprotocol/sdk";
 import {
   claudeCode,
   codex,
   kiro,
+  type acp,
   type Command,
   AgentError,
   Agents,

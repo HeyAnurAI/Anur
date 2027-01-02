@@ -17,11 +17,16 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { buildAppleHear } from "../../desktop/scripts/apple-hear.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const desktop = path.resolve(here, "..", "..", "desktop");
+const { adapterFile } = await import(
+  pathToFileURL(createRequire(path.join(desktop, "package.json")).resolve("@heyanurai/agents")).href
+);
 
 /** The file Connect runs, the folder it's in, and the scripts beside it. */
 export const HOST = { dir: "host", file: "anur-agent-host", voice: "voice-host.js" };
@@ -74,17 +79,9 @@ export function buildHost(dir) {
     "--outfile",
     path.join(dir, HOST.file),
   ]);
-  bun([
-    "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js",
-    "--target=bun",
-    "--outfile",
-    path.join(dir, "acp-adapter.js"),
-  ]);
+  bun([adapterFile("claude-code"), "--target=bun", "--outfile", path.join(dir, "acp-adapter.js")]);
   // Codex's ACP adapter is one file already: carried as it is, as the Mac app carries it.
-  copyFileSync(
-    path.join(desktop, "node_modules/@agentclientprotocol/codex-acp/dist/index.js"),
-    path.join(dir, "codex-acp-adapter.js"),
-  );
+  copyFileSync(adapterFile("codex"), path.join(dir, "codex-acp-adapter.js"));
   bun(["src/agent/hook.ts", "--target=bun", "--outfile", path.join(dir, "hook.js")]);
   // Anur's tools for a folder's chats, as the Mac app gives its agents (mcp-server.ts).
   bun(["src/agent/mcp-server.ts", "--target=bun", "--outfile", path.join(dir, "mcp-server.js")]);

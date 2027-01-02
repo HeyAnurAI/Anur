@@ -1,6 +1,5 @@
+import { adapters } from "@heyanurai/agents";
 import path from "node:path";
-import adapterPackage from "@agentclientprotocol/claude-agent-acp/package.json" with { type: "json" };
-import codexAdapterPackage from "@agentclientprotocol/codex-acp/package.json" with { type: "json" };
 import { agy, claudeCode, codex, copilot, grok, kiro, opencode } from "./adapters.ts";
 import { agyDir, agyGuarded } from "./agy-hook.ts";
 import { codexDir } from "./codex-hooks.ts";
@@ -59,7 +58,7 @@ export function wiredHost(
         node: at.node,
         nodeEnv: at.nodeEnv,
         adapter: path.join(at.dir, "acp-adapter.js"),
-        adapterVersion: adapterPackage.version,
+        adapterVersion: adapters["claude-code"].version,
         locate: async () => {
           const pathEnv = await loginPath();
           const claude = await findClaude(pathEnv);
@@ -116,7 +115,7 @@ export function wiredHost(
         node: at.node,
         nodeEnv: at.nodeEnv,
         adapter: path.join(at.dir, "codex-acp-adapter.js"),
-        adapterVersion: codexAdapterPackage.version,
+        adapterVersion: adapters.codex.version,
         dir: codexDir(at.userData),
         hook,
         // The hook runs as this host runs it: Electron's way in the app, Bun's in Connect.

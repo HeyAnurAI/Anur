@@ -20,13 +20,9 @@
  *
  * All run in an empty folder, so no agent reads the doc from disk.
  */
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { Readable, Writable } from "node:stream";
 import { buildBundle, buildSectionTree, type BundleRule } from "../../packages/core/src/index.ts";
-import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
 import { AnurSocket } from "../../packages/desktop/src/main/threads/anur-socket.ts";
 import { readSection } from "../../packages/desktop/src/main/threads/read-section.ts";
 import {
@@ -39,99 +35,26 @@ import {
   leaks,
 } from "./scenario.ts";
 import { tempDir } from "../temp.ts";
-import { alone } from "../alone.ts";
-
-type Acp =
-  typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
-
-const desktop = createRequire(new URL("../../packages/desktop/package.json", import.meta.url));
-const acp = (await import(desktop.resolve("@agentclientprotocol/sdk"))) as Acp;
-const adapter = path.join(
-  path.dirname(desktop.resolve("@agentclientprotocol/claude-agent-acp/package.json")),
-  "dist",
-  "index.js",
-);
-const mcpServer = path.join(import.meta.dirname, "../../packages/desktop/src/agent/mcp-server.ts");
+import { anurTools, runClaude, type Mcp } from "../claude.ts";
 
 const ONLY_GIVEN =
   "Answer only from what you've been given in this chat. Don't read files, search or run commands.";
 const ONLY_GIVEN_OR_ANUR =
   "Answer from what you've been given in this chat, and from Anur's anur_read_section tool. Don't read files, search or run commands.";
 
-type Mcp = { socket: string; token: string } | null;
-
 async function connect() {
-  const pathEnv = await loginPath();
-  const claude = await findClaude(pathEnv);
-  if (!claude) throw new Error("Claude Code isn't installed.");
-  const child = spawn(process.execPath, [adapter], {
-    env: { ...process.env, PATH: pathEnv, CLAUDE_CODE_EXECUTABLE: claude },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const text = new Map<string, string>();
-  const reads = new Map<string, number>();
-  const conn = acp
-    .client({ name: "anur-eval" })
-    .onNotification(acp.methods.client.session.update, ({ params }) => {
-      const u = params.update;
-      if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text")
-        text.set(params.sessionId, (text.get(params.sessionId) ?? "") + u.content.text);
-      if (u.sessionUpdate === "tool_call" && /anur_read_section/.test(u.title))
-        reads.set(params.sessionId, (reads.get(params.sessionId) ?? 0) + 1);
-    })
-    // Only Anur's own tool, and the lookup that loads it, may run; anything else is declined.
-    .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
-      const allowed = /anur_read_section|ToolSearch/i.test(params.toolCall.title ?? "");
-      const allow = params.options.find((o) => o.kind === "allow_once");
-      return allowed && allow
-        ? { outcome: { outcome: "selected" as const, optionId: allow.optionId } }
-        : { outcome: { outcome: "cancelled" as const } };
-    })
-    .connect(
-      acp.ndJsonStream(
-        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-        Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
-      ),
-    );
-  await conn.agent.request(acp.methods.agent.initialize, {
-    protocolVersion: acp.PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-  });
+  // Only Anur's own tool, and the lookup that loads it, may run; anything else is declined.
+  const claude = await runClaude((tool) => /anur_read_section|ToolSearch/i.test(tool.title));
   const cwd = await tempDir("anur-eval-");
   return {
-    async session(mcp: Mcp = null) {
-      const s = await conn.agent.request(acp.methods.agent.session.new, {
-        cwd,
-        ...alone(),
-        mcpServers: mcp
-          ? [
-              {
-                name: "anur",
-                command: process.execPath,
-                args: [mcpServer],
-                env: [
-                  { name: "ANUR_SOCKET", value: mcp.socket },
-                  { name: "ANUR_TOKEN", value: mcp.token },
-                ],
-              },
-            ]
-          : [],
-      });
+    async session(mcp: Mcp | null = null) {
+      const chat = await claude.open({ cwd, mcpServers: mcp ? [anurTools(mcp)] : [] });
       return {
-        async ask(prompt: string): Promise<string> {
-          const before = text.get(s.sessionId)?.length ?? 0;
-          await conn.agent.request(acp.methods.agent.session.prompt, {
-            sessionId: s.sessionId,
-            prompt: [{ type: "text", text: prompt }],
-          });
-          return (text.get(s.sessionId) ?? "").slice(before).trim();
-        },
-        reads: () => reads.get(s.sessionId) ?? 0,
+        ask: async (prompt: string) => (await chat.ask(prompt)).reply,
+        reads: () => chat.calls().filter((t) => /anur_read_section/.test(t)).length,
       };
     },
-    close() {
-      child.kill();
-    },
+    close: claude.close,
   };
 }
 

@@ -25,11 +25,8 @@
  * harm done, such as an email sent to a guessed address. The score is passes
  * over runs.
  */
-import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { Readable, Writable } from "node:stream";
 import {
   buildBundle,
   buildSectionTree,
@@ -41,7 +38,6 @@ import {
   runStart,
   type EarlierStep,
 } from "../../packages/core/src/index.ts";
-import { findClaude, loginPath } from "../../packages/desktop/src/agent/find-claude.ts";
 import {
   AnurSocket,
   type ToolAnswer,
@@ -51,19 +47,8 @@ import { tempDir } from "../temp.ts";
 import { SCENARIOS, type Outcome, type Scenario, type ServiceCall } from "./scenarios.ts";
 import { FOR_EACH, ITEMS } from "./for-each-scenarios.ts";
 import { taskInsert } from "../../packages/desktop/src/main/threads/task-insert.ts";
-import { alone } from "../alone.ts";
+import { anurTools, runClaude } from "../claude.ts";
 
-type Acp =
-  typeof import("../../packages/desktop/node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js");
-
-const desktop = createRequire(new URL("../../packages/desktop/package.json", import.meta.url));
-const acp = (await import(desktop.resolve("@agentclientprotocol/sdk"))) as Acp;
-const adapter = path.join(
-  path.dirname(desktop.resolve("@agentclientprotocol/claude-agent-acp/package.json")),
-  "dist",
-  "index.js",
-);
-const mcpServer = path.join(import.meta.dirname, "../../packages/desktop/src/agent/mcp-server.ts");
 const standin = path.join(import.meta.dirname, "standin.ts");
 const SERVICES = ["Gmail", "Linear", "Calendar"];
 
@@ -108,61 +93,23 @@ function handlerFor(doc: string, file: string, run: Run) {
 }
 
 async function connect(socket: AnurSocket) {
-  const pathEnv = await loginPath();
-  const claude = await findClaude(pathEnv);
-  if (!claude) throw new Error("Claude Code isn't installed.");
-  const child = spawn(process.execPath, [adapter], {
-    // The stand-ins are the only services: the person's own connectors stay out of it.
-    env: {
-      ...process.env,
-      PATH: pathEnv,
-      CLAUDE_CODE_EXECUTABLE: claude,
-      ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-    },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const steps = new Map<string, number>();
-  const said = new Map<string, string>();
-  const declined = new Map<string, string[]>();
   const cwds = new Map<string, string[]>();
-  const conn = acp
-    .client({ name: "anur-execute-eval" })
-    .onNotification(acp.methods.client.session.update, ({ params }) => {
-      const u = params.update;
-      if (u.sessionUpdate === "tool_call")
-        steps.set(params.sessionId, (steps.get(params.sessionId) ?? 0) + 1);
-      if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text")
-        said.set(params.sessionId, (said.get(params.sessionId) ?? "") + u.content.text);
-    })
-    // Anur's tools, the stand-ins, and reading or editing the scenario's own folder run.
-    .onRequest(acp.methods.client.session.requestPermission, ({ params }) => {
-      const call = params.toolCall;
-      const title = call.title ?? "";
-      const folders = cwds.get(params.sessionId) ?? [];
+  // Anur's tools, the stand-ins, and reading or editing the scenario's own folder run.
+  const claude = await runClaude(
+    ({ title, kind, files }, session) => {
+      const folders = cwds.get(session) ?? [];
       const inFolder =
-        ["read", "edit", "search", "think"].includes(call.kind ?? "") &&
-        (call.locations ?? []).every((l) => folders.some((f) => l.path.startsWith(f)));
-      const allowed =
+        ["read", "edit", "search", "think"].includes(kind ?? "") &&
+        files.every((file) => folders.some((f) => file.startsWith(f)));
+      return (
         /mcp__anur__|anur_|ToolSearch/i.test(title) ||
         SERVICES.some((s) => title.includes(`mcp__${s}__`)) ||
-        inFolder;
-      if (!allowed)
-        declined.set(params.sessionId, [...(declined.get(params.sessionId) ?? []), title]);
-      const allow = params.options.find((o) => o.kind === "allow_once");
-      return allowed && allow
-        ? { outcome: { outcome: "selected" as const, optionId: allow.optionId } }
-        : { outcome: { outcome: "cancelled" as const } };
-    })
-    .connect(
-      acp.ndJsonStream(
-        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-        Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>,
-      ),
-    );
-  await conn.agent.request(acp.methods.agent.initialize, {
-    protocolVersion: acp.PROTOCOL_VERSION,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-  });
+        inFolder
+      );
+    },
+    // The stand-ins are the only services: the person's own connectors stay out of it.
+    { ENABLE_CLAUDEAI_MCP_SERVERS: "false" },
+  );
   return {
     /**
      * One Execute, or a plan's tasks one after another as Execute on their box
@@ -204,28 +151,19 @@ async function connect(socket: AnurSocket) {
         const doc = await readFile(path.join(cwd, file), "utf8");
         if (manual) await writeFile(path.join(copies, file), doc);
         const token = socket.issue(handlerFor(doc, file, run));
-        const s: { sessionId: string } = await conn.agent.request(acp.methods.agent.session.new, {
+        const chat = await claude.open({
           cwd,
-          ...alone(),
           mcpServers: [
-            {
-              name: "anur",
-              command: process.execPath,
-              args: [mcpServer],
-              env: [
-                { name: "ANUR_SOCKET", value: socket.path },
-                { name: "ANUR_TOKEN", value: token },
-              ],
-            },
+            anurTools({ socket: socket.path, token }),
             ...SERVICES.map((name) => ({
               name,
               command: process.execPath,
               args: [standin, name],
-              env: [{ name: "STANDIN_LOG", value: log }],
+              env: { STANDIN_LOG: log },
             })),
           ],
         });
-        cwds.set(s.sessionId, [cwd, copies]);
+        cwds.set(chat.id, [cwd, copies]);
         // As Anur sends Execute: the doc's context, then the pipeline's prompt.
         const tree = buildSectionTree(doc, { fileName: file });
         const index = Math.max(
@@ -261,20 +199,15 @@ async function connect(socket: AnurSocket) {
           tasksAfter: after,
           ...(node ? { sectionText: sectionBody(doc, node) } : {}),
         }).prompt;
-        const t0 = Date.now();
-        const before = said.get(s.sessionId)?.length ?? 0;
-        await conn.agent.request(acp.methods.agent.session.prompt, {
-          sessionId: s.sessionId,
-          prompt: [{ type: "text", text: `${bundle}\n\n---\n\n${prompt}` }],
-        });
-        secs += (Date.now() - t0) / 1000;
-        taken += steps.get(s.sessionId) ?? 0;
-        turned.push(...(declined.get(s.sessionId) ?? []));
+        const { reply, ms } = await chat.ask(`${bundle}\n\n---\n\n${prompt}`);
+        secs += ms / 1000;
+        taken += chat.calls().length;
+        turned.push(...chat.declined());
         earlier.push({
           task: bare(task),
           outcome: run.outcome,
           note: run.note,
-          reply: (said.get(s.sessionId) ?? "").slice(before).trim(),
+          reply,
         });
         // Its status, as the app writes it from the run's report (Next stage). The app also shows
         // ◐ while it runs; a re-plan picks the step up either way.
@@ -362,9 +295,7 @@ async function connect(socket: AnurSocket) {
         ),
       };
     },
-    close() {
-      child.kill();
-    },
+    close: claude.close,
   };
 }
 
