@@ -66,7 +66,8 @@ beforeEach(() => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   await host.stopAll();
-  rmSync(root, { recursive: true, force: true });
+  // The host may still be finishing a write into the folder: try again rather than fail.
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe("folders the person chose", () => {
